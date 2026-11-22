@@ -1,0 +1,17 @@
+# secrets and local state
+.env
+.env.*
+*.key
+*.pem
+secrets/
+cloudflared/
+*.credentials.json
+data/
+logs/
+captures/
+
+# python / node
+__pycache__/
+*.pyc
+.venv/
+node_modules/
