@@ -11,8 +11,9 @@ OpenAI-compatible endpoint on `gstories.org`, without exposing the homelab behin
   the tester service on aiserver, next to dev work. Rev 5 did not pass its fourth audit round; on hold.
 - **Plan B**, [docs/plans/03_plan_B_dedicated_machine.md](docs/plans/03_plan_B_dedicated_machine.md):
   the tester service on a dedicated machine. Rev 1 did not pass its first audit round (two
-  blocking findings, both on the release path). Rev 2 fixes both and is in its second round.
-  This is the active plan.
+  blocking findings, both on the release path). Rev 2 fixed both and did not pass its second round
+  (three distinct blocking findings: the baseline's coverage, no reset of the testbox before
+  invites, and one wording error on connection reuse). This is the active plan.
 - [docs/plans/02_frontend_compat_research.md](docs/plans/02_frontend_compat_research.md): making SPM
   work with Chub and Jan without the SillyTavern extension's tags. Written against plan B.
 - Audit records: `docs/audits/`.
