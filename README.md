@@ -3,17 +3,18 @@
 Invite-only gateway that lets external testers use SPM (Sovereign Persistence Mesh) through an
 OpenAI-compatible endpoint on `gstories.org`, without exposing the homelab behind it.
 
-**Status (2026-11-21): planning only. Nothing is built or deployed.**
+**Status (2026-11-22): planning only. Nothing is built or deployed.**
 
 ## Plans
 
 - **Plan A**, [docs/plans/01_security_architecture.md](docs/plans/01_security_architecture.md):
   the tester service on aiserver, next to dev work. Rev 5 did not pass its fourth audit round; on hold.
 - **Plan B**, [docs/plans/03_plan_B_dedicated_machine.md](docs/plans/03_plan_B_dedicated_machine.md):
-  the tester service on a dedicated machine. Rev 1 did not pass its first audit round (edge and
-  keys passed; two blocking findings, both on the release path from aiserver to the testbox).
+  the tester service on a dedicated machine. Rev 1 did not pass its first audit round (two
+  blocking findings, both on the release path). Rev 2 fixes both and is in its second round.
+  This is the active plan.
 - [docs/plans/02_frontend_compat_research.md](docs/plans/02_frontend_compat_research.md): making SPM
-  work with Chub and Jan without the SillyTavern extension's tags. Applies to both plans.
+  work with Chub and Jan without the SillyTavern extension's tags. Written against plan B.
 - Audit records: `docs/audits/`.
 
 ## Related

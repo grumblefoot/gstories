@@ -1,7 +1,8 @@
 # Plan 02: frontend compatibility research (Chub, then Jan)
 
-Rev 4, 2026-11-21. Status: research plan, nothing built. Depends on plan 01 for keys and tenancy.
-Section 7 holds the security constraints from plan 01 rev 5 and its audits.
+Rev 5, 2026-11-22. Status: research plan, nothing built. Written against plan B
+(`03_plan_B_dedicated_machine.md`, rev 2), which provides keys and tenancy. Section 7 holds the
+security constraints.
 
 ## 1. Problem
 
@@ -15,7 +16,8 @@ Headers found in `proxy/` and `st_extension/` on 2026-11-20:
 
 | Header | Tells SPM | Likely source without the extension |
 |---|---|---|
-| `X-SPM-User` | Which tester | The key (plan 01). Solved, and no longer forgeable. |
+| `X-SPM-User` | Which tester | The key (plan B). Solved, and no longer forgeable. |
+| `X-SPM-Card` | Card text or identity read by SPM; exact meaning to confirm | Set by the front door or dropped; never taken from the client |
 | `X-SPM-Char` | Speaking character | Preset tag, else inferred from the card text |
 | `X-SPM-Chat-ID` | Which chat | Preset tag if the frontend has a chat ID placeholder, else history matching |
 | `X-SPM-Parent-Chat-ID`, `X-SPM-Parent-Chat` | Chat was branched from another | History matching |
@@ -91,53 +93,66 @@ no cross-origin rules are needed but the key passes through Chub. The capture de
 5. Where do these changes live: in the gateway (translate to `X-SPM-*` headers) or in SPM?
    Starting position: the gateway translates, so SPM stays unchanged where possible.
 
-## 7. Security constraints (from plan 01 rev 5)
+## 7. Security constraints (from plan B rev 2)
 
-These override anything above that conflicts with them.
+These override anything above that conflicts with them. Section numbers refer to plan B.
 
-**Capture and replay (steps 1, 5 and 6); the capture is allowed before the audit gate (D26)**
+**Capture and replay (steps 1, 5 and 6).** The capture is the one activity allowed before the
+audit gate (plan B, section 5).
 
+- All of it happens on aiserver. Nothing in this plan touches the testbox.
 - The logging endpoint listens on 127.0.0.1 only and runs under a throwaway Unix user, not the
-  owner's daily account and not in the dev VM. No port is opened and no tunnel is started. If Chub turns out to call from its
-  servers, that is the answer to open question 1; capturing that traffic needs a public endpoint
-  and therefore a separate owner decision.
+  owner's daily account. No port is opened and no tunnel is started. If Chub turns out to call
+  from its servers, that is the answer to open question 1; capturing that traffic needs a public
+  endpoint and therefore a separate owner decision.
 - Only the owner's own throwaway Chub and Jan accounts are used, and only cards the owner wrote
-  (D38 in plan 01). No third-party card enters a capture or a replay.
-- Replays (steps 5 and 6) run in the staging VM, not against dev SPM, so their logs never sit
-  where an agent's own account can read them. With owner-written cards only, agents may help there.
-- Captures are still treated as content. They are stored where the
-  owner's account cannot read them without sudo, and no agent with shell or tool access reads
-  them. The owner writes up the findings (who calls, which headers, how swipes look) in their
-  own words.
+  (D38). No third-party card enters a capture or a replay.
+- Captures are still treated as content, because a frontend may add text of its own. They are
+  stored under the throwaway user, where the daily account cannot read them without `sudo`, and
+  no agent with shell or tool access reads them. This rests on agents not holding the `sudo`
+  password. The owner writes up the findings (who calls, which headers, how swipes look) in
+  their own words.
+- Replays of captures (steps 5 and 6) run under the same throwaway user, outside agent reach.
+- Agents help only on the staging copy that runs under the daily account with made-up data
+  (plan B, B7). A capture is never replayed there; the owner writes a made-up example instead.
 
 **Tag line (3.2)**
 
 - Strict grammar: one line, a fixed prefix, values limited to letters, digits, space, underscore
-  and hyphen, at most 64 characters each. Anything else is rejected with the generic failure.
-- The gateway always removes the line before the model sees the prompt, whether or not it parsed.
+  and hyphen, at most 64 characters each.
+- The front door parses the line; the Worker never reads a body. A malformed line gets a fixed
+  error of its own, separate from the key-failure text (plan B, 4.4).
+- The front door always removes the line before the model sees the prompt, whether or not it
+  parsed.
 - Tag values are display strings. They are never used directly as identifiers, file names, table
   names or log fields. A chat ID from the tag line is first put through an HMAC with a per-stack
   secret; the result is what SPM uses as the session key.
 - The tag parser and the chat matcher are new code that reads hostile input. They get a delta
-  audit before they are built (plan 01, section 8).
+  audit before they are built (plan B, section 9), and the tag parser is part of the front door,
+  so its fingerprint is in the baseline (plan B, 4.9).
 - Chat-matching state (message hashes) lives inside the tester's stack, not in the front door,
   and is wiped with it. This settles open question 5: the front door strips and validates the tag
   line; matching runs in the stack.
+- The matcher hashes message text as it is after the front door's reply filter, because that is
+  what the client sends back (plan B, 4.4).
 
 **Headers and identity**
 
-- The front door forwards no client header and sets all identity itself (plan 01, 4.5).
-  `X-SPM-Export-Path` and `X-SPM-Shadow` do not exist on the external path, in either direction.
+- The front door forwards no client header and sets all identity itself (plan B, 4.4).
+  `X-SPM-Export-Path`, `X-SPM-Shadow` and `X-SPM-Card` do not exist on the external path as
+  client input.
 - Chat identity from history matching selects among one tester's own chats only. A wrong match
   can mix up that tester's chats and nothing else.
 
 **Third-party cards**
 
 - Card text feeds SPM's card extraction and stored memory, so it is the most likely injection
-  route. The limits are SPM prerequisite 10 in plan 01 (caps on what is stored, stored text marked
-  as data) and the per-tester budget on background jobs.
+  route. The limits are SPM prerequisite 10 in plan B (caps on what is stored, stored text marked
+  as data), the per-tester budget on background jobs, and the reply filter, which leaves no
+  image, HTML or clickable link for a hostile card to use.
 
 **Frontend order**
 
 - If the capture shows that Chub calls from its own servers, Chub holds the key and all chat
-  text, and the country alert in plan 01 stops working for Chub users. Jan then goes first.
+  text, and the new-country and new-network notices in plan B 4.6 stop working for Chub users.
+  Jan then goes first.
