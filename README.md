@@ -30,7 +30,12 @@ and aiserver, then let one known tester reach SPM over Tailscale. Plan C below i
   pin), and did not pass its third round (three distinct blocking findings: the front door's own
   port, the shared model-server key, browser sessions on aiserver). Rev 4 gives the tester its own
   model server, keeps the front door on a privileged port and always running, and makes browser
-  sessions per use by owner decision. Awaiting its fourth audit round. This is the active plan.
+  sessions per use by owner decision. Rev 4's fourth round: audit A passed with changes; B and C
+  failed on six text-level findings (service-account egress to loopback, the Postgres container
+  under a sandbox, Flatpak Chrome, nftables flushing firewalld, the browser residual, the household
+  log). Rev 5 fixes all six: RPM Chrome, tailnet management from the phone, Quadlet or native
+  Postgres, no outbound from the tester's model server. Awaiting its fifth audit round. This is the
+  active plan.
 - [docs/plans/02_frontend_compat_research.md](docs/plans/02_frontend_compat_research.md): making SPM
   work with Chub and Jan without the SillyTavern extension's tags. Written against plan B; not
   needed for plan C's first tester, who uses the extension.
