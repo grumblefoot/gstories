@@ -26,8 +26,11 @@ and aiserver, then let one known tester reach SPM over Tailscale. Plan C below i
   its own account, three access tiers. Rev 2 did not pass its second round (six blocking findings:
   the dev account in the `input` group, loopback port squatting, the admin key minted before the
   admin seat, the SSH rule's reasoning, a second tester device, the event log trusting its writer).
-  Rev 3 fixes all six, with one owner decision (one active access at a time rather than a device
-  pin). Awaiting its third audit round. This is the active plan.
+  Rev 3 fixed all six, with one owner decision (one active access at a time rather than a device
+  pin), and did not pass its third round (three distinct blocking findings: the front door's own
+  port, the shared model-server key, browser sessions on aiserver). Rev 4 gives the tester its own
+  model server, keeps the front door on a privileged port and always running, and makes browser
+  sessions per use by owner decision. Awaiting its fourth audit round. This is the active plan.
 - [docs/plans/02_frontend_compat_research.md](docs/plans/02_frontend_compat_research.md): making SPM
   work with Chub and Jan without the SillyTavern extension's tags. Written against plan B; not
   needed for plan C's first tester, who uses the extension.
