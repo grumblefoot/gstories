@@ -34,8 +34,12 @@ and aiserver, then let one known tester reach SPM over Tailscale. Plan C below i
   failed on six text-level findings (service-account egress to loopback, the Postgres container
   under a sandbox, Flatpak Chrome, nftables flushing firewalld, the browser residual, the household
   log). Rev 5 fixes all six: RPM Chrome, tailnet management from the phone, Quadlet or native
-  Postgres, no outbound from the tester's model server. Awaiting its fifth audit round. This is the
-  active plan.
+  Postgres, no outbound from the tester's model server. Rev 5's fifth round failed on five
+  text-level findings (the new-address push, the Postgres socket layout, nftables stop, sprint 1
+  root work in the dev session, the household-log deny rule). Rev 6 (2026-12-02) fixes all five,
+  records SPM's containerisation and admin password in the starting point, keeps the tester instance
+  native with the container stack as a later delta, and accepts auto memory in writing. Awaiting its
+  sixth audit round. This is the active plan.
 - [docs/plans/02_frontend_compat_research.md](docs/plans/02_frontend_compat_research.md): making SPM
   work with Chub and Jan without the SillyTavern extension's tags. Written against plan B; not
   needed for plan C's first tester, who uses the extension.

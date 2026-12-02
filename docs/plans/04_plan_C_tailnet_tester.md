@@ -1,6 +1,6 @@
 # Plan C: secure the owner and aiserver first, then one tester over Tailscale
 
-Rev 5, 2026-12-01. Status: draft for its fifth audit round. Nothing in part 2 is built.
+Rev 6, 2026-12-02. Status: draft for its sixth audit round. Nothing in part 2 is built.
 
 Plans A and B assumed a public endpoint on Cloudflare and, in B, a dedicated machine. Both kept
 failing audits on the edge and release-path controls. On 2026-12-01 the owner narrowed the goal:
@@ -17,6 +17,26 @@ The plan has two parts, done in order and in small sprints:
 - **Part 2 (sprints 4 to 6): the first tester.** A keyed front door for SPM, SPM and the model
   server moved off the owner's account, logs split so agents can read the typed stream only, then
   the tester's device shared in through Tailscale.
+
+Changes since rev 5 (fifth audit round, records in `docs/audits/planC_rev5_*`, resolution in
+`planC_rev5_round5_resolution.md`):
+
+- **Accepted-address sets** for the tester's key and for sharee peers replace the same-day
+  comparison (C16, 4.7). Fixes audit A finding 1.
+- **The tester's Postgres is native PostgreSQL under `pg-t`** with a socket directory it can
+  create its socket in and peer authentication through an identity map (4.3); the container stack
+  the owner built on 2026-12-02 is the release form for other machines and comes to aiserver later
+  in the one buildable shape, under a delta audit (C20). Fixes audit B finding 1.
+- **nftables stop as well as reload** flushes only our table; firewalld's table is checked every
+  few minutes (4.3). Fixes audit B finding 2.
+- **Sprint 1's root work happens at a text console with no agent alive**, and root's persistence
+  points are read once before the first snapshot is trusted (4.7, sprint 1). Fixes audit C
+  finding 1.
+- **The household-log deny rule is described as what it is**, a tripwire; the household instance
+  runs its content loggers at warning level and its digests move under root (4.6). Fixes audit C
+  finding 2.
+- **Auto memory accepted in writing (C21)**; the starting point updated for SPM's hardening and
+  containerisation of 2026-12-02 (section 3); the round 5 build requirements folded in.
 
 Changes since rev 4 (fourth audit round, records in `docs/audits/planC_rev4_*`, resolution in
 `planC_rev4_round4_resolution.md`; audit A passed with changes):
@@ -105,7 +125,8 @@ Starting positions for an attacker:
   a key touch at the admin seat, including writing to the agent's own configuration: Claude Code's
   user settings and hooks, the user `CLAUDE.md`, the memory directories, skills and plugins, and
   the `CLAUDE.md` and `AGENTS.md` files in every repository. One injected session can steer every
-  later one that way. Part 1 is about this position.
+  later one that way. It can also read the Tailscale daemon's status without root, which after the
+  share shows the tester's login and chosen device name. Part 1 is about this position.
 - **A compromised owner device** on the tailnet, with whatever the tailnet policy grants it.
 - **The tester's device**, compromised, or the tester's key stolen, or a second device enrolled in
   the tester's identity account. It has whatever the share, the firewall and the front door grant
@@ -189,7 +210,7 @@ Plan C decisions (owner, 2026-12-01; all decided):
 | # | Decision |
 |---|---|
 | C1 | No public endpoint and no Cloudflare. Access is over Tailscale only. |
-| C2 | One machine. aiserver stays the dev machine with coding agents; the service runs on it under its own accounts. The residual is accepted in writing and told to the tester: agents and tester data share one box, separated by account; the dev account has no egress control, so exfiltration by a prompt-injected agent cannot be noticed; the dev account shares the GPU with the tester's model and freed video memory is not reliably zeroed; the dev account can reach the routers' admin page on the LAN; an open browser profile's cookies are readable in the dev session (C18); the household SPM instance's log is agent-readable attacker text (4.6); and the stop-only rule is a denial-of-service button an agent can press, counted in the digest. |
+| C2 | One machine. aiserver stays the dev machine with coding agents; the service runs on it under its own accounts. The residual is accepted in writing and told to the tester: agents and tester data share one box, separated by account; the dev account has no egress control, so exfiltration by a prompt-injected agent cannot be noticed; the dev account shares the GPU with the tester's model and freed video memory is not reliably zeroed; the dev account can reach the routers' admin page on the LAN; an open browser profile's cookies are readable in the dev session (C18); the household SPM instance's log and the household SillyTavern data are agent-readable attacker text and the deny rule on them is a tripwire, not a wall (4.6); the Tailscale daemon's status, with the tester's login and device name, is readable by the dev account; the stop-only rule is a denial-of-service button an agent can press, counted in the digest; and auto memory is an unmonitored same-day steering channel (C21). |
 | C3 | Part 1 is finished and verified before any part 2 work starts, except the items section 5 lists as safe to prepare early. |
 | C4 | Four Titan keys, two per person. Rowan's pair: the Google account that signs into Tailscale, then GitHub and the password manager. Zosazin's pair: her Google account and her Apple account, which needs two keys. Account enrolment from a phone, never from aiserver (the one exception is the `sudo` mapping, 4.7); recovery codes printed and kept sealed, apart from the backup key. The tester never needs a hardware key; they get a bearer key string. |
 | C5 | The tester's device is onboarded by Tailscale node sharing of aiserver to the tester's own tailnet: a shared-in node, not a user of the owner's tailnet. The share is an email invite sent during a call and accepted on it; invite links are single-use by default and can be accepted from any Tailscale account, so the identity binding is the grant naming the tester's login plus the owner's check in the console that exactly one sharee, with the tester's identity, accepted. The tester's device is not pinned (C16). Fallback only if sharing proves unreliable: invite as a user with device approval and a named grant. |
@@ -203,12 +224,14 @@ Plan C decisions (owner, 2026-12-01; all decided):
 | C13 | The owner's model server (Lemonade) runs as the packaged system service under its own `lemonade` account with systemd sandboxing, on a port below 1024 that only root can bind, with read-only model files owned by root, a plain API key for the owner's callers and a separate admin key minted and held only at the admin seat. It serves the owner and the household, not the tester (C19). Start and stop of the tester side are root-owned timers that refuse to start over a foreign listener; the owner's Lemonade runs when the owner wants it. |
 | C14 | **Three access tiers.** The dev account reaches the full model server and the owner's own tools. Household testers reach the owner's SillyTavern from owner-controlled tailnet devices only. The external tester reaches the SPM chat route through the front door, text only; voices or images for them are later scope and a delta audit. |
 | C15 | **Admin seat.** A separate `admin` account, member of `wheel`, used only in its own login session at the console. The dev account is removed from `wheel`, from `input` and from every other device group, and has no `sudo` except one stop-only rule (4.4). `sudo` on the admin account requires password plus hardware-key touch; `su` is restricted to `wheel`; break-glass is a root login at a text console. The admin seat exists before any secret is minted. |
-| C16 | **One active access at a time.** The tester is not pinned to a device, by owner decision: people change devices. Instead the front door caps simultaneous connections per key, as a hosted service would, so two clients cannot generate at once; it does not bind the key to an address, and a second device using the key while the first is idle is noticed, not refused: a second address seen for a key within the same day raises a push within minutes and is discussed with the tester. The key is handed over by voice, never by mail or chat; the notice asks for 2-step verification on the account the tester signs into Tailscale with. Residual, accepted in writing: a phished tester identity plus a leaked key gives access to the tester's own instance until the push is acted on. |
+| C16 | **One active access at a time.** The tester is not pinned to a device, by owner decision: people change devices. Instead the front door caps simultaneous connections per key, as a hosted service would, so two clients cannot generate at once; it does not bind the key to an address, and a second device using the key while the first is idle is noticed, not refused: any client address outside the key's accepted set raises a push within minutes and is discussed with the tester; the set is baselined on the sprint 5 call and extended only at the admin seat, so a patient attacker who uses the key only on days the tester does not is still noticed. The key is handed over by voice, never by mail or chat; the notice asks for 2-step verification on the account the tester signs into Tailscale with. Residual, accepted in writing: a phished tester identity plus a leaked key gives access to the tester's own instance until the push is acted on. |
 | C17 | **Antigravity exception.** Antigravity stays installed on aiserver as the owner's backup agentic tool for auditing Claude; it is out of scope for this plan. It is a second agent harness running as the dev account, so every account-based control here covers it as it covers Claude Code. It signs in with the owner's personal Google account, like Tailscale; C18 covers that. |
-| C18 | **Browser sessions on aiserver are per use; tailnet management is not done on aiserver.** The owner's personal Google account must be used on aiserver for sign-in flows (Tailscale client login, Antigravity, games), so "no Google session on this machine" is not feasible and is not the rule. The rules: (1) no browser session survives the browser closing: Chrome is the RPM build from Google's repository, which updates with the system and reads the root-owned policy directory directly; the policy clears cookies and site data on exit and disables browser sign-in and sync; Advanced Protection, already on, makes every fresh sign-in a key touch; sign-in flows run in a dedicated profile closed when the flow is done. (2) The Tailscale admin console, including policy, shares, device approval and API or auth keys, and the accounts' security pages, are used from the phone; the laptop's work account is the fallback; never aiserver, never AMDBox. (3) Behind both, the root watcher polls Tailscale's configuration audit log every few minutes and pushes "N undeclared events of type X", and device approval stays on. Residual, accepted in writing: while a browser profile is open its cookies are readable by anything in the dev session; Antigravity keeps its own Google session in its own files in the dev home, which no Chrome policy touches, and its granted scopes are reviewed from the phone and recorded in 4.7; clear-on-exit does not run on a kill or crash. Google's monitoring of the account is not counted as a layer, because the owner cannot verify it. |
+| C18 | **Browser sessions on aiserver are per use; tailnet management is not done on aiserver.** The owner's personal Google account must be used on aiserver for sign-in flows (Tailscale client login, Antigravity, games), so "no Google session on this machine" is not feasible and is not the rule. The rules: (1) no browser session survives the browser closing: Chrome is the RPM build from Google's repository, which updates with the system and reads the root-owned policy directory directly; the policy clears cookies and site data on exit, disables browser sign-in and sync, and disallows remote debugging; Advanced Protection, already on, makes every fresh sign-in a key touch; sign-in flows run in a dedicated profile closed when the flow is done. The Tailscale client's own login URL is opened on the phone, as Claude Code's is, which leaves Antigravity and games as the sign-in flows that happen on aiserver (proposed; the owner may keep the Tailscale login here). (2) The Tailscale admin console, including policy, shares, device approval and API or auth keys, and the accounts' security pages, are used from the phone; the laptop's work account is the fallback; never aiserver, never AMDBox. (3) Behind both, the root watcher polls Tailscale's configuration audit log every few minutes and pushes "N undeclared events of type X", and device approval stays on. Residual, accepted in writing: while a browser profile is open its cookies are readable by anything in the dev session; Antigravity keeps its own Google session in its own files in the dev home, which no Chrome policy touches, and its granted scopes are reviewed from the phone and recorded in 4.7; clear-on-exit does not run on a kill or crash. Google's monitoring of the account is not counted as a layer, because the owner cannot verify it. |
+| C20 | **The tester instance runs native on aiserver; the container stack comes later.** On 2026-12-02 the owner containerised SPM and hardened it (non-root, read-only root, all capabilities dropped, Postgres on an internal network with no host port, admin routes behind a password). That stack is SPM's release form for other machines. On aiserver the first tester runs the native shape: SPM bare under `spm`, PostgreSQL under `pg-t` on a socket with peer authentication (4.3), because that uses only pieces this plan already has and the audits have checked. The container stack replaces it later under a delta audit, in the one shape that is buildable here (4.3): two root-managed Quadlet units, SPM on the host network with a pinned uid map so the account egress rules still match it and listening on Unix sockets, Postgres with no network at all, images pinned by digest and built at the admin seat. The compose as shipped cannot be dropped onto aiserver: a bridge network cannot reach a loopback-bound model server, podman's internal network does not keep the host out, and a published loopback port hands the whole API to the dev account. The admin password is set in the tester instance as a free second layer, held at the admin seat; the admin router is still not mounted there. |
+| C21 | **Auto memory stays on, accepted in writing.** Claude Code's auto memory is written by the agent without a prompt and is watched only weekly, so it is an unmonitored same-day steering channel. The owner accepts this: an agent that cannot keep design decisions, specifications and patterns as artifacts loses one of the main advantages of agentic development. Hooks, MCP servers and skills remain prevented by the managed settings; memory is text-only steering, reviewed when the weekly count changes. |
 | C19 | **The tester's model server is its own.** Two fixed `llama-server` units for the tester instance, chat and embeddings, under their own service account on a privileged port, API key from a root-owned credential that only the tester's SPM can read, no load, pull or configuration routes. The owner's Lemonade keeps its key and features and is never on the tester path. Both units are part of `gst-tester.target`, so the owner's stop rule frees the whole tester side in one command when the memory is needed. The chat model may be loaded twice during the window; it fits. |
 
-## 3. Starting point (verified 2026-12-01, rev 1 and audits)
+## 3. Starting point (verified 2026-12-01 and 12-02, rev 1 and audits)
 
 - aiserver: Fedora 44, SELinux enforcing (SPM and Lemonade run unconfined), Tailscale 1.104.7
   with Tailscale SSH on, no operator set, no serve or funnel, no advertised routes. Firewall: LAN
@@ -225,11 +248,23 @@ Plan C decisions (owner, 2026-12-01; all decided):
   a plaintext token. The owner's crontab runs the SPM digest, log rotation and the nightly dump.
 - SillyTavern 1.19.1, pulled from its git repository, multi-user, tester accounts without
   passwords, tailnet whitelist. Household testers are offline.
-- SPM v0.6 (`dev` branch) runs as uid 1000; one log stream of about 460 log calls, about 23
-  writing chat or prompt text, a console handler as well as the file, full request and reply
-  payloads logged; a daily digest built by regular expressions over that stream that quotes
+- SPM v0.6 (`dev` branch) runs bare as uid 1000 today; one log stream of about 460 log calls,
+  about 23 writing chat or prompt text, a console handler as well as the file, full request and
+  reply payloads logged; a daily digest built by regular expressions over that stream that quotes
   model- and tester-written text; an "enhanced analysis" report command that sends regex-redacted
-  logs to a model.
+  logs to a model. The bare-metal connection string falls back to a weak default database password
+  when the variable is unset.
+- SPM as of 2026-12-02 also ships a hardened container stack (verified in `config/Containerfile`,
+  `config/docker-compose.yml`, `.dockerignore` at the repository root, `proxy/api/admin_auth.py`):
+  non-root uid 10001, code root-owned and read-only, read-only root filesystem, all capabilities
+  dropped, no new privileges, process and memory limits, Postgres from the `pgvector` image on an
+  internal network with no host port and a fail-closed password, the proxy published to host
+  loopback only, and `/admin` plus the admin API refusing without `SPM_ADMIN_PASSWORD` when it is
+  set (constant-time compare, signed session cookie, per-address rate limit). When the password is
+  unset, behaviour is as before plus a startup warning. The database-only compose still publishes
+  Postgres on loopback 5432. The in-container rewrite of loopback backend URLs to the host gateway
+  is right for other machines and wrong for a host-network container. The live household stack on
+  this machine is still bare metal.
 - Tailnet: one user, six devices, default allow-all policy, no device approval, no Tailnet Lock.
 - Owner: four Titan keys in hand, not yet enrolled. Neither Google account has a hardware key.
 - Home routers: two ASUS units on end-of-line firmware; phase 0 of the hardening plan not applied.
@@ -271,7 +306,9 @@ LAN, internet ──────────────────> nothing
   Tailscale may renumber the shared node on the recipient's side if its address collides there, so
   the tester uses the address their own `tailscale status` shows. The watcher also counts sharee
   peers in aiserver's own status output, which notices a second enrolled device before it sends a
-  request; that output carries tester-chosen hostnames and is never piped into an agent. The
+  request, against an accepted set of sharee peers, not a count; that output carries tester-chosen
+  hostnames, is readable by the dev account without root (the daemon socket is world-accessible),
+  and is never piped into an agent by the owner. The
   sharer has no device approval or key expiry over the sharee's devices, so the tester notice
   says: one active device at a time, and tell the owner when changing devices (C16). Accepting
   the share exposes the physical addresses of the owner's machines, so the tester's device learns
@@ -349,13 +386,16 @@ What the configuration does:
   dropped by construction. `Authorization` is set empty so the key never reaches SPM's log. SPM
   reads thirteen header names including session and forwarded-proto headers; none of the others
   pass. Body fields `session_id` and `user` still reach SPM and are harmless within one instance.
-- **Caps.** Request body size; `limit_req` per key, returning the same generic text; connection and
+- **Caps.** Request body size, with the body buffer set equal to the body cap or the body temp
+  path inside the unit's private tmp, since nginx spills large bodies to disk and a chat body near
+  the cap would otherwise land in a world-readable temp directory; the temp path joins the marker
+  test and the wipe list. `limit_req` per key, returning the same generic text; connection and
   read timeouts long enough for SPM's card-intake wait (up to 45 s to first token) and streaming.
   `max_tokens` is clamped inside SPM (an SPM repository change), since a stock proxy does not
   rewrite JSON bodies; the model name is coerced to the pinned id right after request validation,
   not at the backend call, because `request.model` is used in about twenty places in `routes.py`.
-  `error_page` maps 400, 404, 405, 413, 429, 500, 502, 503 and 504 to the generic text and
-  `proxy_intercept_errors` is on, so a stopped SPM socket outside the window yields the same generic
+  `error_page` maps 400, 404, 405, 408, 413, 414, 429, 494 to 497, 500, 501, 502, 503 and 504 to the
+  generic text and `proxy_intercept_errors` is on, so a stopped SPM socket outside the window yields the same generic
   body and never nginx's default page.
 - **Streaming** passes through with `proxy_http_version 1.1` and `proxy_buffering off`.
   `server_tokens off`.
@@ -446,29 +486,68 @@ ships with them for container backends, which this plan does not use), so no ser
 build a container. SELinux is not a boundary between these accounts (the services run unconfined);
 the Unix accounts, the egress table and the unit sandboxing are.
 
-**The tester's Postgres.** A sandboxed unit cannot spawn rootless podman: the container runtime
-needs user, mount, pid and network namespaces and the setuid uid-mapping helpers that
+**The tester's Postgres (C20).** A sandboxed unit cannot spawn rootless podman: the container
+runtime needs user, mount, pid and network namespaces and the setuid uid-mapping helpers that
 `RestrictNamespaces`, `NoNewPrivileges` and the capability bounding set forbid. So the database does
-not run from the `spm` unit. Two shapes are allowed, and which one is used is decided at sprint 4:
+not run from the `spm` unit, and for the first tester it is **native PostgreSQL from Fedora**
+(`postgresql-server` with `pgvector`) as its own sandboxed system unit under `pg-t`:
 
-- **Quadlet units, preferred if the SPM container packaging is ready.** systemd-managed containers
-  run by root with a pinned user namespace, `Network=none`, the socket directory as a volume, no
-  published port. This keeps the owner's container artifact as the thing that runs in production,
-  and matches its release form, in which the database is reachable only inside the pod.
-- **Native PostgreSQL from Fedora** (`postgresql-server` with `pgvector`) as its own sandboxed system
-  unit under `pg-t`, on a Unix socket, as the fallback; the container replaces it later under a delta
-  audit.
+- Postgres owns its socket directory, `0750 pg-t:spm`, created by tmpfiles, so the server can
+  create its socket there and `spm` can enter; the socket itself is group `spm`, mode 0660
+  (`unix_socket_group`, `unix_socket_permissions`). The world engine's socket stays in the separate
+  `0700` `spm` directory that nginx cannot enter.
+- Authentication is `peer` with an identity map from the `spm` Unix account to the database role;
+  no password exists for the tester's database. `RestrictAddressFamilies=AF_UNIX` on the Postgres
+  unit, so it has no IP at all; `PrivateDevices=yes` gives it its own shared memory.
+- SPM connects over the socket: today it builds a TCP connection string with a password
+  (`proxy/main.py`), so "socket connection string with peer authentication" is on the sprint 4 SPM
+  change list, together with removing the weak default password fallback.
+- The SPM checkout and `.env` are root-owned and read-only to `spm`, outside `ReadWritePaths`, so a
+  key holder who gets code execution through SPM cannot persist code between windows.
 
-In either shape the container packaging does not by itself isolate the database from the account
-that runs it; the Unix account and the unit do. The release form keeps the database port unpublished
-and the pod network internal.
+**The container stack, later (C20).** SPM's hardened compose of 2026-12-02 is the release form for
+other machines. On aiserver it replaces the native shape only under a delta audit and only in this
+shape, because the compose as shipped cannot be dropped here: a bridge network reaches the host at
+its gateway address, not loopback, so a loopback-bound model server is unreachable; podman's
+internal network only disables forwarding on the bridge, so the host, and any local account, can
+still reach the Postgres container's address; and a proxy published on a loopback port hands the
+whole API to the dev account. The buildable shape is two root-managed Quadlet units, no pod:
+
+- `gst-spm.container`: the SPM image, `Network=host`, a pinned direct uid and gid map in a range
+  disjoint from every subuid range on the machine (rootful direct maps need no subuid lines),
+  read-only root, all capabilities dropped, no new privileges, process and memory limits, tmpfs as
+  in the compose; SPM listening on Unix sockets (the compose's bind to all interfaces would bind
+  every host interface under the host network, and its loopback engine port would collide with the
+  household engine); the in-container loopback rewrite off; the nginx socket volume `0750` owned by
+  the mapped SPM uid and group `gst-fd`; secrets (backend key, database password) from root's secret
+  store; `PartOf=gst-tester.target`. The egress rule for it is `meta skuid` on the mapped uid, which
+  is why the host network and the pinned map are required and why the snapshot asserts the map.
+- `gst-pg.container`: the `pgvector` image pinned by digest, `Network=none`, the same map, the five
+  entrypoint capabilities, the socket volume, log driver to a root path with the 4.6 settings.
+  Peer authentication does not cross a user namespace without a passwd entry for the SPM uid inside
+  the image, so this shape authenticates with a password over the socket, held in root's secret
+  store, with the socket directory mode as the first layer; that is the recorded delta from the
+  native shape.
+- Images built at the admin seat from a root-owned copy of the checkout, fully qualified names,
+  digests pinned, never auto-updated; a rebuild re-runs the pass-through and marker tests. Content
+  log and database live in root-owned volumes under the mapped uids. Root-run podman, conmon,
+  netavark and crun become trusted code on the host; the gains are SELinux container confinement,
+  which the native services lack, the read-only root and the resource limits.
 
 **nftables and firewalld together.** Fedora's `nftables.service` reloads by flushing the whole
 ruleset, which would delete firewalld's table and leave SillyTavern and SSH open to the LAN until
 firewalld reloads. So our ruleset file flushes only its own table, a drop-in overrides the unit's
-reload command to do the same, the service units are ordered after both `nftables.service` and
-`firewalld.service`, the daily snapshot asserts that firewalld's table exists, and the sprint 4 test
-restarts nftables and then checks firewalld's state and the table list.
+reload command to do the same, **the unit's stop command is overridden too** (Fedora's unit also
+flushes the whole ruleset on stop, which a plain restart runs first), the ruleset file is
+idempotent (add table, delete table, table body), the service units are ordered after both
+`nftables.service` and `firewalld.service`, the root watcher checks every few minutes that
+firewalld's table exists, and the sprint 4 test restarts nftables, then stops and starts it, and
+checks firewalld's state and the table list each time. The privileged-port control rests on
+`ip_unprivileged_port_start=1024`, which the snapshot asserts. The socket directories come from
+tmpfiles lines, not `RuntimeDirectory=`, whose group would be the unit's own; non-root nginx gets
+its own pid, temp and log paths in `ReadWritePaths` and no `user` directive; `ProtectProc=invisible`
+on every service unit. sshd gets a drop-in with `DenyUsers admin root`, so SSH to the admin account
+over loopback from the dev session is refused even if a key ever lands in its `authorized_keys`.
 
 **GPU.** A udev rule sets the render, kfd and accel nodes to 0660 `root:render` (only the `card*`
 nodes carry a seat ACL today); `lemonade`, `llm-t` and the dev account are in `render`, so ROCm,
@@ -485,17 +564,24 @@ hardware, and that is part of the C2 residual.
   on the command line (the process command line is world-readable). Delivered by `LoadCredential=`
   to `llm-t` and to `spm` and to nobody else; SPM reads it from the credentials directory too, which
   is an SPM change, since today it reads the backend key from `.env`. Started with `--no-slots` and
-  `--no-webui`, without `--metrics`, `--props` or `--slot-save-path`; the only routes that answer
-  without a key are the health routes, which a build check confirms. There is no load, pull,
+  `--no-webui`, without `--metrics`, `--props` or `--slot-save-path`, never in router mode, and with
+  the server's own prediction cap set so a request cannot exceed it whatever SPM forwards; the
+  routes that answer without a key are the health routes and, in the server as the auditors know
+  it, the model-list routes, which reveal only the model file name to loopback callers; the build
+  check records which routes answer rather than assuming. There is no load, pull,
   register or configuration route: `llama-server` serves what its unit says and nothing else. The
   dev account holds no key for it and cannot read one from any `/proc` entry (a sprint 4 check), so
   a process in the dev session cannot reload it or read its slots, which is what the plain Lemonade
   key would have allowed. The chat model is pinned by construction. Both units are in
   `gst-tester.target`.
 - **The owner's model server** (Lemonade, C13) runs as the packaged system unit under `lemonade`,
-  on a port below 1024, with environment overrides in a drop-in, `CacheDirectoryMode=0750`, and
-  model files chowned to root, read-only, after the vendor migration script (which re-owns
-  everything to `lemonade`) has run. The packaged unit is `lemond.service`; the user-level unit, the
+  on a port below 1024, with environment overrides in a drop-in that first clears
+  `AmbientCapabilities=` before granting the bind capability (systemd appends list settings, and
+  the packaged unit grants `CAP_SYS_RESOURCE`), `CacheDirectoryMode=0750`, and model files in a
+  root-owned directory that the models setting points at, since a root-owned file inside a
+  `lemonade`-writable cache can still be unlinked and replaced; the vendor migration script re-owns
+  everything to `lemonade`, so the root re-own follows it, and sprint 3 checks the effective unit
+  values. The packaged unit is `lemond.service`; the user-level unit, the
   start script and the desktop launcher are removed. Two keys, both minted at the admin seat after
   C15 is in place: the plain key, held by the dev account's own tools and the household SPM; the
   admin key, which gates the internal routes, held only at the admin seat. The plain key allows
@@ -513,7 +599,8 @@ hardware, and that is part of the C2 residual.
 - **Stop-only rule for the dev account.** Sudoers entries let uid 1000 run exactly
   `systemctl stop gst-tester.target` and `systemctl stop lemond.service`, each written as a full
   argument list with no wildcard (sudo wildcards match spaces, so a glob would accept extra unit
-  names), without a password, and nothing else. Stopping `nftables`, `firewalld`, `auditd`,
+  names), without a password, and nothing else. `NOPASSWD` skips PAM, so the key touch does not
+  apply to these two commands; that is intended and must not be "fixed". Stopping `nftables`, `firewalld`, `auditd`,
   `tailscaled` or any watcher timer is never allowed. The rule exists so the owner can free the GPU
   before a game without a seat switch. With sockets and the privileged port (4.3) the worst an
   agent can do with it is close the window early; the unit files and the code they run are root-
@@ -547,7 +634,7 @@ Plan B section 4.7 applies, with the streams separated by account and by unit co
 | Event log (`events.jsonl`) | Timestamp, tester id, a server-side hash of the client's session id, turn number, an event code from a fixed list, integers, durations, finish reason mapped through an allow-list. No string a tester, a card or a model wrote. Memory-check claims appear as a hash and a length. | `spm` writes; the owner reads at the admin seat; agents do not read it |
 | Front-door access log | Key id, route code, status, bytes, duration, client Tailscale address | owner, agents |
 | Content log and database | Everything SPM writes today, chat text included | `spm` only; the owner through the admin seat and a plain viewer that strips control characters |
-| Daily digest | Built by a root-owned reader script running as its own unprivileged account (it parses `spm`-written hostile bytes, so a parser bug must not be root), with `python3 -I`, validating every event line against a strict schema and dropping and counting anything else; adds requests outside the window, front-door rejections, stops of the tester target, bytes and distinct client addresses per key | owner, agents |
+| Daily digest | Built by a root-owned reader script running as its own unprivileged account (it parses `spm`-written hostile bytes, so a parser bug must not be root), with `python3 -I`, validating every event line against a strict schema and dropping and counting anything else; adds requests outside the window, front-door rejections, stops of the tester target, bytes and new addresses per key, and a cross-check of front-door requests against event-log turns per key, so a silent or forging SPM shows as a mismatch; the C16 address check runs under the same account | owner, agents |
 | System journal, core dumps | Nothing from the tester stack (below) | `wheel`, which uid 1000 leaves |
 
 **Closing the side channels** (audit C finding 1):
@@ -569,8 +656,10 @@ Plan B section 4.7 applies, with the streams separated by account and by unit co
 - **The marker test** (sprint 4, and again after every SPM update to the tester instance and
   after any nginx or unit change): a marker string sent in a chat is searched for in every file uid
   1000 can read, including the digest output and the Claude Code transcripts, in
-  `journalctl --system`, in `coredumpctl list`, in the ABRT spool, in `~/.cache` and the model
-  servers' state directories, and through every socket and loopback API uid 1000 can reach. It is run after a forced error (bad
+  `journalctl --system`, in `coredumpctl list`, in the ABRT spool, in nginx's body temp path, in
+  `~/.cache`, Antigravity's state directories, the Chrome Flatpak leftovers under `~/.var/app` and
+  the model servers' state directories, and through every socket and loopback API uid 1000 can
+  reach. It is run after a forced error (bad
   JSON, Postgres stopped) as well as after a normal turn.
 
 **The event log is written by untrusted code.** SPM writes it, and SPM is untrusted (D34), so
@@ -596,13 +685,23 @@ control. Tester messages and bug reports are content: the owner transcribes the 
 hand and writes a made-up reproduction for the staging copy (B7). **The household SPM instance is
 the owner's and stays under uid 1000, so its proxy log, which holds full request and reply payloads
 including cards downloaded from the internet, is agent-readable attacker-written text, and file
-modes cannot change that.** Part 1 (sprint 3) does what can be done: the household digest moves to
-the validating reader or its cron stops; the household proxy log and digest directory are named in
-AGENTS.md as content an agent must not read; and a `permissions.deny` read rule for those paths goes
-into Claude Code's root-owned managed settings, so the harness refuses the read rather than relying
-on discipline. Moving the household instance under `spm` with the same log split is a later option.
-Audits read the root-owned copy of the security-architect brief and record the hash they read; a
-hash pinned in this uid 1000-writable plan would prove nothing.
+modes cannot change that.** Part 1 (sprint 3) does what can be done, and says honestly what it
+does: the household instance runs its four content loggers at warning level once the SPM log split
+lands (the same code the household runs), so request and reply text stops being written at all;
+the existing household digests, which quote claim, reason and warning text, move under root with
+the archives, and the household digest moves to the validating reader or its cron stops; the
+household proxy log, digest directory and the household SillyTavern data (cards and chats,
+including cards imported from the internet) are named in AGENTS.md as content an agent must not
+read; and a `permissions.deny` read rule for those paths, written as absolute paths, goes into
+Claude Code's root-owned managed settings. **That rule is a tripwire, not a wall:** it refuses
+Claude Code's own file tools and a few recognised shell commands, and nothing else; an interpreter,
+another utility, the compressed archives and Antigravity are unaffected, and the files stay
+readable to any uid 1000 process. The real reduction is the warning level. Moving the household
+instance under `spm` with the same log split is a later option. The user journal remains readable
+by uid 1000, which is correct for the tester stack (system units, output to null) and means the
+household Lemonade user unit's output is agent-readable until sprint 3. Audits read the root-owned
+copy of the security-architect brief and record the hash they read; a hash pinned in this uid
+1000-writable plan would prove nothing.
 
 ### 4.7 Owner identity, the admin seat and agent containment (part 1)
 
@@ -629,17 +728,24 @@ hash pinned in this uid 1000-writable plan would prove nothing.
   from the phone; the laptop's work account is the fallback; never aiserver or AMDBox. Antigravity's
   granted Google scopes are reviewed on the account's third-party-access page from the phone and
   recorded here. The daily snapshot counts signed-in browser accounts at rest (expected zero) and
-  checks that the Flatpak is absent. The root watcher polls Tailscale's configuration audit log
+  checks that the Flatpak is absent from the system and the user installation. The root watcher
+  polls Tailscale's configuration audit log
   every few minutes with a read-only API credential and pushes "N undeclared events of type X";
   this replaces the policy-hash check, since a hash misses key creation and new shares.
 - **The admin password is never typed in the dev session**, not even into a desktop dialog: after
   the dev account leaves `wheel`, polkit dialogs offer `admin` as the identity. "Always cancel" is a
   habit, so a control stands behind it: a `polkit-1` PAM file requiring `pam_u2f` as well, or a
   polkit rule that returns only root as the admin identity, so a dialog in the dev session cannot
-  obtain root with a password alone. The admin seat is a text console by preference: a VT switch is
-  a kernel-handled secure attention key that no fake dialog can imitate. Sprint 1's root work
-  (firewall allow-list, managed settings) is done before the admin seat exists, so it uses a
-  password that is retired when `admin` is created.
+  obtain root with a password alone; `/etc/pam.d/polkit-1` does not exist on this Fedora, so the
+  sprint 2 script creates it, and the desktop agent's handling of the touch prompt is tested with
+  the root console open. The admin seat is a text console by preference: a VT switch is a
+  kernel-handled secure attention key that no fake dialog can imitate. **Sprint 1's root work**
+  (firewall allow-list, managed settings) happens before the admin seat exists, so it is done at a
+  text console with no agent harness process alive, its first action removes uid 1000 from `input`,
+  and the password used is retired when `admin` is created. Retiring a password does not retire
+  what was done with it, so before the sprint 2 snapshot is trusted as a baseline, root's crontab,
+  `/etc/sudoers.d`, `/etc/pam.d`, `/etc/systemd/system`, every `authorized_keys`,
+  `/etc/ld.so.preload` and the package verification output are read once at that console.
 - **The admin seat (C15), created before any secret is minted.** An `admin` account, member of
   `wheel`, with its own home that uid 1000 cannot read. Used only in its own login session: a text
   console or a second graphical session, never `su` from inside the dev session, because anything
@@ -688,9 +794,11 @@ hash pinned in this uid 1000-writable plan would prove nothing.
   writable by uid 1000 and read on every session. Prevention: the root-owned managed settings file
   sets `allowManagedHooksOnly`, `allowManagedMcpServersOnly`, `strictPluginOnlyCustomization`,
   `disableSideloadFlags`, `disableSkillShellExecution`, `allowManagedPermissionRulesOnly` and
-  `disableClaudeAiConnectors`, so an injected session cannot plant a hook, MCP server or skill at
-  all; hooks and MCP servers the owner wants are declared in that file at the admin seat. What
-  remains is text-only steering through `CLAUDE.md` and memory. Detection: hashes of all of the
+  `disableClaudeAiConnectors`, plus `syncClaudeAiSkills: false` and `syncClaudeAiPlugins: false`,
+  so an injected session cannot plant a hook, MCP server or skill at all; hooks and MCP servers the
+  owner wants are declared in that file at the admin seat; deny paths in it are absolute; the
+  status and doctor commands confirm the managed source. What remains is text-only steering
+  through `CLAUDE.md` and memory, and auto memory stays on by owner decision (C21). Detection: hashes of all of the
   above in the root snapshot; instruction-file diffs reviewed at the admin seat or against the
   snapshot hashes, not with a `git diff` run inside the dev session, whose `PATH` begins with
   directories the dev account owns. The persistence list also covers `~/.gitconfig`, repository
@@ -721,8 +829,10 @@ hash pinned in this uid 1000-writable plan would prove nothing.
   units, groups, the user `CLAUDE.md`, the tailnet device list and signed-in browser count alert the
   same day with "N lines changed in <section>"; auto-memory gets a weekly count; a baseline-accept
   step at the admin seat silences a change the owner made. The Tailscale configuration audit log is
-  polled every few minutes (C18). The snapshot asserts that firewalld's table exists and that uid
-  1000 belongs to no group beyond its own and `render`. The alive push comes from the root job and goes to a
+  polled every few minutes (C18). The snapshot also covers `/etc/sudoers.d`, `/etc/pam.d`,
+  `/etc/passwd`, `/etc/group`, root's crontab, every `authorized_keys`, the SELinux mode, the Chrome
+  policy file, the udev rule and `ip_unprivileged_port_start`, and asserts that firewalld's table
+  exists and that uid 1000 belongs to no group beyond its own and `render`. The alive push comes from the root job and goes to a
   dead-man service that alerts on silence, so absence is noticed by a machine, not by the owner. An audit rule records `execve` by `spm` or `gst-fd` outside
   an allow-list and attempts by uid 1000 to open the tester socket directory; hit counts go into the
   push. The C16 address check treats a device's IPv4 and IPv6 addresses as one device. If
@@ -787,7 +897,10 @@ with their data, separated by account and verified as in 4.6; the owner's househ
 SillyTavern stores the key in plain text in its secrets file, so their SillyTavern should stay bound
 to their own machine or be passworded, and the key should not go into synced backups; they use the
 address their own `tailscale status` shows; accepting the share shows their email to the owner and
-the owner's tailnet name to them; one device only, tell the owner before adding another; report a lost device or key the same
+the owner's tailnet name to them, and their Tailscale email and device name are visible on aiserver;
+every device in their own tailnet can reach the front door's port once the share is accepted, key
+required, which is why the key must not be in synced backups; the root snapshot's tailnet device
+lists and Tailscale's own share and audit records are kept after a wipe; one device only, tell the owner before adding another; report a lost device or key the same
 day; do not forward the invite link; the service window; how incidents are reported to them
 (within 24 hours, with advice to treat chats as exposed); how to request a wipe, and that the event log (key id, session hash, counts)
 is kept after a wipe; one active device at a time and the new-address push (C16); 2-step
@@ -806,9 +919,9 @@ service accounts is root work and waits for the admin seat.
 
 | Sprint | Work | Verified at the end |
 |---|---|---|
-| **1. Identity and tailnet** | Rowan's keys on his Google account, GitHub, password manager; Zosazin's keys on her Google and Apple accounts; recovery codes sealed; Advanced Protection check for her per 4.7. C11 account switch in the order given in 4.7, with the managed settings file carrying the prevention keys. C18: Flatpak Chrome replaced by the RPM, the root-owned policy, the auth profile; console work moves to the phone. Tailnet policy from the hardening-plan appendix with the `ssh` source replaced by the owner's login, plus the tester grant and a `tests` entry denying the tester's email 22 and 8000 (try on save), device approval, key expiry; the `tailnet` firewall zone converted to the allow-list in 4.1 (owner devices only; the front-door port rule is added in sprint 5). Router phase 0 (hardening plan 0.1). | Policy `tests` pass on save (with the tester's email as a source if the editor accepts it). From the phone only 8000 answers; from the laptop 22 and 8000; from AMDBox nothing; from a tailnet address not in the list, nothing. Each Google and Apple sign-in on a fresh browser demands a key. A fresh agent session on aiserver shows Rowan's account and lists no connector tools; a test hook in the user settings is ignored; her credentials are gone from the machine and no session remains in her device list. Her claude.ai apps still work on Pro. Chrome's signed-in account count at rest is zero, a closed browser needs a fresh sign-in, and the Flatpak is gone. Router admin page not reachable from outside; its SSH-key box is empty. |
-| **2. Admin seat and noticing** | `admin` account created; uid 1000 out of `wheel`, `input` and every other device group; `pam_wheel` on `su`; root password set and on paper; `pam_u2f` on `sudo` and on `polkit-1` per the written requirements in 4.7, from a script reviewed by a fresh security-architect run, root console open; udisks2 denied to uid 1000; lingering off for uid 1000; `ptrace_scope=1`. Journal ACL drop-in, coredump drop-in. Root-owned watcher timers, SSH-session push, Tailscale audit-log poll, daily alive push to a dead-man service, `execve` audit rule. Backups to the external disk and the append-only off-site target. Hermes and Gufo turned down (C12) with the leftovers in 4.7 removed. | From a fresh admin session, `sudo` fails on password alone and succeeds with password plus touch; root login at a text console works as break-glass; `su` from the dev session is refused. From the dev session: `id` shows no `wheel`, `input` or other device group; reading an input device is refused; `sudo -l` shows nothing yet; `pkexec` offers no root; `journalctl --system` is refused; the password is in no agent configuration or history file. A polkit dialog in the dev session cannot obtain root with a password alone. The alive push arrives on the phone and the dead-man service alerts when the push is withheld; a test SSH session produces a push; a declared-nothing change in the Tailscale console produces a push within minutes; a deliberately broken snapshot script produces an `OnFailure` push. One file restored from the off-site target; the dev session cannot mount the external disk. No Hermes or Gufo unit, launcher or credential remains. |
-| **3. Services and the home network** | At the admin seat: Lemonade migrated to the system unit `lemond.service` under `lemonade` on a port below 1024, keys minted there, read-only model files after the vendor script's re-own, broadcast off, unit sandboxing, the user-level unit masked and the launchers removed (C13); the household SPM `.env` (0600) and the owner's scripts get the plain key and the new port in the same session; stop-only sudoers rule for uid 1000 (4.4). ABRT masked. GPU udev rule; dev account in `render`. avahi off; Wi-Fi module blacklisted. SillyTavern hardening (4.5). Household digest to the validating reader or stopped; household proxy log 0600 (4.6). Secrets out of uid 1000 (4.7). Guest networks created and devices moved (hardening plan phase 1); Zosazin's accounts and devices per 4.7. | Lemonade runs as `lemonade` on the privileged port; a call without the key fails, with it succeeds; a configuration write without the admin key fails; a pull from the `lemonade` account is dropped by the egress rule; the dev account cannot bind the Lemonade port. `sudo -l` from the dev session shows exactly the two stop commands. No ABRT unit active. No socket on all addresses for Lemonade or avahi. SillyTavern login needs a password for every account. Wi-Fi module absent after a reboot. The household digest for the day quotes no text. From a guest-network device the internet works while the router page and aiserver do not answer. Zosazin's claude.ai, voice and scheduling still work. |
+| **1. Identity and tailnet** | Root work for this sprint at a text console with no agent process alive, uid 1000 out of `input` first (4.7). Rowan's keys on his Google account, GitHub, password manager; Zosazin's keys on her Google and Apple accounts; recovery codes sealed; Advanced Protection check for her per 4.7. C11 account switch in the order given in 4.7, with the managed settings file carrying the prevention keys. C18: Flatpak Chrome replaced by the RPM, the root-owned policy, the auth profile; console work moves to the phone. Tailnet policy from the hardening-plan appendix with the `ssh` source replaced by the owner's login, plus the tester grant and a `tests` entry denying the tester's email 22 and 8000 (try on save), device approval, key expiry; the `tailnet` firewall zone converted to the allow-list in 4.1 (owner devices only; the front-door port rule is added in sprint 5). Router phase 0 (hardening plan 0.1). | Policy `tests` pass on save (with the tester's email as a source if the editor accepts it). From the phone only 8000 answers; from the laptop 22 and 8000; from AMDBox nothing; from a tailnet address not in the list, nothing. Each Google and Apple sign-in on a fresh browser demands a key. A fresh agent session on aiserver shows Rowan's account and lists no connector tools; a test hook in the user settings is ignored; her credentials are gone from the machine and no session remains in her device list. Her claude.ai apps still work on Pro. Chrome's signed-in account count at rest is zero, a closed browser needs a fresh sign-in, and the Flatpak is gone. Router admin page not reachable from outside; its SSH-key box is empty. |
+| **2. Admin seat and noticing** | Root's persistence points read once at the console before any snapshot is trusted (4.7). `admin` account created; uid 1000 out of `wheel`, `input` and every other device group; `pam_wheel` on `su`; root password set and on paper; `pam_u2f` on `sudo` and on `polkit-1` per the written requirements in 4.7, from a script reviewed by a fresh security-architect run, root console open; udisks2 denied to uid 1000; lingering off for uid 1000; `ptrace_scope=1`. Journal ACL drop-in, coredump drop-in. Root-owned watcher timers, SSH-session push, Tailscale audit-log poll, daily alive push to a dead-man service, `execve` audit rule. Backups to the external disk and the append-only off-site target. Hermes and Gufo turned down (C12) with the leftovers in 4.7 removed. | From a fresh admin session, `sudo` fails on password alone and succeeds with password plus touch; root login at a text console works as break-glass; `su` from the dev session is refused. From the dev session: `id` shows no `wheel`, `input` or other device group; reading an input device is refused; `sudo -l` shows nothing yet; `pkexec` offers no root; `journalctl --system` is refused; the password is in no agent configuration or history file. A polkit dialog in the dev session cannot obtain root with a password alone. The alive push arrives on the phone and the dead-man service alerts when the push is withheld; a test SSH session produces a push; a declared-nothing change in the Tailscale console produces a push within minutes; a deliberately broken snapshot script produces an `OnFailure` push. One file restored from the off-site target; the dev session cannot mount the external disk. No Hermes or Gufo unit, launcher or credential remains. |
+| **3. Services and the home network** | At the admin seat: Lemonade migrated to the system unit `lemond.service` under `lemonade` on a port below 1024, keys minted there, read-only model files after the vendor script's re-own, broadcast off, unit sandboxing, the user-level unit masked and the launchers removed (C13); the household SPM `.env` (0600) and the owner's scripts get the plain key and the new port in the same session; stop-only sudoers rule for uid 1000 (4.4). ABRT masked. GPU udev rule; dev account in `render`. avahi off; Wi-Fi module blacklisted; sshd `DenyUsers` drop-in. SillyTavern hardening (4.5). Household instance: content loggers at warning level, digests moved under root, household digest to the validating reader or stopped, deny paths in the managed settings (4.6). Secrets out of uid 1000 (4.7). Guest networks created and devices moved (hardening plan phase 1); Zosazin's accounts and devices per 4.7. | Lemonade runs as `lemonade` on the privileged port; a call without the key fails, with it succeeds; a configuration write without the admin key fails; a pull from the `lemonade` account is dropped by the egress rule; the dev account cannot bind the Lemonade port. `sudo -l` from the dev session shows exactly the two stop commands. No ABRT unit active. No socket on all addresses for Lemonade or avahi. SillyTavern login needs a password for every account. Wi-Fi module absent after a reboot. The household digest for the day quotes no text. From a guest-network device the internet works while the router page and aiserver do not answer. Zosazin's claude.ai, voice and scheduling still work. |
 
 **Gate:** part 1 verified, and this plan has passed its audit round (section 8), before sprint 4.
 
@@ -816,7 +929,7 @@ service accounts is root work and waits for the admin seat.
 
 | Sprint | Work | Verified at the end |
 |---|---|---|
-| **4. Separate the service** | Service accounts `spm` (home under `/srv`), `gst-fd`, `llm-t` and, if native, `pg-t`. The tester's two `llama-server` units under `llm-t` on privileged ports with the key from the credentials directory and the flag set in 4.4 (C19). Tester SPM instance and world engine under `spm` on Unix sockets; Postgres as Quadlet units or native PostgreSQL per 4.3, on a socket with peer authentication; `PartOf=gst-tester.target` on every member; Postgres logging pinned (4.6). nftables egress and input rules per 4.1 and 4.3 with own-table flush and the reload override; unit sandboxing; `nftables.service` enabled. SPM changes: console handler removed, uvicorn run directly, Unix-socket listening, the admin router not mounted in the tester instance, backend key read from the credentials directory, event writer, `max_tokens` clamp, model coercion after validation, bulk-import trigger cap. Validating digest reader under its own account with the hostile-line test; event file root-created and append-only. nginx front door per 4.2 as `User=gst-fd` on the privileged port with the SELinux module and the `tailscaled` ordering, listening on the Tailscale addresses but with no firewall rule yet. Tester notice drafted from 4.9. | From uid 1000: the content log, database files, event log and socket directories are unreadable or unenterable and the attempts are counted; the admin routes do not exist on the tester instance; the tester's model server refuses every key the dev account holds and no `/proc` entry reveals one; the front-door and `llm-t` ports cannot be bound. From `llm-t`: a connect to the household SPM port fails. From `spm`: a config-write attempt toward the Lemonade port is dropped. From the Postgres unit: no network at all. Restarting nftables leaves firewalld's table in place. Stopping the target stops every member. A hand-written hostile event line is dropped and counted by the digest reader. The pass-through tests in 4.2 all pass, including the generic body on 502 with SPM stopped. The marker test in 4.6 passes, including after a forced error. Nothing new is reachable from the tailnet yet. |
+| **4. Separate the service** | Service accounts `spm` (home under `/srv`), `gst-fd`, `llm-t` and, if native, `pg-t`. The tester's two `llama-server` units under `llm-t` on privileged ports with the key from the credentials directory and the flag set in 4.4 (C19). Tester SPM instance and world engine under `spm` on Unix sockets, checkout root-owned and read-only to `spm`; native PostgreSQL under `pg-t` per 4.3, socket directory `0750 pg-t:spm`, peer authentication with an identity map, `AF_UNIX` only; `PartOf=gst-tester.target` on every member; Postgres logging pinned (4.6). nftables egress and input rules per 4.1 and 4.3 with own-table flush and the reload and stop overrides; unit sandboxing; `nftables.service` enabled. SPM changes: console handler removed, uvicorn run directly, Unix-socket listening, socket connection string with peer authentication and the weak password fallback removed, the admin router not mounted in the tester instance and `SPM_ADMIN_PASSWORD` set anyway, backend key read from the credentials directory, event writer, `max_tokens` clamp, model coercion after validation, bulk-import trigger cap. Validating digest reader under its own account with the hostile-line test; event file root-created and append-only. nginx front door per 4.2 as `User=gst-fd` on the privileged port with the SELinux module and the `tailscaled` ordering, listening on the Tailscale addresses but with no firewall rule yet. Tester notice drafted from 4.9. | From uid 1000: the content log, database files, event log and socket directories are unreadable or unenterable and the attempts are counted; the admin routes do not exist on the tester instance; the tester's model server refuses every key the dev account holds and no `/proc` entry reveals one; the front-door and `llm-t` ports cannot be bound. From `llm-t`: a connect to the household SPM port fails. From `spm`: a config-write attempt toward the Lemonade port is dropped. From the Postgres unit: no network at all. Restarting, stopping and starting nftables each leave firewalld's table in place. Stopping the target stops every member. A hand-written hostile event line is dropped and counted by the digest reader. The pass-through tests in 4.2 all pass, including the generic body on 502 with SPM stopped. The marker test in 4.6 passes, including after a forced error. Nothing new is reachable from the tailnet yet. |
 | **5. Let the tester in** | Firewall rich rule for the front-door port from any tailnet address (IPv4 and IPv6); the grant naming the tester's login; single-use share invite accepted on the call; the key read out by voice and the SPM extension handed over, with the tester notice; how the tester intends to use it discussed and the connection limit set from the pass-through measurement (C16); the window written here; root timers for the window with the foreign-listener check. Test the whole path from the owner's phone first, then with the tester present. | From the tester's device: the chat route works with the key, the generic error without, admin paths 404, ports 22 and 8000 refused, and a real Tailscale SSH attempt to aiserver fails; `tailscale status` there shows aiserver and nothing else of the owner's. The console shows exactly one sharee. Outside the window the front door answers the generic error. From aiserver itself, the tester's key against the front door is refused (interface rule). A second client from the tester's second device triggers the new-address push within minutes. The owner's devices work as before. The day's digest shows the tester's turns with no text. The timers start and stop the stack at the window's edges. |
 | **6. Operate** | Monthly key rotation; content-log caps; the monthly check (below); incident runbook (revoke the share, rotate the key, stop the instance, tell the tester within 24 hours) walked once; wipe sequence (4.9) walked once on the staging copy. | Runbook and wipe walked end to end, timed. One key rotation done with the tester. |
 
@@ -864,8 +977,8 @@ C17); sockets and a privileged port so a stopped service cannot be impersonated.
 6. **How the tester will use the service** (one device, several, shared household device): talked
    through on the sprint 5 call; it sets the connection limit and what counts as a surprising second
    address (C16).
-7. **The tester's Postgres shape** (4.3): Quadlet units if the SPM container packaging is ready by
-   sprint 4, otherwise native PostgreSQL under `pg-t`; decided at sprint 4.
+7. **The container stack on aiserver** (C20): decided for later, under a delta audit, in the shape
+   4.3 describes; the trigger is the stack having run on another machine for a while.
 8. **Antigravity's Google scopes**: reviewed from the phone at sprint 1 and recorded in 4.7.
 
 ## 8. Audit gate
@@ -874,8 +987,11 @@ C17); sockets and a privileged port so a stopped service cannot be impersonated.
   go; the account, PAM, credential and watcher changes only as written in 4.7, each as a script
   the owner reads at the admin seat before running it.
 - Part 2 is built only after this plan passes one audit round: three independent
-  `security-architect` runs on the brief in `.claude/agents/security-architect.md`, covering (A) the
-  tester's device and key, (B) containment between the accounts, the owner's session and the
-  tailnet, and (C) logs, agents and single-owner operation. A blocking finding blocks until fixed
-  in the text or accepted in writing by the owner. Records go in `docs/audits/planC_rev<N>_*`.
+  `security-architect` runs on the brief in `.claude/agents/security-architect.md`, read from its
+  root-owned copy once one exists and with the hash of the brief recorded in each record, covering
+  (A) the tester's device and key, (B) containment between the accounts, the owner's session and
+  the tailnet, and (C) logs, agents and single-owner operation. A blocking finding blocks until
+  fixed in the text or accepted in writing by the owner. Records go in `docs/audits/planC_rev<N>_*`.
+  The owner keeps the passing revision's commit hash off the machine, since the repository and its
+  history are writable by the dev account.
 - Owner rule (memory, 2026-11): no build until the plan passes the audits.
