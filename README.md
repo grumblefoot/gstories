@@ -23,7 +23,11 @@ and aiserver, then let one known tester reach SPM over Tailscale. Plan C below i
   blocking findings, all text-level: loopback and journal side channels, the agents' account as
   the admin account, the firewall second layer, root-owned watchers, the review exemption). Rev 2
   fixes all seven and adds the owner's pivot: the local agent stack retired, the model server in
-  its own account, three access tiers. Awaiting its second audit round. This is the active plan.
+  its own account, three access tiers. Rev 2 did not pass its second round (six blocking findings:
+  the dev account in the `input` group, loopback port squatting, the admin key minted before the
+  admin seat, the SSH rule's reasoning, a second tester device, the event log trusting its writer).
+  Rev 3 fixes all six, with one owner decision (one active access at a time rather than a device
+  pin). Awaiting its third audit round. This is the active plan.
 - [docs/plans/02_frontend_compat_research.md](docs/plans/02_frontend_compat_research.md): making SPM
   work with Chub and Jan without the SillyTavern extension's tags. Written against plan B; not
   needed for plan C's first tester, who uses the extension.
