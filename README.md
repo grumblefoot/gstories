@@ -3,7 +3,10 @@
 Invite-only gateway that lets external testers use SPM (Sovereign Persistence Mesh) through an
 OpenAI-compatible endpoint on `gstories.org`, without exposing the homelab behind it.
 
-**Status (2026-11-22): planning only. Nothing is built or deployed.**
+**Status (2026-12-01): planning only. Nothing is built or deployed.**
+
+Scope since 2026-12-01: no public endpoint and no second machine for now. First secure the owner
+and aiserver, then let one known tester reach SPM over Tailscale. Plan C below is the active plan.
 
 ## Plans
 
@@ -13,9 +16,14 @@ OpenAI-compatible endpoint on `gstories.org`, without exposing the homelab behin
   the tester service on a dedicated machine. Rev 1 did not pass its first audit round (two
   blocking findings, both on the release path). Rev 2 fixed both and did not pass its second round
   (three distinct blocking findings: the baseline's coverage, no reset of the testbox before
-  invites, and one wording error on connection reuse). This is the active plan.
+  invites, and one wording error on connection reuse). Deferred on 2026-12-01 in favour of plan C.
+- **Plan C**, [docs/plans/04_plan_C_tailnet_tester.md](docs/plans/04_plan_C_tailnet_tester.md):
+  secure the owner and aiserver first (sprints 1 to 3), then one tester over Tailscale through a
+  keyed front door to SPM (sprints 4 to 6). Rev 1 drafted 2026-12-01, awaiting its first audit round.
+  This is the active plan.
 - [docs/plans/02_frontend_compat_research.md](docs/plans/02_frontend_compat_research.md): making SPM
-  work with Chub and Jan without the SillyTavern extension's tags. Written against plan B.
+  work with Chub and Jan without the SillyTavern extension's tags. Written against plan B; not
+  needed for plan C's first tester, who uses the extension.
 - Audit records: `docs/audits/`.
 
 ## Related
