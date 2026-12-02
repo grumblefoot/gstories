@@ -19,8 +19,11 @@ and aiserver, then let one known tester reach SPM over Tailscale. Plan C below i
   invites, and one wording error on connection reuse). Deferred on 2026-12-01 in favour of plan C.
 - **Plan C**, [docs/plans/04_plan_C_tailnet_tester.md](docs/plans/04_plan_C_tailnet_tester.md):
   secure the owner and aiserver first (sprints 1 to 3), then one tester over Tailscale through a
-  keyed front door to SPM (sprints 4 to 6). Rev 1 drafted 2026-12-01, awaiting its first audit round.
-  This is the active plan.
+  keyed front door to SPM (sprints 4 to 6). Rev 1 did not pass its first audit round (seven
+  blocking findings, all text-level: loopback and journal side channels, the agents' account as
+  the admin account, the firewall second layer, root-owned watchers, the review exemption). Rev 2
+  fixes all seven and adds the owner's pivot: the local agent stack retired, the model server in
+  its own account, three access tiers. Awaiting its second audit round. This is the active plan.
 - [docs/plans/02_frontend_compat_research.md](docs/plans/02_frontend_compat_research.md): making SPM
   work with Chub and Jan without the SillyTavern extension's tags. Written against plan B; not
   needed for plan C's first tester, who uses the extension.
