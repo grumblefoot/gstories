@@ -38,8 +38,11 @@ and aiserver, then let one known tester reach SPM over Tailscale. Plan C below i
   text-level findings (the new-address push, the Postgres socket layout, nftables stop, sprint 1
   root work in the dev session, the household-log deny rule). Rev 6 (2026-12-02) fixes all five,
   records SPM's containerisation and admin password in the starting point, keeps the tester instance
-  native with the container stack as a later delta, and accepts auto memory in writing. Awaiting its
-  sixth audit round. This is the active plan.
+  native with the container stack as a later delta, and accepts auto memory in writing; the owner
+  then chose the container shape first (C20). Rev 6's sixth round failed on five text-level findings
+  (the database role, running processes keeping groups, loopback with one layer, the audit gate
+  reading agent-writable steering, the bootstrap password). Rev 7 fixes all five. Awaiting its
+  seventh audit round. This is the active plan.
 - [docs/plans/02_frontend_compat_research.md](docs/plans/02_frontend_compat_research.md): making SPM
   work with Chub and Jan without the SillyTavern extension's tags. Written against plan B; not
   needed for plan C's first tester, who uses the extension.
