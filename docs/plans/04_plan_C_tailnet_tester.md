@@ -546,7 +546,9 @@ replaces `InaccessiblePaths=/dev/shm`), `UMask=0077`, `LimitCORE=0`, `LimitMEMLO
 vendor's `CAP_SYS_RESOURCE`, and `DeviceAllow` for the GPU nodes on `lemonade` and `llm-t` only.
 Every member of the tester stack carries `PartOf=gst-tester.target`, so stopping the target stops
 them, and the stop is tested. SPM's launcher spawns podman and Python modules and its diagnostics
-module runs system commands, so the tester instance runs uvicorn directly and the `execve` audit
+module runs system commands, so the tester instance runs SPM's own entry point (`python -m
+proxy.main` and the engine module), not the launcher, and not the bare uvicorn command, which would
+skip SPM's socket-directory check and socket mode; the `execve` audit
 rule carries an allow-list and covers `spm`, `gst-fd`, `llm-t` and `pg-t`. No service account has
 subuid or subgid ranges (the `lemonade` account ships with them for container backends, which this
 plan does not use); the control that stops a service account building a container is
@@ -605,7 +607,7 @@ whole API to the dev account. The buildable shape is two root-managed Quadlet un
   every host interface under the host network, and its loopback engine port would collide with the
   household engine); the in-container loopback rewrite off; the nginx socket volume `0750` owned by
   the mapped SPM uid and group `gst-fd`; secrets (backend key, database password) from root's secret
-  store; `PartOf=gst-tester.target`. `Exec=` runs uvicorn directly with the tester profile switch
+  store; `PartOf=gst-tester.target`. `Exec=` runs `python -m proxy.main` (not the launcher, not bare uvicorn) with the tester profile switch
   set, not the image's launcher; `LogDriver=none`, since SPM's own file handler is the only log;
   writable volumes for the content log and state, root-owned config. The host `meta skuid` rule
   on the mapped uid is the second layer if the container ever runs outside the namespace, which
@@ -616,7 +618,10 @@ whole API to the dev account. The buildable shape is two root-managed Quadlet un
   it is initialised with socket authentication by password and network authentication rejected;
   the bootstrap superuser is an admin role whose password stays at the admin seat; the database and
   the `vector` and `uuid-ossp` extensions are created by it once; SPM connects as a separate role
-  that owns its database and nothing else (the same role rules as the native shape).
+  that owns its database and nothing else (the same role rules as the native shape). The admin and
+  SPM passwords are separate podman secrets, mounted only into the container that needs them, mode
+  0400 to the mapped uid; the SPM container never sees the admin secret. Account, unit and
+  namespace names follow this plan, since the nftables rules key on them.
   Peer authentication does not cross a user namespace without a passwd entry for the SPM uid inside
   the image, so this shape authenticates with a password over the socket, held in root's secret
   store, with the socket directory mode as the first layer; that is the recorded delta from the
