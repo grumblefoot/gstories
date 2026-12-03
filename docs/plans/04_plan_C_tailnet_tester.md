@@ -1110,8 +1110,10 @@ C17); sockets and a privileged port so a stopped service cannot be impersonated.
 6. **How the tester will use the service** (one device, several, shared household device): talked
    through on the sprint 5 call; it sets the connection limit and what counts as a surprising second
    address (C16).
-7. **The container stack on aiserver** (C20): decided for later, under a delta audit, in the shape
-   4.3 describes; the trigger is the stack having run on another machine for a while.
+7. **The container stack on aiserver** (C20): decided 2026-12-02 as the first tester's shape. SPM's
+   code side passed its code audits on 2026-12-03 (`docs/audits/spm_*_code_audit_round*.md`; round
+   4's one blocking item closes when SPM runs its suite on the locked versions). The Quadlet unit
+   files are an entry condition of the sprint 4 audit.
 8. **Antigravity's Google scopes**: reviewed from the phone at sprint 1 and recorded in 4.7.
 
 ## 8. Audit gate
