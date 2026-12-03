@@ -1,6 +1,6 @@
 # Plan C: secure the owner and aiserver first, then one tester over Tailscale
 
-Rev 7, 2026-12-02. Status: draft for its seventh audit round. Nothing in part 2 is built.
+Rev 8, 2026-12-02. Status: draft for its seventh audit round. Nothing in part 2 is built.
 
 Plans A and B assumed a public endpoint on Cloudflare and, in B, a dedicated machine. Both kept
 failing audits on the edge and release-path controls. On 2026-12-01 the owner narrowed the goal:
@@ -17,6 +17,25 @@ The plan has two parts, done in order and in small sprints:
 - **Part 2 (sprints 4 to 6): the first tester.** A keyed front door for SPM, SPM and the model
   server moved off the owner's account, logs split so agents can read the typed stream only, then
   the tester's device shared in through Tailscale.
+
+Changes since rev 7 (first code audit of SPM's plan C changes, commit `b1d61cb` in the SPM
+repository; record in `docs/audits/spm_b1d61cb_code_audit_round1.md`):
+
+- **One network namespace shape for both service shapes**: a root oneshot creates a named
+  namespace holding only loopback; the `llm-t` units and the SPM unit or container join it, and
+  refuse to start without it. Rev 7 said `Network=host` for the container and a private loopback
+  elsewhere (4.3).
+- **The container Postgres** is initialised with password authentication on the socket and no
+  network authentication, its bootstrap superuser stays at the admin seat, and SPM gets a separate
+  least-privilege role (4.3). The image's default trusts every socket connection as superuser.
+- **The front door's generic error covers 401, 403, 415 and 422 too**, and SPM's streamed errors,
+  which arrive inside a 200, are an SPM requirement because nginx cannot catch them (4.2).
+- **SPM runs with a tester profile switch** that refuses to start unless the admin routes, docs
+  routes, CORS and debug headers are off and the token cap, model lock and socket-only mode are set
+  (4.3, sprint 4); the chat model server has a fixed prediction cap (4.4).
+- The quiet and impersonate generation types give the tester model access without card framing;
+  the content-log wipe list names SPM's unrotated `.out` files; SPM's container log driver is
+  pinned; the household SPM keeps attacker-text status at WARNING (4.2, 4.3, 4.6, 4.9).
 
 Changes since rev 6 (sixth audit round, records in `docs/audits/planC_rev6_*`, resolution in
 `planC_rev6_round6_resolution.md`):
@@ -399,7 +418,10 @@ What the configuration does:
   `Content-Type` (nginx derives `Content-Length` itself; setting it by hand breaks chunked bodies)
   and the SPM extension headers `X-SPM-Chat-ID`,
   `X-SPM-Parent-Chat-ID`, `X-SPM-Parent-Chat`, `X-SPM-Gen-Type`, `X-SPM-User-Turns`, `X-SPM-Char`,
-  `X-SPM-Card`, confirmed against `st_extension/` at build. `X-SPM-Shadow`, which the extension
+  `X-SPM-Card`, confirmed against `st_extension/` at build. `X-SPM-Gen-Type: quiet` and
+`impersonate` send the tester's messages to the model without card framing, so the tester has
+plain model access within the token cap; that is accepted, since the key holder is trusted to use
+the model, and the cap and `limit_req` bound it. `X-SPM-Shadow`, which the extension
   can also send, is dropped on purpose: shadow compare is QA tooling, not for the tester, and the
   build must not "fix" that mismatch. `X-SPM-User` is set from the key's id; any client copy is
   dropped by construction. `Authorization` is set empty so the key never reaches SPM's log. SPM
@@ -413,11 +435,14 @@ What the configuration does:
   `max_tokens` is clamped inside SPM (an SPM repository change), since a stock proxy does not
   rewrite JSON bodies; the model name is coerced to the pinned id right after request validation,
   not at the backend call, because `request.model` is used in about twenty places in `routes.py`.
-  `error_page` maps 400, 404, 405, 408, 409, 413, 414, 429, 494 to 497, 500, 501, 502, 503 and 504
+  `error_page` maps 400, 401, 403, 404, 405, 408, 409, 413, 414, 415, 422, 429, 494 to 497, 500, 501, 502, 503 and 504
   to the generic text **with one replacement status** (`=404`), and `proxy_intercept_errors` is on,
   so a key holder cannot tell "down" from "rate limited" from "bad route", and a stopped SPM socket
   outside the window yields the same body and status as everything else. SPM's own error bodies
-  carry exception text that can name the backend; none passes.
+  carry exception text that can name the backend; none passes. A streamed reply that fails midway
+  arrives inside a 200, which nginx cannot intercept, so SPM's in-stream notices must be fixed
+  text (an SPM requirement, checked by provoking a backend error during the pass-through tests),
+  and SPM returns a fixed body for request-validation errors instead of echoing the input.
 - **Response headers.** SPM's debug response header setting is unset in the tester instance and
   nginx hides `X-SPM-Self-Goals` as a second layer. The remaining `X-SPM-*` response headers reveal
   game state to the card's own player; accepted.
@@ -496,10 +521,15 @@ mismatch. The Lemonade port change is applied to the owner's tools and `.env` in
 
 **A private loopback for the tester stack.** Loopback is shared by every account and holds the
 household SPM's admin routes, ComfyUI, Lemonade's second port and the editor and agent listeners.
-So the two `llm-t` units run with `PrivateNetwork=yes` and the tester SPM unit joins their network
-namespace with `JoinsNamespaceOf=`: SPM and its model servers share a loopback that holds nothing
-else, and the Unix sockets to nginx, the engine and Postgres are unaffected by the namespace. The
-nftables account rules then become the second layer rather than the only one, and the `spm`, `llm-t`
+So a root oneshot unit, `gst-netns.service`, creates a named network namespace holding only
+loopback; the two `llm-t` units join it with `NetworkNamespacePath=`, and the tester SPM joins it
+too, as a native unit with the same directive or as a container with `Network=ns:` pointing at it.
+All of them carry `Requires=` and `After=` on the oneshot, so none starts outside it. SPM and its
+model servers share a loopback that holds nothing else, and the Unix sockets to nginx, the engine
+and Postgres are unaffected by the namespace. One shape serves both service shapes; rev 7's
+`JoinsNamespaceOf=` is dropped because whether a Quadlet container can use it is untested. Host
+nftables rules do not see traffic inside the namespace, where the namespace is the wall; the
+account rules are the second layer for the case where a unit runs outside it, and the `spm`, `llm-t`
 and `gst-fd` units carry `Requires=nftables.service` as well as `After=`, so a failed ruleset means
 the stack does not start rather than starts open. The few-minute watcher asserts our table as well
 as firewalld's.
@@ -568,17 +598,25 @@ internal network only disables forwarding on the bridge, so the host, and any lo
 still reach the Postgres container's address; and a proxy published on a loopback port hands the
 whole API to the dev account. The buildable shape is two root-managed Quadlet units, no pod:
 
-- `gst-spm.container`: the SPM image, `Network=host`, a pinned direct uid and gid map in a range
+- `gst-spm.container`: the SPM image, `Network=ns:` on the tester namespace above, a pinned direct uid and gid map in a range
   disjoint from every subuid range on the machine (rootful direct maps need no subuid lines),
   read-only root, all capabilities dropped, no new privileges, process and memory limits, tmpfs as
   in the compose; SPM listening on Unix sockets (the compose's bind to all interfaces would bind
   every host interface under the host network, and its loopback engine port would collide with the
   household engine); the in-container loopback rewrite off; the nginx socket volume `0750` owned by
   the mapped SPM uid and group `gst-fd`; secrets (backend key, database password) from root's secret
-  store; `PartOf=gst-tester.target`. The egress rule for it is `meta skuid` on the mapped uid, which
-  is why the host network and the pinned map are required and why the snapshot asserts the map.
+  store; `PartOf=gst-tester.target`. `Exec=` runs uvicorn directly with the tester profile switch
+  set, not the image's launcher; `LogDriver=none`, since SPM's own file handler is the only log;
+  writable volumes for the content log and state, root-owned config. The host `meta skuid` rule
+  on the mapped uid is the second layer if the container ever runs outside the namespace, which
+  is why the map is pinned and the snapshot asserts it.
 - `gst-pg.container`: the `pgvector` image pinned by digest, `Network=none`, the same map, the five
   entrypoint capabilities, the socket volume, log driver to a root path with the 4.6 settings.
+  The image's default trusts every socket connection and makes its bootstrap user a superuser, so
+  it is initialised with socket authentication by password and network authentication rejected;
+  the bootstrap superuser is an admin role whose password stays at the admin seat; the database and
+  the `vector` and `uuid-ossp` extensions are created by it once; SPM connects as a separate role
+  that owns its database and nothing else (the same role rules as the native shape).
   Peer authentication does not cross a user namespace without a passwd entry for the SPM uid inside
   the image, so this shape authenticates with a password over the socket, held in root's secret
   store, with the socket directory mode as the first layer; that is the recorded delta from the
@@ -620,7 +658,9 @@ hardware, and that is part of the C2 residual.
   to `llm-t` and to `spm` and to nobody else; SPM reads it from the credentials directory too, which
   is an SPM change, since today it reads the backend key from `.env`. Started with `--no-slots` and
   `--no-webui`, without `--metrics`, `--props` or `--slot-save-path`, never in router mode, and with
-  the server's own prediction cap set so a request cannot exceed it whatever SPM forwards; the
+  the server's own prediction cap set (`-n`, the SPM cap plus the reasoning reserve) so a request
+  cannot exceed it whatever SPM forwards, including `-1`, which the server reads as unlimited; the
+  build check sends `max_tokens: -1` straight to the server and sees it stop at the cap; the
   routes that answer without a key are the health routes and, in the server as the auditors know
   it, the model-list routes, which reveal only the model file name to loopback callers; the build
   check records which routes answer rather than assuming. There is no load, pull,
@@ -958,7 +998,7 @@ wiring them together) keep their capability; the plan changes scheduling and own
 
 | Stream | Retention | Wiped on request or at end of alpha |
 |---|---|---|
-| Content log (`spm`), including rotated and compressed archives | 30 days, rotated and size-capped | yes |
+| Content log (`spm`), including rotated and compressed archives and SPM's unrotated `.out` capture files | 30 days, rotated and size-capped | yes |
 | Database (`spm`) | life of the instance | yes: stop the instance, drop the database and its volume |
 | Access log (`gst-fd`), including archives; holds the tester's Tailscale address | 90 days | yes |
 | Event log and digests | 90 days | kept, they hold no content |
@@ -1001,7 +1041,7 @@ service accounts is root work and waits for the admin seat.
 |---|---|---|
 | **1. Identity and tailnet** | The bootstrap sequence in 4.7: lingering off, every uid 1000 process gone, shell checked, root password first, the rest as root at the text console, dev password changed, uid 1000 out of `input`, reboot. Rowan's keys on his Google account, GitHub, password manager; Zosazin's keys on her Google and Apple accounts; recovery codes sealed; Advanced Protection check for her per 4.7. C11 account switch in the order given in 4.7, with the managed settings file carrying the prevention keys. C18: Flatpak Chrome replaced by the RPM, the root-owned policy, the auth profile; console work moves to the phone. Tailnet policy from the hardening-plan appendix with the `ssh` source replaced by the owner's login, plus the tester grant and a `tests` entry denying the tester's email 22 and 8000 (try on save), device approval, key expiry; the `tailnet` firewall zone converted to the allow-list in 4.1 (owner devices only; the front-door port rule is added in sprint 5). Router phase 0 (hardening plan 0.1). | Policy `tests` pass on save (with the tester's email as a source if the editor accepts it). From the phone only 8000 answers; from the laptop 22 and 8000; from AMDBox nothing; from a tailnet address not in the list, nothing. Each Google and Apple sign-in on a fresh browser demands a key. A fresh agent session on aiserver shows Rowan's account and lists no connector tools; a test hook in the user settings is ignored; her credentials are gone from the machine and no session remains in her device list. Her claude.ai apps still work on Pro. Chrome's signed-in account count at rest is zero, a closed browser needs a fresh sign-in, and the Flatpak is gone. Router admin page not reachable from outside; its SSH-key box is empty. |
 | **2. Admin seat and noticing** | Root's persistence points read once at the console before any snapshot is trusted (4.7); reboot after the group changes and before the admin password is first typed. `admin` account created; uid 1000 out of `wheel`, `input` and every other device group; `pam_wheel` on `su`; root password set and on paper; `pam_u2f` on `sudo` and on `polkit-1` per the written requirements in 4.7, from a script reviewed by a fresh security-architect run, root console open; udisks2 denied to uid 1000; lingering off for uid 1000; `ptrace_scope=1`. Journal ACL drop-in, coredump drop-in. Root-owned watcher timers, SSH-session push, Tailscale audit-log poll, daily alive push to a dead-man service, `execve` audit rule. Backups to the external disk and the append-only off-site target. Hermes and Gufo turned down (C12) with the leftovers in 4.7 removed. | From a fresh admin session, `sudo` fails on password alone and succeeds with password plus touch; root login at a text console works as break-glass; `su` from the dev session is refused. From the dev session: the groups in `/proc/<pid>/status` of the user manager and of every agent process show no `wheel`, `input` or other device group; reading an input device is refused; `sudo -l` shows nothing yet; `pkexec` offers no root; `journalctl --system` is refused; the password is in no agent configuration or history file. A polkit dialog in the dev session cannot obtain root with a password alone. The alive push arrives on the phone and the dead-man service alerts when the push is withheld; a test SSH session produces a push; a declared-nothing change in the Tailscale console produces a push within minutes; a deliberately broken snapshot script produces an `OnFailure` push. One file restored from the off-site target; the dev session cannot mount the external disk. No Hermes or Gufo unit, launcher or credential remains. |
-| **3. Services and the home network** | At the admin seat: Lemonade migrated to the system unit `lemond.service` under `lemonade` on a port below 1024, keys minted there, read-only model files after the vendor script's re-own, broadcast off, unit sandboxing, the user-level unit masked and the launchers removed (C13); the household SPM `.env` (0600) and the owner's scripts get the plain key and the new port in the same session; stop-only sudoers rule for uid 1000 (4.4). ABRT masked. GPU udev rule; dev account in `render`. avahi off; Wi-Fi module blacklisted; sshd `DenyUsers` drop-in. SillyTavern hardening (4.5). Household instance: content loggers at warning level, digests moved under root, household digest to the validating reader or stopped, deny paths in the managed settings (4.6). Secrets out of uid 1000 (4.7). Guest networks created and devices moved (hardening plan phase 1); Zosazin's accounts and devices per 4.7. | Lemonade runs as `lemonade` on the privileged port; a call without the key fails, with it succeeds; a configuration write without the admin key fails; a pull from the `lemonade` account is dropped by the egress rule; the dev account cannot bind the Lemonade port. `sudo -l` from the dev session shows exactly the two stop commands. No ABRT unit active. No socket on all addresses for Lemonade or avahi. SillyTavern login needs a password for every account. Wi-Fi module absent after a reboot. The household digest for the day quotes no text. From a guest-network device the internet works while the router page and aiserver do not answer. Zosazin's claude.ai, voice and scheduling still work. |
+| **3. Services and the home network** | At the admin seat: Lemonade migrated to the system unit `lemond.service` under `lemonade` on a port below 1024, keys minted there, read-only model files after the vendor script's re-own, broadcast off, unit sandboxing, the user-level unit masked and the launchers removed (C13); the household SPM `.env` (0600) and the owner's scripts get the plain key and the new port in the same session; stop-only sudoers rule for uid 1000 (4.4). ABRT masked. GPU udev rule; dev account in `render`. avahi off; Wi-Fi module blacklisted; sshd `DenyUsers` drop-in. SillyTavern hardening (4.5). Household instance: content loggers at warning level (`SPM_CONTENT_LOG_LEVEL=WARNING` set in its `.env`; names, card-rule fragments and exception text still reach its log at that level, so it stays attacker text), digests moved under root, household digest to the validating reader or stopped, deny paths in the managed settings (4.6). Secrets out of uid 1000 (4.7). Guest networks created and devices moved (hardening plan phase 1); Zosazin's accounts and devices per 4.7. | Lemonade runs as `lemonade` on the privileged port; a call without the key fails, with it succeeds; a configuration write without the admin key fails; a pull from the `lemonade` account is dropped by the egress rule; the dev account cannot bind the Lemonade port. `sudo -l` from the dev session shows exactly the two stop commands. No ABRT unit active. No socket on all addresses for Lemonade or avahi. SillyTavern login needs a password for every account. Wi-Fi module absent after a reboot. The household digest for the day quotes no text. From a guest-network device the internet works while the router page and aiserver do not answer. Zosazin's claude.ai, voice and scheduling still work. |
 
 **Gate:** part 1 verified, and this plan has passed its audit round (section 8), before sprint 4.
 
@@ -1009,7 +1049,7 @@ service accounts is root work and waits for the admin seat.
 
 | Sprint | Work | Verified at the end |
 |---|---|---|
-| **4. Separate the service** | Service accounts `spm` (home under `/srv`), `gst-fd`, `llm-t` and, if native, `pg-t`. The tester's two `llama-server` units under `llm-t` on privileged ports with the key from the credentials directory and the flag set in 4.4 (C19). Tester SPM instance and world engine under `spm` on Unix sockets, checkout root-owned and read-only to `spm`; native PostgreSQL under `pg-t` per 4.3 (or the container shape per C20), socket directory `0750 pg-t:spm`, peer authentication with an identity map, `AF_UNIX` only, database and extension created at the admin seat and the `spm` role least privilege; `PrivateNetwork` on the `llm-t` units and `JoinsNamespaceOf` on the SPM unit; `Requires=nftables.service`; `PartOf=gst-tester.target` on every member; Postgres logging pinned (4.6). nftables egress and input rules per 4.1 and 4.3 with own-table flush and the reload and stop overrides; unit sandboxing; `nftables.service` enabled. SPM changes: console handler removed, uvicorn run directly, Unix-socket listening, socket connection string with peer authentication and the weak password fallback removed, the admin router not mounted in the tester instance and `SPM_ADMIN_PASSWORD` set anyway, backend key read from the credentials directory, event writer, `max_tokens` clamp, model coercion after validation, bulk-import trigger cap. Validating digest reader under its own account with the hostile-line test; event file root-created and append-only. nginx front door per 4.2 as `User=gst-fd` on the privileged port with the SELinux module and the `tailscaled` ordering, listening on the Tailscale addresses but with no firewall rule yet. Tester notice drafted from 4.9. | From uid 1000: the content log, database files, event log and socket directories are unreadable or unenterable and the attempts are counted; the admin routes do not exist on the tester instance; the tester's model server refuses every key the dev account holds and no `/proc` entry reveals one; the front-door and `llm-t` ports cannot be bound. From `llm-t` and from `spm`: the household SPM port, Lemonade's ports and the editor listeners do not exist in their namespace, and with the namespace removed for the test the nftables rules still drop them. With nftables deliberately failed, the tester target refuses to start. From the `spm` role: `COPY ... TO PROGRAM` and `ALTER SYSTEM` are refused. From `spm` directly to the model server: a request with `max_tokens` above the server's cap stops at the cap. `GET /admin` and the UI mount are absent on the tester instance. From the Postgres unit: no network at all. Restarting, stopping and starting nftables each leave firewalld's table in place. Stopping the target stops every member. A hand-written hostile event line is dropped and counted by the digest reader. The pass-through tests in 4.2 all pass, including the generic body on 502 with SPM stopped. The marker test in 4.6 passes, including after a forced error. Nothing new is reachable from the tailnet yet. |
+| **4. Separate the service** | Service accounts `spm` (home under `/srv`), `gst-fd`, `llm-t` and, if native, `pg-t`. The tester's two `llama-server` units under `llm-t` on privileged ports with the key from the credentials directory and the flag set in 4.4 (C19). Tester SPM instance and world engine under `spm` on Unix sockets, checkout root-owned and read-only to `spm`; native PostgreSQL under `pg-t` per 4.3 (or the container shape per C20), socket directory `0750 pg-t:spm`, peer authentication with an identity map, `AF_UNIX` only, database and extension created at the admin seat and the `spm` role least privilege; the named tester namespace (`gst-netns.service`) joined by the `llm-t` units and SPM; `Requires=nftables.service`; `PartOf=gst-tester.target` on every member; Postgres logging pinned (4.6). nftables egress and input rules per 4.1 and 4.3 with own-table flush and the reload and stop overrides; unit sandboxing; `nftables.service` enabled. SPM changes: console handler removed, uvicorn run directly, Unix-socket listening, socket connection string with peer authentication and the weak password fallback removed, the admin router not mounted in the tester instance and `SPM_ADMIN_PASSWORD` set anyway, backend key read from the credentials directory, event writer, `max_tokens` clamp, model coercion after validation, bulk-import trigger cap, the tester profile switch, fixed in-stream and validation error bodies, every event code emitted on both reply paths (`turn_finished` included). Validating digest reader under its own account with the hostile-line test; event file root-created and append-only. nginx front door per 4.2 as `User=gst-fd` on the privileged port with the SELinux module and the `tailscaled` ordering, listening on the Tailscale addresses but with no firewall rule yet. Tester notice drafted from 4.9. | From uid 1000: the content log, database files, event log and socket directories are unreadable or unenterable and the attempts are counted; the admin routes do not exist on the tester instance; the tester's model server refuses every key the dev account holds and no `/proc` entry reveals one; the front-door and `llm-t` ports cannot be bound. From `llm-t` and from `spm`: the household SPM port, Lemonade's ports and the editor listeners do not exist in their namespace, and with the namespace removed for the test the nftables rules still drop them. With nftables deliberately failed, the tester target refuses to start. From the `spm` role: `COPY ... TO PROGRAM` and `ALTER SYSTEM` are refused. From `spm` directly to the model server: a request with `max_tokens` above the server's cap stops at the cap. `GET /admin`, the UI mount, `/docs`, `/openapi.json` and the memory and import maintenance routes are absent on the tester instance. SPM refuses to start with the tester profile set and any profile value wrong. One streaming and one non-streaming turn each write a `turn_finished` event. From the Postgres unit: no network at all. Restarting, stopping and starting nftables each leave firewalld's table in place. Stopping the target stops every member. A hand-written hostile event line is dropped and counted by the digest reader. The pass-through tests in 4.2 all pass, including the generic body on 502 with SPM stopped. The marker test in 4.6 passes, including after a forced error. Nothing new is reachable from the tailnet yet. |
 | **5. Let the tester in** | Firewall rich rule for the front-door port from any tailnet address (IPv4 and IPv6); the grant naming the tester's login; single-use share invite accepted on the call; the key read out by voice and the SPM extension handed over, with the tester notice; how the tester intends to use it discussed and the connection limit set from the pass-through measurement (C16); the window written here; root timers for the window with the foreign-listener check. Test the whole path from the owner's phone first, then with the tester present. | From the tester's device: the chat route works with the key, the generic error without, admin paths 404, ports 22 and 8000 refused, and a real Tailscale SSH attempt to aiserver fails; `tailscale status` there shows aiserver and nothing else of the owner's. The console shows exactly one sharee. A second device signed in to the tester's account appears in the sharee-peer set before it sends a request, and the push fires. Outside the window the front door answers the generic error with the same status as every other error. From aiserver itself, the tester's key against the front door is refused (interface rule). A second client from the tester's second device triggers the new-address push within minutes. The owner's devices work as before. The day's digest shows the tester's turns with no text. The timers start and stop the stack at the window's edges. |
 | **6. Operate** | Monthly key rotation; content-log caps; the monthly check (below); incident runbook (revoke the share, rotate the key, stop the instance, tell the tester within 24 hours) walked once; wipe sequence (4.9) walked once on the staging copy. | Runbook and wipe walked end to end, timed. One key rotation done with the tester. |
 
