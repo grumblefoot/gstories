@@ -598,7 +598,9 @@ here: a bridge network reaches the host at
 its gateway address, not loopback, so a loopback-bound model server is unreachable; podman's
 internal network only disables forwarding on the bridge, so the host, and any local account, can
 still reach the Postgres container's address; and a proxy published on a loopback port hands the
-whole API to the dev account. The buildable shape is two root-managed Quadlet units, no pod:
+whole API to the dev account. The buildable shape is root-managed Quadlet units, no pod: SPM, its
+world engine (same image, same map, same namespace, its own socket and the same tester profile
+gate), Postgres, and a one-shot that initialises the database:
 
 - `gst-spm.container`: the SPM image, `Network=ns:` on the tester namespace above, a pinned direct uid and gid map in a range
   disjoint from every subuid range on the machine (rootful direct maps need no subuid lines),
@@ -620,7 +622,12 @@ whole API to the dev account. The buildable shape is two root-managed Quadlet un
   the `vector` and `uuid-ossp` extensions are created by it once; SPM connects as a separate role
   that owns its database and nothing else (the same role rules as the native shape). The admin and
   SPM passwords are separate podman secrets, mounted only into the container that needs them, mode
-  0400 to the mapped uid; the SPM container never sees the admin secret. Account, unit and
+  0400 to the mapped uid; the SPM container never sees the admin secret. Initialisation (role,
+  database, extensions, `spm init --existing`) runs once as a one-shot at the admin seat; the
+  long-running Postgres unit mounts neither secret afterwards. The uid and gid map is a pinned
+  65536-id range overlapping no subuid range, dry-run at the admin seat, since a one-id map cannot
+  hold the images' root-owned files. The event log is labelled once with `semanage fcontext` before
+  `chattr +a` and mounted without relabelling, since an append-only file refuses the relabel. Account, unit and
   namespace names follow this plan, since the nftables rules key on them.
   Peer authentication does not cross a user namespace without a passwd entry for the SPM uid inside
   the image, so this shape authenticates with a password over the socket, held in root's secret
