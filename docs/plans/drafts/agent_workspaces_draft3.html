@@ -111,8 +111,7 @@ tr:last-child td{border-bottom:none}
       "Read(//run/user/1000/**)",
       "Read(//home/osmon/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh/logs/**)",
       "Read(//home/osmon/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh/.env)",
-      "Read(//&lt;household SillyTavern data: cards and chats, path confirmed by the owner&gt;/**)",
-      "Read(//&lt;household digest directory, per 4.6&gt;/**)"
+      "Read(//home/osmon/Desktop/Experiments/SillyTavern/SillyTavern/data/**)"
     ],
     "ask": ["WebFetch", "WebSearch"],
     "allow": [ "&lt;the owner's working allow rules, settled in the sprint 1 trial&gt;" ]
@@ -122,7 +121,7 @@ tr:last-child td{border-bottom:none}
   <ul>
     <li><code>ask</code> on WebFetch and WebSearch makes every fetch and search prompt, in build and research sessions alike, including in auto mode. Build sessions rarely fetch once research moves out. Each prompt shows the address: glancing at query strings is the owner's check for data leaving in a URL.</li>
     <li>Permission paths use <code>//</code> for the filesystem root; a single leading <code>/</code> means the settings file's own folder and would match nothing. <code>blockReadsOutsideWorkingDirectories</code> is a second layer behind the named denies.</li>
-    <li>The <code>Read</code> denies cover the Read tool, which the shell sandbox does not. They carry over plan 4.6's household log, digest and SillyTavern data paths, plus SPM's <code>.env</code>. The shell side is section 6.</li>
+    <li>The <code>Read</code> denies cover the Read tool, which the shell sandbox does not. They carry over plan 4.6's paths: the household SPM <code>logs/</code> folder, which also holds the daily digests (<code>logs/digests/</code>), and the household SillyTavern <code>data/</code> folder, which holds every account's cards, chats and <code>secrets.json</code>, plus SPM's <code>.env</code>. Paths confirmed by the owner on 2026-12-06. The shell side is section 6.</li>
     <li>The <code>Edit</code> denies and the subprocess-scrub variable close a gap: <code>excludedCommands</code> in the dev-writable user settings can take commands out of the sandbox, and no managed setting locks that list. With the scrub variable, every command runs sandboxed on Linux. Cost, accepted by the owner on 2026-12-06: the owner's own <code>!</code> commands in a session run sandboxed too.</li>
     <li><code>strictKnownMarketplaces: []</code> stops plugins from marketplaces loading; the plugins already installed are listed and removed in sprint 1.</li>
     <li>The allow list is empty by design until the trial: with managed-only rules, every tool call not allowed here prompts (C2 residual). The trial records which allow rules the owner actually needs.</li>
