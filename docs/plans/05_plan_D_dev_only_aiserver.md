@@ -24,7 +24,7 @@ Origin: `docs/audits/simplicity_review_2026-12-06.md` and the owner's answers to
 | aiserver | Dev only: Claude Code, Antigravity, Lemonade, ComfyUI, the owner's own SillyTavern | Same |
 | AMDBox | Owner's gaming PC, its own SillyTavern | Same |
 | AMDServer | Not bought yet; configuration open (GPU choice among 2x RX 6800 XT or an RTX 4060 12 GB) | Service box, follow-up plan |
-| Home network | Two routers today; a new Wi-Fi 7 router becomes the main one (three in all) | One node dedicated to AMDServer |
+| Home network | ASUS: a new RT-BE92U becomes the main router; RT-AX89X node in the computer room (aiserver, AMDBox); RT-AX82U node | RT-AX82U reserved for AMDServer alone |
 
 ## 3. Goals
 
@@ -47,6 +47,7 @@ Origin: `docs/audits/simplicity_review_2026-12-06.md` and the owner's answers to
 | D5 | Monitoring is a short daily hash list plus a daily alive push, not plan C's watcher suite. |
 | D6 | One reviewer per step, reading the change and the threat model. Two independent reviewers, one not Claude, before any tester goes live or anything is exposed publicly. A finding blocks only if it names a concrete path from an attacker position to an asset with no second layer; wording fixes go on a list. |
 | D7 | Carried over: C11 (Claude Code on the owner's own account, done 2026-12-05); W1 to W5 and W7 to W9 from the agent workspaces draft. |
+| D8 | Every web fetch and search prompts the owner, in build and research sessions alike (W6, option A). Revisit after a week of counting prompts; the next option is listed sites without a prompt. |
 
 ## 5. Attacker positions
 
@@ -81,8 +82,10 @@ root work; steps 3 to 5 are root work at the console.
 8. **Hash list and alive push.** A root job hashes the managed settings, sudoers, PAM,
    `authorized_keys`, system units, firewall, tailnet policy and jj config, and sends a daily alive
    push. Check: a changed file shows in the next report; stopping the job raises the alert.
-9. **New router.** The Wi-Fi 7 router becomes the main one: admin password and updates, remote
-   admin off, WPS off, a guest network for IoT and visitors. One node is reserved for AMDServer.
+9. **New router.** The RT-BE92U becomes the main router, with the RT-AX89X and RT-AX82U as nodes:
+   admin password and firmware updates on all three, remote admin (WAN access) off, WPS off, UPnP
+   off, a guest network for IoT and visitors with intranet access off. The RT-AX82U is reserved
+   for AMDServer.
    Check: guest devices cannot reach aiserver. Ref:
    `~/Desktop/Playbooks/home_network_hardening_plan.md`.
 
@@ -91,7 +94,8 @@ with web tools only and memory off.
 
 ## 7. Open questions
 
-1. **Web prompts in build sessions (W6).** Prompt on every web fetch and search, or not.
-2. **What makes AMDServer's node isolated.** A node plugged in alone is still on the home network
-   unless the router puts it on its own network. Answer when the router is set up (step 9); the
-   follow-up plan depends on it.
+1. **What makes AMDServer's node isolated.** A node with one PC plugged in is still on the home
+   network unless the router puts it on its own network. Candidates, to be checked against ASUS's
+   current documentation in a research session: the RT-BE92U assigning the RT-AX82U's wired port
+   to an isolated guest network or VLAN profile, or the RT-AX82U as its own router behind the main
+   one with its own firewall rules. The follow-up plan depends on the answer.
