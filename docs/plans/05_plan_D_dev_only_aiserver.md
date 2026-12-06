@@ -1,0 +1,97 @@
+# Plan D: aiserver as a dev-only machine
+
+Rev 2, 2026-12-06. Status: draft, not reviewed. Replaces plan C, which is frozen as a record.
+
+## 1. Intent and scope
+
+Plan D is a short list of small changes, each built and checked on its own. It is not an
+end-to-end design; plan C grew past that. Older plans stay as reference text, and a step may point
+to a plan C or plan B section for detail. Where plan D and an older plan disagree, plan D wins.
+
+**In scope:** the owner's accounts, aiserver as a dev-only machine, GitHub and backups, a small
+amount of monitoring, and the new home router.
+
+**Out of scope, each a follow-up plan:** the service box (AMDServer) and SPM hosting on it; the
+household SPM instance; hosted SillyTavern for edge devices; testers; Cloudflare; Hermes on a
+second server. SPM testing is off while the container work goes on, so nothing here waits on them.
+
+Origin: `docs/audits/simplicity_review_2026-12-06.md` and the owner's answers to it.
+
+## 2. Machines
+
+| Machine | Role now | Later |
+|---|---|---|
+| aiserver | Dev only: Claude Code, Antigravity, Lemonade, ComfyUI, the owner's own SillyTavern | Same |
+| AMDBox | Owner's gaming PC, its own SillyTavern | Same |
+| AMDServer | Not bought yet; configuration open (GPU choice among 2x RX 6800 XT or an RTX 4060 12 GB) | Service box, follow-up plan |
+| Home network | Two routers today; a new Wi-Fi 7 router becomes the main one (three in all) | One node dedicated to AMDServer |
+
+## 3. Goals
+
+1. Nobody can take over the owner's accounts or his wife's.
+2. A tricked coding agent on aiserver cannot become root, cannot quietly persist, and cannot read
+   the owner's credentials.
+3. Text written by others (downloaded cards, chats, logs) is never read by an agent with shell or
+   tool access.
+4. The household's daily use does not change.
+5. One non-expert can run it, and a machine tells him when something breaks.
+
+## 4. Decisions
+
+| ID | Decision (owner, 2026-12-06 unless noted) |
+|---|---|
+| D1 | A dedicated service box, AMDServer, will host SPM and other services later: fresh Linux, isolated, the only machine that may ever get a Cloudflare tunnel. Its own plan. |
+| D2 | Each PC runs its own SillyTavern. Hosting SillyTavern for edge devices is a follow-up. |
+| D3 | Internal testing moves off aiserver. Testers use Chrome with a second Google account, not the account the owner's services use. |
+| D4 | GitHub: the private dev repo stays private. Agents work on branches with a token limited to that repo (contents and pull requests). Humans review and merge into `main`. On the free plan this is a habit, not enforced; backups (step 7) cover a bad push. Accepted. Releases go to a future public repo, by hand. |
+| D5 | Monitoring is a short daily hash list plus a daily alive push, not plan C's watcher suite. |
+| D6 | One reviewer per step, reading the change and the threat model. Two independent reviewers, one not Claude, before any tester goes live or anything is exposed publicly. A finding blocks only if it names a concrete path from an attacker position to an asset with no second layer; wording fixes go on a list. |
+| D7 | Carried over: C11 (Claude Code on the owner's own account, done 2026-12-05); W1 to W5 and W7 to W9 from the agent workspaces draft. |
+
+## 5. Attacker positions
+
+- A coding agent on aiserver tricked by text it read (web pages, repos, downloads, cards).
+- A compromised household device on the home network.
+- Phishing of the owner's or his wife's accounts.
+
+## 6. Steps
+
+Each step lists what changes and the check that shows it worked. Steps 1 and 2 need no aiserver
+root work; steps 3 to 5 are root work at the console.
+
+1. **Hardware keys.** Titan keys on both Google accounts, GitHub, the password manager and the
+   wife's Apple account; Advanced Protection on the owner's; recovery codes sealed.
+   Check: each security page lists keys only.
+2. **Tailscale console from the phone only.** Default-deny policy, device approval on, aiserver
+   never tagged and no operator set. Check: a new device needs approval.
+3. **Admin seat.** An `admin` account whose `sudo` needs a password and a key touch; the dev account
+   out of `wheel` and `input`; root work only at a text console; the admin account never runs
+   anything from the dev-owned linuxbrew prefix. Check: `sudo` from the dev account fails.
+   Ref: plan C 4.7, bootstrap order.
+4. **Managed settings file.** Connectors off, bypass mode off, hooks and MCP servers managed-only,
+   cross-session messaging refused, `RemoteTrigger` denied, Read denies on credential files and
+   household data. Check: `/status` shows the managed source; a denied read fails.
+   Ref: agent workspaces draft 3, section 4.
+5. **Shell sandbox.** Seccomp filter installed as root; a one-day trial, then the sandbox with its
+   locks in the managed file. Check: the three failure tests in draft 3, section 6.
+6. **GitHub credentials.** Revoke every GitHub credential the dev account holds today, checked
+   from the phone; issue one fine-grained token for the dev repo. Check: GitHub lists only it.
+7. **Off-site backups agents cannot delete.** Versioned or append-only, covering the repos and the
+   plans. Check: one restore.
+8. **Hash list and alive push.** A root job hashes the managed settings, sudoers, PAM,
+   `authorized_keys`, system units, firewall, tailnet policy and jj config, and sends a daily alive
+   push. Check: a changed file shows in the next report; stopping the job raises the alert.
+9. **New router.** The Wi-Fi 7 router becomes the main one: admin password and updates, remote
+   admin off, WPS off, a guest network for IoT and visitors. One node is reserved for AMDServer.
+   Check: guest devices cannot reach aiserver. Ref:
+   `~/Desktop/Playbooks/home_network_hardening_plan.md`.
+
+Smaller items that can ride along with any step: a Lemonade API key; research sessions started
+with web tools only and memory off.
+
+## 7. Open questions
+
+1. **Web prompts in build sessions (W6).** Prompt on every web fetch and search, or not.
+2. **What makes AMDServer's node isolated.** A node plugged in alone is still on the home network
+   unless the router puts it on its own network. Answer when the router is set up (step 9); the
+   follow-up plan depends on it.

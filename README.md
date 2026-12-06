@@ -5,15 +5,15 @@ OpenAI-compatible endpoint on `gstories.org`, without exposing the homelab behin
 
 **Status (2026-12-06): planning only. Nothing is built or deployed.**
 
-Scope since 2026-12-06: aiserver becomes a dev-only machine, and a new dedicated service box hosts
-SPM for three internal testers over Tailscale, isolated from the home network. Work proceeds in
-small increments, each reviewed on its own. Plan D below is the active plan.
+Scope since 2026-12-06: make aiserver a dev-only machine and secure the owner's accounts, in
+small steps each reviewed on its own. A dedicated service box (AMDServer) for SPM and testers is a
+follow-up plan. Plan D below is the active plan.
 
 ## Plans
 
-- **Plan D**, [docs/plans/05_plan_D_small_steps.md](docs/plans/05_plan_D_small_steps.md):
-  the active plan since 2026-12-06. Small increments: accounts, aiserver as a dev-only machine,
-  GitHub and backups, monitoring, the home network, then a dedicated service box for SPM. Written
+- **Plan D**, [docs/plans/05_plan_D_dev_only_aiserver.md](docs/plans/05_plan_D_dev_only_aiserver.md):
+  the active plan since 2026-12-06. Nine small steps: accounts, aiserver as a dev-only machine,
+  GitHub and backups, monitoring, the new home router. The service box is a follow-up plan. Written
   after a simplicity review (`docs/audits/simplicity_review_2026-12-06.md`) found plan C too large
   for its scope.
 - **Plan A**, [docs/plans/01_security_architecture.md](docs/plans/01_security_architecture.md):

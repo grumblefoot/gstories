@@ -1,6 +1,6 @@
 # Notes for agents
 
-- Read `README.md`, then the plans in `docs/plans/`. Plan D (`05_plan_D_small_steps.md`) is the
+- Read `README.md`, then the plans in `docs/plans/`. Plan D (`05_plan_D_dev_only_aiserver.md`) is the
   active plan: small increments, each built on the owner's go and checked by one reviewer (plan D,
   D6). Plan C is frozen as a reference record; plans A and B are deferred. Do not build or deploy
   anything without the owner's go.
