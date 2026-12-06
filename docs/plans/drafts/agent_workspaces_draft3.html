@@ -1,0 +1,237 @@
+<title>Agent Workspaces Draft</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column, plan-document style, tables scroll in their own box */
+:root{
+  --bg:#f6f7f5; --surface:#ffffff; --fg:#1d2420; --muted:#5a6660; --line:#d6dcd8;
+  --accent:#2f6b55; --accent-soft:#e3efe9; --warn:#8a5a12; --warn-soft:#f6ecd9;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#141917; --surface:#1b211e; --fg:#e4ebe7; --muted:#9aa8a1; --line:#2e3833;
+  --accent:#7cc4a6; --accent-soft:#1f322a; --warn:#e0b46a; --warn-soft:#33291a; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#141917; --surface:#1b211e; --fg:#e4ebe7; --muted:#9aa8a1; --line:#2e3833;
+  --accent:#7cc4a6; --accent-soft:#1f322a; --warn:#e0b46a; --warn-soft:#33291a; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:2rem 4rem}
+main{max-width:46rem;margin:0 auto;display:flex;flex-direction:column;gap:1.75rem}
+h1,h2,h3{font-family:var(--display);line-height:1.25;text-wrap:balance;margin:0}
+h1{font-size:1.9rem} h2{font-size:1.3rem;padding-top:.5rem;border-top:1px solid var(--line)} h3{font-size:1.05rem}
+section{display:flex;flex-direction:column;gap:.75rem;min-width:0}
+p,ul,ol{margin:0} ul,ol{padding-left:1.25rem;display:flex;flex-direction:column;gap:.35rem}
+.meta{color:var(--muted);font-size:.9rem}
+.status{display:inline-block;align-self:flex-start;font:500 .75rem var(--mono);letter-spacing:.04em;text-transform:uppercase;
+  background:var(--warn-soft);color:var(--warn);padding:.15rem .5rem;border-radius:4px}
+.note{background:var(--accent-soft);border-radius:6px;padding:.75rem 1rem}
+.open{background:var(--warn-soft);border-radius:6px;padding:.75rem 1rem}
+code{font:.88em var(--mono);background:var(--accent-soft);padding:.05rem .3rem;border-radius:3px}
+pre{font:.82rem/1.5 var(--mono);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:.75rem 1rem;overflow-x:auto;margin:0}
+pre code{background:none;padding:0}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.9rem;min-width:36rem}
+th,td{text-align:left;vertical-align:top;padding:.5rem .7rem;border-bottom:1px solid var(--line)}
+th{font-family:var(--display);font-weight:600;background:var(--accent-soft)}
+tr:last-child td{border-bottom:none}
+.id{font:500 .8rem var(--mono);color:var(--accent);white-space:nowrap}
+</style>
+<main>
+<header style="display:flex;flex-direction:column;gap:.5rem">
+  <span class="status">Draft 3 for review, not in plan C</span>
+  <h1>Agent workspaces and isolation</h1>
+  <p class="meta">Proposed addition to plan C part 1 (sprints 1 to 3). Draft 3, 2026-12-06, after review 2 failed with four blocking findings, all mechanical (<code>docs/audits/agent_workspaces_review.md</code>). Nothing here is built or installed.</p>
+</header>
+
+<section>
+  <h2>1. Why</h2>
+  <p>Plan C treats a tricked agent on aiserver as a starting position. Agent work is moving from local Hermes to Claude Code in VS Code. This section gives each kind of agent work its own space with only what it needs. The aim is that an agent tricked by text it reads cannot read secrets. Stopping data from leaving is not the aim: any allowed site that takes uploads (GitHub, PyPI, the Anthropic API) can carry data out with credentials the attacker supplies, and C2 already accepts that residual in writing. The sandbox's job is keeping secrets unreadable.</p>
+</section>
+
+<section>
+  <h2>2. Owner decisions</h2>
+  <div class="tw"><table>
+    <tr><th>ID</th><th>Decision</th></tr>
+    <tr><td class="id">W1</td><td>Claude Code on aiserver signs in with the owner's own claude.ai account (C11, done 2026-12-05). claude.ai connectors stay off.</td></tr>
+    <tr><td class="id">W2</td><td>Cloud agents are blocked: <code>RemoteTrigger</code> and the <code>/schedule</code> skill. Subagents stay local and start fresh each time. Local <code>/loop</code> and cron stay.</td></tr>
+    <tr><td class="id">W3</td><td>The mode that skips permission checks is disabled.</td></tr>
+    <tr><td class="id">W4</td><td>Artifacts stay, for drafts and temporary plans. No secrets, logs, tester text or household chat in a page; the owner reviews a page before sharing it.</td></tr>
+    <tr><td class="id">W5</td><td>Hermes is retired on aiserver (allow rules removed 2026-12-05). It returns only on a second server, never while aiserver hosts SPM.</td></tr>
+    <tr><td class="id">W6</td><td>Research is split from build: its own session, web tools only. Every research fetch prompts the owner (accepted 2026-12-06).</td></tr>
+    <tr><td class="id">W7</td><td>Antigravity gets its own plan section, written separately (C17, open item 8). This section configures Claude Code only.</td></tr>
+    <tr><td class="id">W8</td><td>GitHub stays on the free plan, so private repos have no branch protection. Agents get no GitHub write credential; the owner pushes (section 7).</td></tr>
+    <tr><td class="id">W9</td><td>Anthropic's sandbox seccomp filter (<code>@anthropic-ai/sandbox-runtime</code>) may be installed, version pinned and hashed.</td></tr>
+  </table></div>
+  <p class="meta">The owner restates W1 to W9 in the plan text at the admin seat; this table lives in a dev-writable scratch file and is not the record.</p>
+</section>
+
+<section>
+  <h2>3. The jobs</h2>
+  <div class="tw"><table>
+    <tr><th>Job</th><th>Where</th><th>Can reach</th><th>Cannot reach</th></tr>
+    <tr><td>Research</td><td>Own session in <code>~/Desktop/Research</code>, web tools only</td><td>Web fetch and search, each fetch prompting</td><td>Shell, files, other sessions, memory</td></tr>
+    <tr><td>Plan and review</td><td>Fresh agent in the repo; audits per section 8</td><td>Repo read-only, official docs</td><td>Writes, secrets</td></tr>
+    <tr><td>Build</td><td>Sandboxed shell, later a dev container per project</td><td>That repo; GitHub read, PyPI, official docs</td><td>Home folder outside the repo, secrets, local sockets, GitHub write</td></tr>
+    <tr><td>Model intake</td><td>Separate account with no secrets</td><td>Hugging Face, a quarantine folder</td><td>Everything else</td></tr>
+    <tr><td>Admin</td><td>The owner at the console or admin seat</td><td>Root, GitHub push</td><td>Agents never act as root or push</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2>4. One managed settings file</h2>
+  <p>Plan 4.7 sets <code>allowManagedPermissionRulesOnly</code>, so only permission rules in the managed file count; project and user rules are ignored. Everything this section relies on therefore lives in one file, <code>/etc/claude-code/managed-settings.json</code>, mode <code>0644 root:root</code>, installed at the admin seat from a reviewed copy whose hash is recorded. It replaces the W1-to-W3-only file drafted on 2026-12-05, which must not be installed.</p>
+<pre><code>{
+  "disableClaudeAiConnectors": true,
+  "syncClaudeAiSkills": false,
+  "syncClaudeAiPlugins": false,
+  "allowManagedHooksOnly": true,
+  "allowManagedMcpServersOnly": true,
+  "strictPluginOnlyCustomization": true,
+  "disableSideloadFlags": true,
+  "disableSkillShellExecution": true,
+  "allowManagedPermissionRulesOnly": true,
+  "autoMemoryEnabled": true,
+  "autoMemoryDirectory": "&lt;per C21&gt;",
+  "strictKnownMarketplaces": [],
+  "crossSessionInbound": "refuse",
+  "disableRemoteControl": true,
+  "env": { "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1" },
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "blockReadsOutsideWorkingDirectories": true,
+    "deny": [
+      "RemoteTrigger", "Skill(skill:schedule)", "SendMessage", "ListAgents",
+      "Edit(~/.claude/settings.json)", "Edit(~/.claude/settings.local.json)", "Edit(~/.claude.json)",
+      "Read(//home/osmon/.ssh/**)", "Read(//home/osmon/.gnupg/**)",
+      "Read(//home/osmon/.git-credentials)",
+      "Read(//home/osmon/.claude/.credentials.json)", "Read(//home/osmon/.claude.json)",
+      "Read(//home/osmon/.var/app/com.google.Chrome/**)", "Read(//home/osmon/.config/google-chrome/**)",
+      "Read(//home/osmon/.gemini/**)", "Read(//home/osmon/.antigravity*/**)",
+      "Read(//home/osmon/.local/share/keyrings/**)", "Read(//home/osmon/.local/share/kwalletd/**)",
+      "Read(//run/user/1000/**)",
+      "Read(//home/osmon/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh/logs/**)",
+      "Read(//home/osmon/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh/.env)",
+      "Read(//&lt;household SillyTavern data: cards and chats, path confirmed by the owner&gt;/**)",
+      "Read(//&lt;household digest directory, per 4.6&gt;/**)"
+    ],
+    "ask": ["WebFetch", "WebSearch"],
+    "allow": [ "&lt;the owner's working allow rules, settled in the sprint 1 trial&gt;" ]
+  },
+  "sandbox": "&lt;the block in section 6, from sprint 2&gt;"
+}</code></pre>
+  <ul>
+    <li><code>ask</code> on WebFetch and WebSearch makes every fetch and search prompt, in build and research sessions alike, including in auto mode. Build sessions rarely fetch once research moves out. Each prompt shows the address: glancing at query strings is the owner's check for data leaving in a URL.</li>
+    <li>Permission paths use <code>//</code> for the filesystem root; a single leading <code>/</code> means the settings file's own folder and would match nothing. <code>blockReadsOutsideWorkingDirectories</code> is a second layer behind the named denies.</li>
+    <li>The <code>Read</code> denies cover the Read tool, which the shell sandbox does not. They carry over plan 4.6's household log, digest and SillyTavern data paths, plus SPM's <code>.env</code>. The shell side is section 6.</li>
+    <li>The <code>Edit</code> denies and the subprocess-scrub variable close a gap: <code>excludedCommands</code> in the dev-writable user settings can take commands out of the sandbox, and no managed setting locks that list. With the scrub variable, every command runs sandboxed on Linux. Cost, accepted by the owner on 2026-12-06: the owner's own <code>!</code> commands in a session run sandboxed too.</li>
+    <li><code>strictKnownMarketplaces: []</code> stops plugins from marketplaces loading; the plugins already installed are listed and removed in sprint 1.</li>
+    <li>The allow list is empty by design until the trial: with managed-only rules, every tool call not allowed here prompts (C2 residual). The trial records which allow rules the owner actually needs.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>5. Research sessions</h2>
+  <p>Agents inherit their session's rules, so research runs as a separate session. It is started from a terminal in <code>~/Desktop/Research</code> with the tool list fixed at launch, so no other tool exists in it:</p>
+<pre><code>CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude --tools "WebFetch,WebSearch"</code></pre>
+  <ul>
+    <li>No shell, files, Monitor, LSP, workflows, worktrees, cron, MCP or messaging, by construction rather than by a deny list.</li>
+    <li>Memory off, so household names and plan details in memory cannot leak in fetch addresses. The user <code>CLAUDE.md</code> still loads; it holds no secrets.</li>
+    <li>Its answer comes back as chat text. The owner pastes what is useful into the build session, where it counts as untrusted text. Cross-session messaging is refused (section 4), so there is no other path.</li>
+  </ul>
+  <p class="open">To verify in the trial: the <code>claude</code> command is not on <code>PATH</code> today (the VS Code extension bundles its own), so the research launcher needs a CLI install or the bundled binary; and the managed pins on auto memory and <code>disableSideloadFlags</code> must still let <code>--tools</code> and the memory-off variable take effect.</p>
+</section>
+
+<section>
+  <h2>6. Isolating build work</h2>
+  <h3>Step 1: Claude Code's shell sandbox</h3>
+  <p>Trial in user settings in sprint 1, moved to the managed file in sprint 2 with the group removals. bubblewrap 0.12 and socat 1.8 are already installed.</p>
+<pre><code>"sandbox": {
+  "enabled": true,
+  "failIfUnavailable": true,
+  "allowUnsandboxedCommands": false,
+  "bwrapPath": "/usr/bin/bwrap",
+  "socatPath": "/usr/bin/socat",
+  "network": {
+    "allowManagedDomainsOnly": true,
+    "allowAllUnixSockets": false,
+    "allowUnixSockets": [],
+    "allowedDomains": ["github.com", "*.github.com", "*.githubusercontent.com",
+                       "pypi.org", "files.pythonhosted.org", "&lt;official docs hosts&gt;"]
+  },
+  "filesystem": {
+    "allowManagedReadPathsOnly": true,
+    "denyRead":  ["~/", "/run/user/1000",
+                  "/home/osmon/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh/logs",
+                  "/home/osmon/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh/.env"],
+    "allowRead": ["/home/osmon/Desktop/Experiments/gstories",
+                  "/home/osmon/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh",
+                  "&lt;toolchain paths found in the trial&gt;"]
+  }
+}</code></pre>
+  <p>The locks (<code>allowManagedDomainsOnly</code>, <code>allowAllUnixSockets: false</code>, <code>allowManagedReadPathsOnly</code>) stop a cloned repo's own settings from widening the sandbox. The managed file is machine-wide, so read paths are absolute, and SPM is allowed by its own folder, never the SillyTavern parent; the narrower deny on SPM's <code>logs/</code> and <code>.env</code> wins. Fixed <code>bwrap</code> and <code>socat</code> paths stop a fake binary earlier on the dev account's <code>PATH</code> from removing the sandbox.</p>
+  <ul>
+    <li><strong>Seccomp filter installed first</strong> (W9), as root at the admin seat, not into a dev-owned npm folder; the <code>/sandbox</code> dependencies view shows nothing missing. Without it, a sandboxed command can still use Unix sockets: the session D-Bus (<code>systemd-run --user</code> gives an unsandboxed shell), Podman, the SSH agent, kwallet and VS Code IPC. <code>failIfUnavailable</code> stops the sandbox from quietly running without it.</li>
+    <li><strong>First trial tests:</strong> inside the sandbox, <code>socat</code> to the session bus address fails; reading <code>~/.git-credentials</code> fails; and a command added to <code>excludedCommands</code> still runs sandboxed. If any of the three gets through, the trial stops. The trial also checks that WebFetch prompts for a site on the docs list, and that a tool removed by <code>--tools</code> is really gone (<code>/status</code>).</li>
+    <li><strong>No host sockets allowed.</strong> SPM tests use a Postgres started on a socket directory created for the test, owned by the dev account, inside the repo or a temp folder. Never the D-Bus, Podman, ssh-agent, kwallet, VS Code or <code>cc-socks</code> sockets.</li>
+    <li><code>allowUnsandboxedCommands: false</code> from day one, because the Claude Code extension's own files under <code>~/.vscode/extensions</code> are dev-writable: one unsandboxed command could patch the client that enforces all of this. The extension directory is added to the snapshot hashes.</li>
+    <li>Covers Claude Code's shell only, not the extension process or WebFetch (WebFetch is covered by the managed ask rule).</li>
+  </ul>
+  <h3>Step 2: a dev container per project, rootless Podman</h3>
+  <ul>
+    <li>VS Code opens the project inside a container that sees only the mounted repo, with an outgoing firewall adapted from Anthropic's reference dev container.</li>
+    <li>No secrets mounted. SPM tests use a Postgres inside the container.</li>
+    <li>Claude signs in inside the container with its own token from <code>claude setup-token</code>, passed as an environment variable and revocable on its own. The token can use the whole account, cloud tasks included, since the managed <code>RemoteTrigger</code> deny only binds the client; treat it as a secret with a short life. GitHub is not connected to claude.ai.</li>
+  </ul>
+  <h3>Step 3: a VM or the second server</h3>
+  <p>For work that handles untrusted downloads at scale, Hermes and local coding later. GPU work inside a VM on this box is hard, so model testing stays on the host after intake.</p>
+</section>
+
+<section>
+  <h2>7. GitHub without paid branch protection</h2>
+  <ul>
+    <li><strong>Agents hold no GitHub write credential.</strong> Build sandboxes can fetch over HTTPS; they cannot push.</li>
+    <li><strong>The owner pushes from the admin account, through a bundle.</strong> The dev home is <code>0700</code>, and the admin account should not run git against a repo whose config the dev account controls. So:
+      <ol>
+        <li>The dev account writes a <code>git bundle</code> of the branch into a handoff folder.</li>
+        <li>The admin account runs <code>git bundle verify</code>, fetches from the bundle into its own clone, and the owner reads <code>git diff --no-color</code> through the control-character-stripping viewer.</li>
+        <li>The admin account pushes <code>FETCH_HEAD</code> without checking it out, with a fine-grained token it alone holds: one repository, contents and pull requests only, no workflows, administration or secrets, expiry 90 days or less.</li>
+      </ol>
+      No build, tests, submodules or <code>git lfs</code> in the admin account, no <code>safe.directory</code> entries, empty <code>.git/hooks</code>, no <code>core.hooksPath</code>.</li>
+    <li><strong>Revoke every GitHub credential the dev account can use</strong>, checked on GitHub from the phone: the token in <code>~/.git-credentials</code> (then delete the file), VS Code's and Antigravity's GitHub sign-ins (kept in the keyring), authorised OAuth apps, SSH keys and personal access tokens. Keep only the admin account's token.</li>
+    <li>This gives the "agents propose, the owner merges" rule without branch protection, and costs a step per push. GitHub remains the off-machine backup.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>8. Model intake</h2>
+  <ol>
+    <li>An intake account with no secrets downloads into a quarantine folder, pinned to a repo revision and named files only. "Hugging Face only" cannot be enforced by address, since downloads come from CDN hosts; the control is that the account holds nothing worth stealing.</li>
+    <li>Safetensors and GGUF only. No pickle-based files (<code>.bin</code>, <code>.pt</code>).</li>
+    <li>It records file hashes, the publisher and the revision. No agent reads model cards or metadata; they are attacker-written text.</li>
+    <li>The owner approves and moves the files into the model folder, readable but not writable by the Lemonade service account.</li>
+    <li>A new model is first loaded only under the sandboxed <code>lemonade</code> account (sprint 3), never with dev-account tools and never on <code>llm-t</code> before acceptance. GGUF chat templates are Jinja code paths (CVE-2024-34359 in llama-cpp-python), and the GGUF parser has had security fixes, so llama.cpp and Lemonade stay current.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>9. Order</h2>
+  <ol>
+    <li><strong>Sprint 1:</strong> revoke the GitHub token; install the combined managed file (section 4); research launcher; sandbox trial in user settings, seccomp filter first, the two failure tests first.</li>
+    <li><strong>Sprint 2:</strong> sandbox into the managed file alongside the <code>wheel</code> and <code>input</code> removals; admin-account push flow; allow list settled from the trial.</li>
+    <li><strong>Sprint 3:</strong> Lemonade under its own account, then the model intake account; dev container for SPM work.</li>
+    <li><strong>Later:</strong> second server for Hermes and model testing.</li>
+  </ol>
+  <p class="note">Section 8 interaction: the audit brief moves to a managed agent under <code>/etc/claude-code/</code> in sprint 1, since <code>strictPluginOnlyCustomization</code> blocks the project <code>security-architect</code> agent. Refusing cross-session messages also keeps audit sessions from being steered by other sessions.</p>
+</section>
+
+<section>
+  <h2>10. Questions for the reviewer</h2>
+  <ol>
+    <li>Do the four blocking findings from review 1 close with sections 4 to 6?</li>
+    <li>Do <code>--tools</code> and <code>CLAUDE_CODE_DISABLE_AUTO_MEMORY</code> still work for the research session under the managed pins and <code>disableSideloadFlags</code>?</li>
+    <li>Are the sandbox <code>denyRead</code> / <code>allowRead</code> forms and the managed <code>Read</code> deny paths correct as written?</li>
+    <li>Is the admin-account push flow sound, including fetching from a dev-writable repo?</li>
+    <li>Anything in the managed file that conflicts with 4.7 or section 8?</li>
+  </ol>
+</section>
+</main>
