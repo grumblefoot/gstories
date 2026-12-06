@@ -1,6 +1,6 @@
 # Plan C: secure the owner and aiserver first, then one tester over Tailscale
 
-Rev 8, 2026-12-02. Status: draft for its seventh audit round. Nothing in part 2 is built.
+Rev 8, 2026-12-02. Status: frozen on 2026-12-06 as a record, superseded by plan D (`05_plan_D_small_steps.md`). Kept as reference text.
 
 Plans A and B assumed a public endpoint on Cloudflare and, in B, a dedicated machine. Both kept
 failing audits on the edge and release-path controls. On 2026-12-01 the owner narrowed the goal:

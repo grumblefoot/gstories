@@ -3,13 +3,19 @@
 Invite-only gateway that lets external testers use SPM (Sovereign Persistence Mesh) through an
 OpenAI-compatible endpoint on `gstories.org`, without exposing the homelab behind it.
 
-**Status (2026-12-01): planning only. Nothing is built or deployed.**
+**Status (2026-12-06): planning only. Nothing is built or deployed.**
 
-Scope since 2026-12-01: no public endpoint and no second machine for now. First secure the owner
-and aiserver, then let one known tester reach SPM over Tailscale. Plan C below is the active plan.
+Scope since 2026-12-06: aiserver becomes a dev-only machine, and a new dedicated service box hosts
+SPM for three internal testers over Tailscale, isolated from the home network. Work proceeds in
+small increments, each reviewed on its own. Plan D below is the active plan.
 
 ## Plans
 
+- **Plan D**, [docs/plans/05_plan_D_small_steps.md](docs/plans/05_plan_D_small_steps.md):
+  the active plan since 2026-12-06. Small increments: accounts, aiserver as a dev-only machine,
+  GitHub and backups, monitoring, the home network, then a dedicated service box for SPM. Written
+  after a simplicity review (`docs/audits/simplicity_review_2026-12-06.md`) found plan C too large
+  for its scope.
 - **Plan A**, [docs/plans/01_security_architecture.md](docs/plans/01_security_architecture.md):
   the tester service on aiserver, next to dev work. Rev 5 did not pass its fourth audit round; on hold.
 - **Plan B**, [docs/plans/03_plan_B_dedicated_machine.md](docs/plans/03_plan_B_dedicated_machine.md):
@@ -17,7 +23,7 @@ and aiserver, then let one known tester reach SPM over Tailscale. Plan C below i
   blocking findings, both on the release path). Rev 2 fixed both and did not pass its second round
   (three distinct blocking findings: the baseline's coverage, no reset of the testbox before
   invites, and one wording error on connection reuse). Deferred on 2026-12-01 in favour of plan C.
-- **Plan C**, [docs/plans/04_plan_C_tailnet_tester.md](docs/plans/04_plan_C_tailnet_tester.md):
+- **Plan C** (frozen 2026-12-06, reference only), [docs/plans/04_plan_C_tailnet_tester.md](docs/plans/04_plan_C_tailnet_tester.md):
   secure the owner and aiserver first (sprints 1 to 3), then one tester over Tailscale through a
   keyed front door to SPM (sprints 4 to 6). Rev 1 did not pass its first audit round (seven
   blocking findings, all text-level: loopback and journal side channels, the agents' account as
