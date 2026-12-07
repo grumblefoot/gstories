@@ -84,9 +84,8 @@ root work; steps 3 to 5 are root work at the console.
    push. Check: a changed file shows in the next report; stopping the job raises the alert.
 9. **New router.** The RT-BE92U is the main router (live since 2026-12-06), with the RT-AX89X and
    RT-AX82U as nodes: admin password and firmware updates on all three, remote admin (WAN access)
-   off, WPS off, UPnP off, a guest network for IoT and visitors with intranet access off. Also
-   check that the RT-BE92U's web page shows LAN > VLAN; AMDServer's isolation depends on it (open
-   question 1).
+   off, WPS off, UPnP off, a guest network for IoT and visitors with intranet access off. (LAN > VLAN
+   page checked 2026-12-06: absent; see open question 1.)
    Check: guest devices cannot reach aiserver. Ref:
    `~/Desktop/Playbooks/home_network_hardening_plan.md`.
 
@@ -105,13 +104,13 @@ with web tools only and memory off.
    - ASUS documents isolation in one direction only (guest cannot reach the main network with
      "Access Intranet" off).
 
-   Leading option: AMDServer plugs into an RT-BE92U LAN port set to Access mode with its own
-   "Network" profile (own subnet, Access Intranet off), plus a host firewall on AMDServer as the
-   second layer. Alternative, confirmed to exist on the RT-BE92U (owner, 2026-12-06: it already
-   runs separate home, guest and IoT networks): AMDServer on Wi-Fi only, on its own "Network"
-   profile with its own SSID, WPA3 and Access Intranet off, wired port unused. Simpler and avoids
-   the beta VLAN-port feature; costs reliability and download speed. Fallbacks: a managed switch on an RT-BE92U VLAN port; a wireless bridge on the
-   node's guest Wi-Fi. Rejected: the RT-AX82U as a second router (the PC can still reach the main
-   network). Whichever is used, test both directions (ping and a port scan each way). The RT-AX82U
-   is no longer needed for AMDServer and stays an ordinary node. Settled in the AMDServer
-   follow-up plan; step 9 only checks that the LAN > VLAN page exists.
+   Checked by the owner, 2026-12-06: the RT-BE92U has no LAN > VLAN page, so no wired port can be
+   put on its own network. Leading option: AMDServer on Wi-Fi only, on its own "Network" profile
+   (the RT-BE92U already runs separate home, guest and IoT networks) with its own SSID, WPA3, a
+   long unique password and Access Intranet off; its wired port unplugged or disabled; a host
+   firewall on AMDServer as the second layer. Costs: Wi-Fi drops and slower model downloads.
+   A wired option would need extra hardware: a small router or firewall that can block traffic to
+   the home network in both directions. Rejected: the RT-AX82U as a second router (stock firmware
+   cannot stop the PC reaching the main network). Whichever is used, test both directions (ping
+   and a port scan each way). The RT-AX82U is no longer needed for AMDServer and stays an
+   ordinary node. The choice is made in the AMDServer follow-up plan.
