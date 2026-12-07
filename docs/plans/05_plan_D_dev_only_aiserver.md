@@ -60,9 +60,12 @@ Origin: `docs/audits/simplicity_review_2026-12-06.md` and the owner's answers to
 Each step lists what changes and the check that shows it worked. Steps 1 and 2 need no aiserver
 root work; steps 3 to 5 are root work at the console.
 
-1. **Hardware keys.** Titan keys on both Google accounts, GitHub, the password manager and the
-   wife's Apple account; Advanced Protection on the owner's; recovery codes sealed.
-   Check: each security page lists keys only.
+1. **Hardware keys.** Titan keys on the owner's Google account and GitHub; Advanced Protection on
+   the owner's Google account; recovery codes sealed. The password manager is Google Password
+   Manager, so the Google account's keys cover it. The wife's Google and Apple accounts are left to
+   her, later and outside this plan (owner, 2026-12-06).
+   Check: each security page lists keys (and phone passkeys, if allowed) only.
+   Progress 2026-12-06: keys on the owner's Google account, Advanced Protection on.
 2. **Tailscale console from the phone only.** Default-deny policy, device approval on, aiserver
    never tagged and no operator set. Check: a new device needs approval.
 3. **Admin seat.** An `admin` account whose `sudo` needs a password and a key touch; the dev account
