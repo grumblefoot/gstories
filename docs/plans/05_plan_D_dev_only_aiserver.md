@@ -60,12 +60,15 @@ Origin: `docs/audits/simplicity_review_2026-12-06.md` and the owner's answers to
 Each step lists what changes and the check that shows it worked. Steps 1 and 2 need no aiserver
 root work; steps 3 to 5 are root work at the console.
 
-1. **Hardware keys.** Titan keys on the owner's Google account and GitHub; Advanced Protection on
-   the owner's Google account; recovery codes sealed. The password manager is Google Password
-   Manager, so the Google account's keys cover it. The wife's Google and Apple accounts are left to
-   her, later and outside this plan (owner, 2026-12-06).
-   Check: each security page lists keys (and phone passkeys, if allowed) only.
-   Progress 2026-12-06: keys on the owner's Google account, Advanced Protection on.
+1. **Hardware keys.** Done 2026-12-06. Owner's Google account: Advanced Protection on, two Titan
+   keys (main and backup, each used once) plus biometric passkeys on the Pixel 10 Pro and Pixel
+   tablet; Advanced Protection has no recovery codes, so the four methods are the recovery.
+   GitHub: both Titan keys (preferred), Google Authenticator as backup, phone and email 2FA
+   removed, recovery codes downloaded (kept offline, not on aiserver). The password manager is
+   Google Password Manager, covered by the Google account. The wife's Google and Apple accounts are
+   left to her, outside this plan (owner, 2026-12-06).
+   Check: owner confirmed each security page; no reviewer, as the step was account settings done
+   by the owner with nothing built.
 2. **Tailscale console from the phone only.** Default-deny policy, device approval on, aiserver
    never tagged and no operator set. Check: a new device needs approval.
 3. **Admin seat.** An `admin` account whose `sudo` needs a password and a key touch; the dev account
