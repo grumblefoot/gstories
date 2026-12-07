@@ -3,7 +3,9 @@
 Invite-only gateway that lets external testers use SPM (Sovereign Persistence Mesh) through an
 OpenAI-compatible endpoint on `gstories.org`, without exposing the homelab behind it.
 
-**Status (2026-12-06): planning only. Nothing is built or deployed.**
+**Status (2026-12-06): plan D steps 1, 2 and 9 done (hardware keys, tailnet policy, home router).
+Step 3 (admin seat) discussed, waiting on three owner decisions; see plan D. Nothing else is built
+or deployed.**
 
 Scope since 2026-12-06: make aiserver a dev-only machine and secure the owner's accounts, in
 small steps each reviewed on its own. A dedicated service box (AMDServer) for SPM and testers is a

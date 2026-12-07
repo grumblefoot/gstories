@@ -83,6 +83,28 @@ root work; steps 3 to 5 are root work at the console.
    out of `wheel` and `input`; root work only at a text console; the admin account never runs
    anything from the dev-owned linuxbrew prefix. Check: `sudo` from the dev account fails.
    Ref: plan C 4.7, bootstrap order.
+   Status 2026-12-06: discussed, not started. Facts checked on aiserver: `osmon` is in `wheel`
+   and `input`; `pam-u2f` 1.4.0 is in the Fedora 44 repo, not installed; linuxbrew is put on PATH
+   only by `osmon`'s `.bashrc`, so `admin` won't pick it up; `/etc/pam.d/polkit-1` does not exist
+   (Fedora's default is `/usr/lib/pam.d/polkit-1`). **Finding:** Fedora's firewalld polkit rule
+   lets any `wheel` member in an active local session change the firewall with no password, so
+   today any agent running as `osmon` can open ports without `sudo` (not tested, to avoid changing
+   the firewall). Leaving `wheel` closes it, along with Fedora's other wheel-only rules (KDE clock,
+   third-party repos).
+   Outline (owner walked through it): root password set at a text console with `/usr/bin/sudo` in
+   full; install `pam-u2f pamu2fcfg`; `useradd -m -G wheel admin`; both Titan keys mapped in
+   root-owned `/etc/u2f_mappings`; `auth required pam_u2f.so authfile=/etc/u2f_mappings cue`
+   above the `system-auth` include in `/etc/pam.d/sudo`, tested from a second console with a root
+   console open; `osmon` out of `wheel` and `input`; `pam_wheel.so use_uid` in `/etc/pam.d/su`;
+   reboot; check groups of agent processes in `/proc/<pid>/status`.
+   Proposed, awaiting the owner: `/etc/pam.d/polkit-1` that always refuses (`pam_deny`), so no
+   desktop pop-up can grant admin rights; admin work only at the text console. A desktop dialog
+   cannot prove its origin, and a key touch alone can be tricked, so refusing all of them is the
+   simpler control. Costs: Discover updates, the firewall settings screen, system-wide Flatpaks,
+   printer setup and date/time move to the console.
+   Open for the owner: (1) the always-refuse polkit file, yes or no; (2) anything on aiserver that
+   needs `input` (controller, remote desktop); (3) one reviewed script run from a root-owned
+   folder, or typed commands. Then one review (D6) before it runs.
 4. **Managed settings file.** Connectors off, bypass mode off, hooks and MCP servers managed-only,
    cross-session messaging refused, `RemoteTrigger` denied, Read denies on credential files and
    household data. Check: `/status` shows the managed source; a denied read fails.
