@@ -1,6 +1,6 @@
 # Plan D: aiserver as a dev-only machine
 
-Rev 2, 2026-12-06. Status: draft, not reviewed. Replaces plan C, which is frozen as a record.
+Rev 3, 2026-12-06. Status: draft, not reviewed. Replaces plan C, which is frozen as a record.
 
 ## 1. Intent and scope
 
@@ -24,7 +24,7 @@ Origin: `docs/audits/simplicity_review_2026-12-06.md` and the owner's answers to
 | aiserver | Dev only: Claude Code, Antigravity, Lemonade, ComfyUI, the owner's own SillyTavern | Same |
 | AMDBox | Owner's gaming PC, its own SillyTavern | Same |
 | AMDServer | Not bought yet; configuration open (GPU choice among 2x RX 6800 XT or an RTX 4060 12 GB) | Service box, follow-up plan |
-| Home network | ASUS: a new RT-BE92U becomes the main router; RT-AX89X node in the computer room (aiserver, AMDBox); RT-AX82U node | RT-AX82U reserved for AMDServer alone |
+| Home network | ASUS: RT-BE92U main router (live 2026-12-06); RT-AX89X node in the computer room (aiserver, AMDBox), multi-gig link to the main router; RT-AX82U node | AMDServer plugs into an RT-BE92U port on its own isolated network (open question 1) |
 
 ## 3. Goals
 
@@ -82,10 +82,11 @@ root work; steps 3 to 5 are root work at the console.
 8. **Hash list and alive push.** A root job hashes the managed settings, sudoers, PAM,
    `authorized_keys`, system units, firewall, tailnet policy and jj config, and sends a daily alive
    push. Check: a changed file shows in the next report; stopping the job raises the alert.
-9. **New router.** The RT-BE92U becomes the main router, with the RT-AX89X and RT-AX82U as nodes:
-   admin password and firmware updates on all three, remote admin (WAN access) off, WPS off, UPnP
-   off, a guest network for IoT and visitors with intranet access off. The RT-AX82U is reserved
-   for AMDServer.
+9. **New router.** The RT-BE92U is the main router (live since 2026-12-06), with the RT-AX89X and
+   RT-AX82U as nodes: admin password and firmware updates on all three, remote admin (WAN access)
+   off, WPS off, UPnP off, a guest network for IoT and visitors with intranet access off. Also
+   check that the RT-BE92U's web page shows LAN > VLAN; AMDServer's isolation depends on it (open
+   question 1).
    Check: guest devices cannot reach aiserver. Ref:
    `~/Desktop/Playbooks/home_network_hardening_plan.md`.
 
@@ -94,8 +95,20 @@ with web tools only and memory off.
 
 ## 7. Open questions
 
-1. **What makes AMDServer's node isolated.** A node with one PC plugged in is still on the home
-   network unless the router puts it on its own network. Candidates, to be checked against ASUS's
-   current documentation in a research session: the RT-BE92U assigning the RT-AX82U's wired port
-   to an isolated guest network or VLAN profile, or the RT-AX82U as its own router behind the main
-   one with its own firewall rules. The follow-up plan depends on the answer.
+1. **How AMDServer is isolated.** Researched 2026-12-06 against ASUS's documentation (FAQs 1049414,
+   1049415, 1050281, 1042732, 1045327, 1009857). Findings:
+   - The RT-AX82U cannot do it. It has no 3.0.0.6 firmware (latest 3.0.0.4.388_25103), so it has
+     no "Network" profiles (Guest Network Pro) and no LAN > VLAN; on a 3.0.0.4 node, guest
+     networks are Wi-Fi only.
+   - The RT-BE92U (3.0.0.6.102_40497) probably can: its release notes mention "Networks profiles",
+     but it is not on ASUS's official model lists, and ASUS calls VLAN ports an early beta.
+   - ASUS documents isolation in one direction only (guest cannot reach the main network with
+     "Access Intranet" off).
+
+   Leading option: AMDServer plugs into an RT-BE92U LAN port set to Access mode with its own
+   "Network" profile (own subnet, Access Intranet off), plus a host firewall on AMDServer as the
+   second layer. Fallbacks: a managed switch on an RT-BE92U VLAN port; a wireless bridge on the
+   node's guest Wi-Fi. Rejected: the RT-AX82U as a second router (the PC can still reach the main
+   network). Whichever is used, test both directions (ping and a port scan each way). The RT-AX82U
+   is no longer needed for AMDServer and stays an ordinary node. Settled in the AMDServer
+   follow-up plan; step 9 only checks that the LAN > VLAN page exists.
