@@ -24,7 +24,7 @@ Origin: `docs/audits/simplicity_review_2026-12-06.md` and the owner's answers to
 | aiserver | Dev only: Claude Code, Antigravity, Lemonade, ComfyUI, the owner's own SillyTavern | Same |
 | AMDBox | Owner's gaming PC, its own SillyTavern | Same |
 | AMDServer | Not bought yet; configuration open (GPU choice among 2x RX 6800 XT or an RTX 4060 12 GB) | Service box, follow-up plan |
-| Home network | ASUS: RT-BE92U main router (live 2026-12-06); RT-AX89X node in the computer room (aiserver, AMDBox), multi-gig link to the main router; RT-AX82U node | AMDServer plugs into an RT-BE92U port on its own isolated network (open question 1) |
+| Home network | ASUS: RT-BE92U main router (live 2026-12-06); RT-AX89X node in the computer room (aiserver, AMDBox) on wireless backhaul; RT-AX82U node | AMDServer plugs into an RT-BE92U port on its own isolated network (open question 1) |
 
 ## 3. Goals
 
