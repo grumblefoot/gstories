@@ -86,7 +86,10 @@ root work; steps 3 to 5 are root work at the console.
    RT-AX82U as nodes: admin password and firmware updates on all three, remote admin (WAN access)
    off, WPS off, UPnP off, a guest network for IoT and visitors with intranet access off. (LAN > VLAN
    page checked 2026-12-06: absent; see open question 1.)
-   Check: guest devices cannot reach aiserver. Ref:
+   Check: guest devices cannot reach aiserver. Done 2026-12-06: settings applied on the RT-BE92U
+   (AiMesh nodes take admin login, WPS, UPnP and remote admin from it); a phone on the guest
+   network could not reach aiserver, and aiserver got no ping reply and no TCP answer from it.
+   Ref:
    `~/Desktop/Playbooks/home_network_hardening_plan.md`.
 
 Smaller items that can ride along with any step: a Lemonade API key; research sessions started
