@@ -107,7 +107,10 @@ with web tools only and memory off.
 
    Leading option: AMDServer plugs into an RT-BE92U LAN port set to Access mode with its own
    "Network" profile (own subnet, Access Intranet off), plus a host firewall on AMDServer as the
-   second layer. Fallbacks: a managed switch on an RT-BE92U VLAN port; a wireless bridge on the
+   second layer. Alternative, confirmed to exist on the RT-BE92U (owner, 2026-12-06: it already
+   runs separate home, guest and IoT networks): AMDServer on Wi-Fi only, on its own "Network"
+   profile with its own SSID, WPA3 and Access Intranet off, wired port unused. Simpler and avoids
+   the beta VLAN-port feature; costs reliability and download speed. Fallbacks: a managed switch on an RT-BE92U VLAN port; a wireless bridge on the
    node's guest Wi-Fi. Rejected: the RT-AX82U as a second router (the PC can still reach the main
    network). Whichever is used, test both directions (ping and a port scan each way). The RT-AX82U
    is no longer needed for AMDServer and stays an ordinary node. Settled in the AMDServer
