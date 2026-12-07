@@ -69,8 +69,16 @@ root work; steps 3 to 5 are root work at the console.
    left to her, outside this plan (owner, 2026-12-06).
    Check: owner confirmed each security page; no reviewer, as the step was account settings done
    by the owner with nothing built.
-2. **Tailscale console from the phone only.** Default-deny policy, device approval on, aiserver
-   never tagged and no operator set. Check: a new device needs approval.
+2. **Tailscale console from the phone only.** Done 2026-12-06. Default-deny policy: the phone and
+   both tablets reach SillyTavern on aiserver (tcp 8000), nothing else; no Tailscale SSH rules. The
+   laptop SSH and aiserver-to-LM-Studio dev flows are switched off, with how to turn them back on in
+   `~/Desktop/Playbooks/home_network_hardening_plan.md` (appendix, the only copy of the policy).
+   Device approval on, Send Files off, key expiry off for aiserver only, aiserver never tagged and
+   no operator set. The Lenovo tablet stays signed in as the owner, untagged (it is only handed to
+   testers in person and watched). Console changes are made from the Pixel 10 Pro only.
+   Check: SillyTavern opened from the phone after saving; aiserver's Tailscale reports no SSH
+   access allowed; aiserver's key expiry shows disabled. Review:
+   `docs/audits/plan_D_step2_tailscale_review.md`.
 3. **Admin seat.** An `admin` account whose `sudo` needs a password and a key touch; the dev account
    out of `wheel` and `input`; root work only at a text console; the admin account never runs
    anything from the dev-owned linuxbrew prefix. Check: `sudo` from the dev account fails.
