@@ -37,14 +37,17 @@ plan (owner, 2026-12-15). Both cards are still power-capped (E5) before any long
 | E-D1 | Fedora Server, headless: no desktop holding VRAM, fewer packages, no desktop admin pop-ups. Newest Fedora release at install time. |
 | E-D2 | No disk encryption during hardware checks and measurement (E1 to E6). Disk encryption, unlocked by the TPM at boot, is added as a recipe setting at the move to the Cloudflare-connected service box. SPM data is not kept; testers are told it is wiped as routine maintenance. Physical access by an intruder is out of scope (owner, 2026-12-15): the focus is attacks over the network. |
 | E-D3 | Bring-up and testing on the main home network. Until the move to the isolated network (E2), the box is an ordinary home PC: no SPM data, no tester accounts, no tunnel. |
-| E-D4 | Configured at the box's own console only: the monitor, keyboard and mouse are moved by hand between aiserver and AMDServer through the monitor's USB hub. No SSH or other network path from aiserver to AMDServer. Remote admin over the tailnet (E4) comes later, from the owner's admin device. |
+| E-D4 | Amended 2026-12-15. During the test phase (E3 to E6), the owner's agents on aiserver set AMDServer up over SSH from `osmon`, with a key made for this phase; the owner approves each command and types any password. Cockpit may stay on, reachable from aiserver's address only. Accepted because AMDServer holds no user data or lasting secrets in this phase and is wiped after testing; the owner judges aiserver not compromised. Before the move to the isolated network: wipe, rebuild from the recipe, no aiserver key, no Cockpit; remote admin from then on over the tailnet (E4) only. |
 | E-D5 | Rebuilds come from a recipe on an install USB prepared on aiserver and used at AMDServer's console: Fedora's signed install ISO plus a Kickstart file (an answer file that runs the installer with no questions) and setup scripts, all short text kept in this repo with no secrets. Not a copy of a configured disk: a recipe can be read before each rebuild, installs current packages, and issues new keys every time. Data and admin rights flow one way, aiserver to AMDServer, by USB only. The first install (E3) is done by hand; the recipe is written in E8, once the settings from E5 and E6 are settled. Before each rebuild, the SSD is erased with `blkdiscard`. Models are downloaded again or copied from a separate store and checked against a hash list. If restore time becomes a problem, Fedora's image builder can turn the same recipe into a fresh disk image each time. |
 | E-D6 | The PCIe cabling is out of scope for this plan; the owner handles it. The power cap in E5 stays. |
 
 ## 4. Steps
 
-1. **Hardware check and firmware.** Done 2026-12-15 (owner): BIOS, memory test, GPU stress and
-   temperatures.
+1. **Hardware check and firmware.** First pass 2026-12-15 (owner): BIOS, memory test, GPU stress
+   and temperatures. Reopened the same day: after the install, Linux saw only one of the two GPUs
+   (the second was not on the PCIe bus at all; BIOS 4301, 2021). Rerun with checks from Linux:
+   both GPUs on the bus at x8/x8 from the CPU, both driven by `amdgpu` with 16 GB each, 64 GB RAM at
+   the set speed, temperatures and a stress run per card.
 2. **Isolated network.** Deferred until E6 is done. The leading option is a small separate router
    between the main router and AMDServer that blocks all traffic from AMDServer to the home network,
    while the home network cannot start connections to AMDServer (plan D, open question 1). Check:
@@ -52,7 +55,7 @@ plan (owner, 2026-12-15). Both cards are still power-capped (E5) before any long
 3. **Wipe and install.** Fedora Server DVD ISO, its checksum and signature verified on aiserver.
    Erase the whole SSD (`blkdiscard -f` on the NVMe device, from the installer's shell, after
    `lsblk` confirms the name). Installer: automatic layout, no encryption, hostname `amdserver`,
-   wired DHCP, root locked, one administrator user `admin` with a strong password. After the first
+   wired DHCP, root locked, one administrator user `amdserveradmin` with a strong password. After the first
    boot: full update and reboot; turn off Cockpit (`cockpit.socket`) and take it out of the
    firewall; turn off SSH password logins (or SSH as a whole until E4); `sudo` with a password plus
    a Titan key touch, as in plan D step 3.
@@ -78,6 +81,10 @@ plan (owner, 2026-12-15). Both cards are still power-capped (E5) before any long
      models around 30B with about 3B active; one per card versus one split across both.
    Check: a results table and charts of speed against power, kept in this repo (numbers only, no
    chat content).
+   Status 2026-12-16: single-GPU pass done (the second card waits on slot 2). Results:
+   `amdserver/results/E5_single_gpu_2026-12-16.md`; scripts in `amdserver/`. Fedora 45, llama.cpp
+   v1.1.1 (Vulkan and ROCm builds), models copied from aiserver and hash-checked. Overdrive boot
+   parameter added for clock tests. Two-GPU pass to follow.
 6. **Tuning.** Power cap per card, flash attention, KV-cache quantization, context size,
    parallel slots, split mode. Chosen settings saved as systemd units so they survive a reboot.
    Model choice includes writing quality on SPM's own prompts, not only speed.

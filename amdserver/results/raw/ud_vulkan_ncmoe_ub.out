@@ -1,0 +1,16 @@
+| model                          |       size |     params | backend    | ngl |  n_cpu_moe | n_ubatch |  fa |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | ---------: | -------: | --: | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          1 |      512 |   1 |          pp2048 |        202.22 ± 0.02 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          1 |      512 |   1 |           tg128 |         91.22 ± 0.08 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          1 |     1024 |   1 |          pp2048 |       1682.30 ± 4.29 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          1 |     1024 |   1 |           tg128 |         91.11 ± 0.43 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          2 |      512 |   1 |          pp2048 |      1193.18 ± 12.22 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          2 |      512 |   1 |           tg128 |         83.02 ± 0.02 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          2 |     1024 |   1 |          pp2048 |       1604.64 ± 3.43 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          2 |     1024 |   1 |           tg128 |         83.56 ± 0.60 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          3 |      512 |   1 |          pp2048 |        962.92 ± 1.70 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          3 |      512 |   1 |           tg128 |         73.73 ± 1.56 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          3 |     1024 |   1 |          pp2048 |       1381.31 ± 1.52 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          3 |     1024 |   1 |           tg128 |         74.94 ± 1.71 |
+
+build: 1579b02 (1)

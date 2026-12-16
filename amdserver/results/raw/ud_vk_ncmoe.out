@@ -1,0 +1,14 @@
+| model                          |       size |     params | backend    | ngl |  n_cpu_moe |  fa |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | ---------: | --: | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          0 |   1 |           pp512 |        244.25 ± 0.19 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          0 |   1 |           tg128 |         69.96 ± 0.03 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          2 |   1 |           pp512 |      1205.43 ± 24.37 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          2 |   1 |           tg128 |         81.51 ± 1.30 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          4 |   1 |           pp512 |        838.82 ± 7.01 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          4 |   1 |           tg128 |         64.31 ± 0.03 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          6 |   1 |           pp512 |       651.22 ± 27.57 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          6 |   1 |           tg128 |         56.25 ± 0.53 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          8 |   1 |           pp512 |        556.24 ± 2.88 |
+| gemma4 26B.A4B Q4_K - Medium   |  15.77 GiB |    25.23 B | Vulkan     |  99 |          8 |   1 |           tg128 |         51.09 ± 0.17 |
+
+build: 1579b02 (1)

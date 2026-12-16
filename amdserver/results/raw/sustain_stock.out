@@ -1,0 +1,180 @@
+run 1 req 0: ttft 1.57 s | prompt 1122 tok @ 781 t/s | decode 300 tok @ 89.2 t/s | cached 0 | draft acc -/-
+run 1 req 1: ttft 1.43 s | prompt 1122 tok @ 788 t/s | decode 300 tok @ 86.0 t/s | cached 0 | draft acc -/-
+run 1: 2 parallel, 600 tokens in 4.9 s = 121.9 t/s total
+run 2 req 0: ttft 0.25 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 90.0 t/s | cached 1121 | draft acc -/-
+run 2 req 1: ttft 0.25 s | prompt 1 tok @ 7 t/s | decode 300 tok @ 90.0 t/s | cached 1121 | draft acc -/-
+run 2: 2 parallel, 600 tokens in 3.6 s = 168.0 t/s total
+run 3 req 0: ttft 0.23 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.6 t/s | cached 1121 | draft acc -/-
+run 3 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.6 t/s | cached 1121 | draft acc -/-
+run 3: 2 parallel, 600 tokens in 3.6 s = 168.0 t/s total
+run 4 req 0: ttft 0.23 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.6 t/s | cached 1121 | draft acc -/-
+run 4 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.6 t/s | cached 1121 | draft acc -/-
+run 4: 2 parallel, 600 tokens in 3.6 s = 168.0 t/s total
+run 5 req 0: ttft 0.24 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.5 t/s | cached 1121 | draft acc -/-
+run 5 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.5 t/s | cached 1121 | draft acc -/-
+run 5: 2 parallel, 600 tokens in 3.6 s = 167.8 t/s total
+run 6 req 0: ttft 0.24 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.6 t/s | cached 1121 | draft acc -/-
+run 6 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.6 t/s | cached 1121 | draft acc -/-
+run 6: 2 parallel, 600 tokens in 3.6 s = 168.0 t/s total
+run 7 req 0: ttft 0.23 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.6 t/s | cached 1121 | draft acc -/-
+run 7 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.6 t/s | cached 1121 | draft acc -/-
+run 7: 2 parallel, 600 tokens in 3.6 s = 168.1 t/s total
+run 8 req 0: ttft 0.24 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.4 t/s | cached 1121 | draft acc -/-
+run 8 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.4 t/s | cached 1121 | draft acc -/-
+run 8: 2 parallel, 600 tokens in 3.6 s = 167.6 t/s total
+run 9 req 0: ttft 0.24 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.5 t/s | cached 1121 | draft acc -/-
+run 9 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.4 t/s | cached 1121 | draft acc -/-
+run 9: 2 parallel, 600 tokens in 3.6 s = 167.7 t/s total
+run 10 req 0: ttft 0.23 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 10 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 10: 2 parallel, 600 tokens in 3.6 s = 167.6 t/s total
+run 11 req 0: ttft 0.23 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.1 t/s | cached 1121 | draft acc -/-
+run 11 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.1 t/s | cached 1121 | draft acc -/-
+run 11: 2 parallel, 600 tokens in 3.6 s = 167.1 t/s total
+run 12 req 0: ttft 0.23 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.8 t/s | cached 1121 | draft acc -/-
+run 12 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.8 t/s | cached 1121 | draft acc -/-
+run 12: 2 parallel, 600 tokens in 3.6 s = 168.3 t/s total
+run 13 req 0: ttft 0.24 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.4 t/s | cached 1121 | draft acc -/-
+run 13 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 13: 2 parallel, 600 tokens in 3.6 s = 167.5 t/s total
+run 14 req 0: ttft 0.23 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 14 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 14: 2 parallel, 600 tokens in 3.6 s = 167.5 t/s total
+run 15 req 0: ttft 0.23 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.4 t/s | cached 1121 | draft acc -/-
+run 15 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.4 t/s | cached 1121 | draft acc -/-
+run 15: 2 parallel, 600 tokens in 3.6 s = 167.6 t/s total
+run 16 req 0: ttft 0.23 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 16 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 16: 2 parallel, 600 tokens in 3.6 s = 167.4 t/s total
+run 17 req 0: ttft 0.23 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.1 t/s | cached 1121 | draft acc -/-
+run 17 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.1 t/s | cached 1121 | draft acc -/-
+run 17: 2 parallel, 600 tokens in 3.6 s = 167.1 t/s total
+run 18 req 0: ttft 0.23 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 18 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 18: 2 parallel, 600 tokens in 3.6 s = 167.5 t/s total
+run 19 req 0: ttft 0.23 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 19 req 1: ttft 0.23 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 19: 2 parallel, 600 tokens in 3.6 s = 167.4 t/s total
+run 20 req 0: ttft 0.25 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 20 req 1: ttft 0.25 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.3 t/s | cached 1121 | draft acc -/-
+run 20: 2 parallel, 600 tokens in 3.6 s = 166.9 t/s total
+run 21 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.2 t/s | cached 1121 | draft acc -/-
+run 21 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.2 t/s | cached 1121 | draft acc -/-
+run 21: 2 parallel, 600 tokens in 3.6 s = 166.1 t/s total
+run 22 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.0 t/s | cached 1121 | draft acc -/-
+run 22 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.0 t/s | cached 1121 | draft acc -/-
+run 22: 2 parallel, 600 tokens in 3.6 s = 165.9 t/s total
+run 23 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.0 t/s | cached 1121 | draft acc -/-
+run 23 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.0 t/s | cached 1121 | draft acc -/-
+run 23: 2 parallel, 600 tokens in 3.6 s = 165.7 t/s total
+run 24 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.2 t/s | cached 1121 | draft acc -/-
+run 24 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.2 t/s | cached 1121 | draft acc -/-
+run 24: 2 parallel, 600 tokens in 3.6 s = 166.2 t/s total
+run 25 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.9 t/s | cached 1121 | draft acc -/-
+run 25 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.9 t/s | cached 1121 | draft acc -/-
+run 25: 2 parallel, 600 tokens in 3.6 s = 165.7 t/s total
+run 26 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.0 t/s | cached 1121 | draft acc -/-
+run 26 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.0 t/s | cached 1121 | draft acc -/-
+run 26: 2 parallel, 600 tokens in 3.6 s = 165.8 t/s total
+run 27 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 89.0 t/s | cached 1121 | draft acc -/-
+run 27 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.0 t/s | cached 1121 | draft acc -/-
+run 27: 2 parallel, 600 tokens in 3.6 s = 165.7 t/s total
+run 28 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.2 t/s | cached 1121 | draft acc -/-
+run 28 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.2 t/s | cached 1121 | draft acc -/-
+run 28: 2 parallel, 600 tokens in 3.6 s = 166.2 t/s total
+run 29 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.9 t/s | cached 1121 | draft acc -/-
+run 29 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.9 t/s | cached 1121 | draft acc -/-
+run 29: 2 parallel, 600 tokens in 3.6 s = 165.6 t/s total
+run 30 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 89.0 t/s | cached 1121 | draft acc -/-
+run 30 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 89.0 t/s | cached 1121 | draft acc -/-
+run 30: 2 parallel, 600 tokens in 3.6 s = 165.8 t/s total
+run 31 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 88.7 t/s | cached 1121 | draft acc -/-
+run 31 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.7 t/s | cached 1121 | draft acc -/-
+run 31: 2 parallel, 600 tokens in 3.6 s = 165.2 t/s total
+run 32 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.6 t/s | cached 1121 | draft acc -/-
+run 32 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.6 t/s | cached 1121 | draft acc -/-
+run 32: 2 parallel, 600 tokens in 3.6 s = 165.1 t/s total
+run 33 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.4 t/s | cached 1121 | draft acc -/-
+run 33 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.4 t/s | cached 1121 | draft acc -/-
+run 33: 2 parallel, 600 tokens in 3.6 s = 165.0 t/s total
+run 34 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 88.6 t/s | cached 1121 | draft acc -/-
+run 34 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.6 t/s | cached 1121 | draft acc -/-
+run 34: 2 parallel, 600 tokens in 3.6 s = 165.0 t/s total
+run 35 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 88.6 t/s | cached 1121 | draft acc -/-
+run 35 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.6 t/s | cached 1121 | draft acc -/-
+run 35: 2 parallel, 600 tokens in 3.6 s = 165.2 t/s total
+run 36 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.7 t/s | cached 1121 | draft acc -/-
+run 36 req 1: ttft 0.25 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.7 t/s | cached 1121 | draft acc -/-
+run 36: 2 parallel, 600 tokens in 3.6 s = 165.4 t/s total
+run 37 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.7 t/s | cached 1121 | draft acc -/-
+run 37 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.7 t/s | cached 1121 | draft acc -/-
+run 37: 2 parallel, 600 tokens in 3.6 s = 165.5 t/s total
+run 38 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 88.4 t/s | cached 1121 | draft acc -/-
+run 38 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.4 t/s | cached 1121 | draft acc -/-
+run 38: 2 parallel, 600 tokens in 3.6 s = 164.8 t/s total
+run 39 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.3 t/s | cached 1121 | draft acc -/-
+run 39 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.3 t/s | cached 1121 | draft acc -/-
+run 39: 2 parallel, 600 tokens in 3.6 s = 164.6 t/s total
+run 40 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.3 t/s | cached 1121 | draft acc -/-
+run 40 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.3 t/s | cached 1121 | draft acc -/-
+run 40: 2 parallel, 600 tokens in 3.6 s = 164.6 t/s total
+run 41 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.4 t/s | cached 1121 | draft acc -/-
+run 41 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.4 t/s | cached 1121 | draft acc -/-
+run 41: 2 parallel, 600 tokens in 3.6 s = 164.8 t/s total
+run 42 req 0: ttft 0.25 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.7 t/s | cached 1121 | draft acc -/-
+run 42 req 1: ttft 0.25 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.6 t/s | cached 1121 | draft acc -/-
+run 42: 2 parallel, 600 tokens in 3.6 s = 165.4 t/s total
+run 43 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 88.6 t/s | cached 1121 | draft acc -/-
+run 43 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.6 t/s | cached 1121 | draft acc -/-
+run 43: 2 parallel, 600 tokens in 3.6 s = 165.1 t/s total
+run 44 req 0: ttft 0.25 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.5 t/s | cached 1121 | draft acc -/-
+run 44 req 1: ttft 0.25 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.5 t/s | cached 1121 | draft acc -/-
+run 44: 2 parallel, 600 tokens in 3.6 s = 165.1 t/s total
+run 45 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.5 t/s | cached 1121 | draft acc -/-
+run 45 req 1: ttft 0.25 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.5 t/s | cached 1121 | draft acc -/-
+run 45: 2 parallel, 600 tokens in 3.6 s = 165.1 t/s total
+run 46 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.5 t/s | cached 1121 | draft acc -/-
+run 46 req 1: ttft 0.25 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.5 t/s | cached 1121 | draft acc -/-
+run 46: 2 parallel, 600 tokens in 3.6 s = 165.1 t/s total
+run 47 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.5 t/s | cached 1121 | draft acc -/-
+run 47 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.5 t/s | cached 1121 | draft acc -/-
+run 47: 2 parallel, 600 tokens in 3.6 s = 165.1 t/s total
+run 48 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.2 t/s | cached 1121 | draft acc -/-
+run 48 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.2 t/s | cached 1121 | draft acc -/-
+run 48: 2 parallel, 600 tokens in 3.6 s = 164.5 t/s total
+run 49 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 88.6 t/s | cached 1121 | draft acc -/-
+run 49 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.6 t/s | cached 1121 | draft acc -/-
+run 49: 2 parallel, 600 tokens in 3.6 s = 165.2 t/s total
+run 50 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 88.3 t/s | cached 1121 | draft acc -/-
+run 50 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.3 t/s | cached 1121 | draft acc -/-
+run 50: 2 parallel, 600 tokens in 3.6 s = 164.7 t/s total
+run 51 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.4 t/s | cached 1121 | draft acc -/-
+run 51 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.4 t/s | cached 1121 | draft acc -/-
+run 51: 2 parallel, 600 tokens in 3.6 s = 164.8 t/s total
+run 52 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.2 t/s | cached 1121 | draft acc -/-
+run 52 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.2 t/s | cached 1121 | draft acc -/-
+run 52: 2 parallel, 600 tokens in 3.6 s = 164.6 t/s total
+run 53 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.2 t/s | cached 1121 | draft acc -/-
+run 53 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.2 t/s | cached 1121 | draft acc -/-
+run 53: 2 parallel, 600 tokens in 3.6 s = 164.5 t/s total
+run 54 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 88.0 t/s | cached 1121 | draft acc -/-
+run 54 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 87.9 t/s | cached 1121 | draft acc -/-
+run 54: 2 parallel, 600 tokens in 3.7 s = 163.9 t/s total
+run 55 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.2 t/s | cached 1121 | draft acc -/-
+run 55 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.2 t/s | cached 1121 | draft acc -/-
+run 55: 2 parallel, 600 tokens in 3.6 s = 164.5 t/s total
+run 56 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 88.2 t/s | cached 1121 | draft acc -/-
+run 56 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.2 t/s | cached 1121 | draft acc -/-
+run 56: 2 parallel, 600 tokens in 3.6 s = 164.5 t/s total
+run 57 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.4 t/s | cached 1121 | draft acc -/-
+run 57 req 1: ttft 0.25 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.4 t/s | cached 1121 | draft acc -/-
+run 57: 2 parallel, 600 tokens in 3.6 s = 164.9 t/s total
+run 58 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 88.3 t/s | cached 1121 | draft acc -/-
+run 58 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.3 t/s | cached 1121 | draft acc -/-
+run 58: 2 parallel, 600 tokens in 3.6 s = 164.8 t/s total
+run 59 req 0: ttft 0.26 s | prompt 1 tok @ 11 t/s | decode 300 tok @ 88.0 t/s | cached 1121 | draft acc -/-
+run 59 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 88.0 t/s | cached 1121 | draft acc -/-
+run 59: 2 parallel, 600 tokens in 3.7 s = 164.1 t/s total
+run 60 req 0: ttft 0.26 s | prompt 1 tok @ 10 t/s | decode 300 tok @ 87.9 t/s | cached 1121 | draft acc -/-
+run 60 req 1: ttft 0.26 s | prompt 1 tok @ 6 t/s | decode 300 tok @ 87.9 t/s | cached 1121 | draft acc -/-
+run 60: 2 parallel, 600 tokens in 3.7 s = 163.8 t/s total

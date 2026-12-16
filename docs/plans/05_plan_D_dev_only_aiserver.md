@@ -105,6 +105,13 @@ root work; steps 3 to 5 are root work at the console.
    Open for the owner: (1) the always-refuse polkit file, yes or no; (2) anything on aiserver that
    needs `input` (controller, remote desktop); (3) one reviewed script run from a root-owned
    folder, or typed commands. Then one review (D6) before it runs.
+   Status 2026-12-15, part done by the owner: admin account `osmonadmin` created (in `wheel`);
+   `osmon` taken out of `wheel` (its running processes show groups `osmon` and `input` only), which
+   closes the firewalld polkit finding for the dev account. Not done yet: `osmon` still in
+   `input`; `pam-u2f` not installed, so `sudo` takes a password only; `pam_wheel.so` in
+   `/etc/pam.d/su` still commented out; no `/etc/pam.d/polkit-1` (open item 1). Check for the
+   rest: `sudo` from `osmon` fails (expected, as `osmon` is not in `wheel`); a key touch is asked
+   for by `sudo` as `osmonadmin`.
 4. **Managed settings file.** Connectors off, bypass mode off, hooks and MCP servers managed-only,
    cross-session messaging refused, `RemoteTrigger` denied, Read denies on credential files and
    household data. Check: `/status` shows the managed source; a denied read fails.
