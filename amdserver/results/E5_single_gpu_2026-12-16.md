@@ -234,11 +234,65 @@ re-measured.
 
 ## Hardware state and open items
 
-- **Slot 2 fault**: whichever card sits in slot 2 links at x4 and fails GPU init; both cards work
-  in slot 1. To do: clean and inspect slot 2 (owner, 2026-12-16). Two-card tests are pending.
+- **Slot 2 fault**: resolved 2026-12-16. It was an amdgpu driver regression plus the NVMe in M.2_2
+  taking lanes, not the slot (see `amdgpu-vfct/README.md`). Two-card results: section 8.
 - **Thermals**: junction 113 °C at stock under sustained load; see section 6.
 - AMDServer state left after the session: overdrive boot parameter on; clocks at stock
   (`pp_od_clk_voltage` reset); power cap 239 W (back to 255 W at reboot); fan automatic.
   Nothing is persisted as a service yet (E6).
 - Flash-Next runs only by streaming from the NVMe (section 0). Not tested: quality on SPM's own scenarios (needs SPM on the box, E7); Q4_K_M models on two cards;
   ROCm with MTP.
+
+## 8. Two cards: cooling and undervolt tuning (2026-12-16, evening)
+
+Both cards running after the amdgpu VFCT fix (`amdgpu-vfct/`). Workload: Gemma 4 26B QAT Q4_0 on
+Vulkan, one copy per card, both loaded at once (`llama-bench -p 2048 -n 512`, about 100 s heat
+soak per setting). Every setting was checked by generating the same text on each card with
+greedy decoding and comparing hashes against stock. Raw files: `results/raw/combo_*`, `uv_*`,
+`fan_*`. Scripts: `uv_sweep.sh`, `uv_volt.sh`, `combo_sweep.sh`.
+
+**Fans and cooler.**
+- Both GPU fans respond to fixed speeds and reach about 3100–3300 rpm at 100%.
+- At the same power (about 210 W), the reference card runs its fan faster and still sits 13–16 °C
+  hotter at the junction. Its junction runs 22–24 °C above the edge temperature, against 13–14 °C
+  on the PowerColor. That gap is typical for the AMD reference cooler.
+- With both cards loaded, the top card (PowerColor) heats up from the card below it: edge
+  +18 °C, memory 84–86 °C.
+- Case fans can be read from Linux (`asus_wmi_sensors`) but not controlled. Set them in the BIOS
+  (Q-Fan).
+
+**Undervolt findings.**
+- The voltage offset (`vo`) works at stock clocks. Under load, −100 mV lowered the real core
+  voltage from 1118 to 991 mV and the power from 195 to 159 W.
+- With the clock capped at 2000 MHz, the firmware holds the core at about 860 mV or more, so
+  offsets beyond −50 mV do nothing there.
+- **Limit found:** at −175 mV the reference card silently produced *different output*: no
+  crash, nothing in the kernel log. The PowerColor still matched at −175 mV. Chosen margins:
+  reference −100 mV, PowerColor −125 mV.
+
+**Settings compared** (averages over both cards; the junction column is the reference card, the
+hotter one):
+
+| Setting | Prompt tok/s | Decode tok/s | W per card | Reference junction max |
+|---|---|---|---|---|
+| stock, 255 W | 2234 | 124.4 | 222 | 110 °C |
+| stock clock, −125/−100 mV, 239 W | 2320 (+4%) | 123.9 (−0.4%) | 186 (−16%) | 107 °C |
+| max 2200 MHz, −125/−100 mV, 239 W | 2247 (+1%) | 121.4 (−2.4%) | 157 (−29%) | 102 °C |
+| **max 2100 MHz, −125/−100 mV, 239 W** | 2165 (−3%) | 119.7 (−3.8%) | **146 (−34%)** | **95 °C** |
+| max 2000 MHz, −50 mV, 239 W | 2073 (−7%) | 117.9 (−5.3%) | 144 (−35%) | 92 °C |
+
+**Recommended setting for a dedicated server:**
+- **max shader clock 2100 MHz; offsets −125 mV on the PowerColor and −100 mV on the reference
+  card; power cap 239 W (the lowest the driver allows).**
+- It cuts a third of the power for under 4% decode speed, and keeps the reference card's junction
+  under 100 °C.
+- 2000 MHz saves almost nothing more. 2200 MHz keeps 1.6% more speed but runs the reference card
+  at 102 °C.
+- Raising the front intake fans in the BIOS may make 2200 MHz worthwhile; re-test after that.
+
+Before relying on it:
+- run a long soak (an hour or more) at these settings with periodic output-hash checks;
+- repeat the hash check on ROCm, which loads the chip differently;
+- keep a periodic correctness check in the service. The failure mode is silent.
+
+The settings reset at reboot. Saving them as a systemd unit is step E6.

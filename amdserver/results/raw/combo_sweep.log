@@ -1,0 +1,21 @@
+== stock_base: sclk stock, offset 0c 0 / 0f 0 mV, power cap 255 W | hashes 0c:788f1aeca0222333 0f:788f1aeca0222333 ok | errors 0
+  pp2048 2257.16   tg512 125.08   pp2048 2210.87   tg512 123.63 
+  gpu_00000c00_0: busy 101 s | power mean 224 W peak 256 W | edge 81 C junction 95 C mem 86 C | sclk 2333 MHz | vram peak 14775 MiB | fan peak 1329 rpm
+  gpu_00000f00_0: busy 103 s | power mean 221 W peak 256 W | edge 76 C junction 110 C mem 82 C | sclk 2288 MHz | vram peak 14680 MiB | fan peak 1767 rpm
+== stock_uv: sclk stock, offset 0c -125 / 0f -100 mV, power cap 239 W | hashes 0c:788f1aeca0222333 0f:788f1aeca0222333 ok | errors 0
+  pp2048 2346.71   tg512 124.65   pp2048 2292.76   tg512 123.21 
+  gpu_00000c00_0: busy 101 s | power mean 186 W peak 240 W | edge 78 C junction 92 C mem 86 C | sclk 2327 MHz | vram peak 14775 MiB | fan peak 1233 rpm
+  gpu_00000f00_0: busy 102 s | power mean 187 W peak 239 W | edge 74 C junction 107 C mem 80 C | sclk 2286 MHz | vram peak 14680 MiB | fan peak 1653 rpm
+== s2200_uv: sclk 2200, offset 0c -125 / 0f -100 mV, power cap 239 W | hashes 0c:788f1aeca0222333 0f:788f1aeca0222333 ok | errors 0
+  pp2048 2245.69   tg512 121.75   pp2048 2248.02   tg512 121.00 
+  gpu_00000c00_0: busy 104 s | power mean 152 W peak 208 W | edge 74 C junction 88 C mem 82 C | sclk 2152 MHz | vram peak 14775 MiB | fan peak 1030 rpm
+  gpu_00000f00_0: busy 104 s | power mean 163 W peak 228 W | edge 73 C junction 102 C mem 78 C | sclk 2152 MHz | vram peak 14680 MiB | fan peak 1652 rpm
+== s2100_uv: sclk 2100, offset 0c -125 / 0f -100 mV, power cap 239 W | hashes 0c:788f1aeca0222333 0f:788f1aeca0222333 ok | errors 0
+  pp2048 2169.87   tg512 120.08   pp2048 2159.98   tg512 119.26 
+  gpu_00000c00_0: busy 106 s | power mean 146 W peak 198 W | edge 73 C junction 84 C mem 82 C | sclk 2060 MHz | vram peak 14775 MiB | fan peak 1014 rpm
+  gpu_00000f00_0: busy 106 s | power mean 147 W peak 198 W | edge 70 C junction 95 C mem 76 C | sclk 2057 MHz | vram peak 14680 MiB | fan peak 1480 rpm
+== s2000_uv: sclk 2000, offset 0c -50 / 0f -50 mV, power cap 239 W | hashes 0c:788f1aeca0222333 0f:788f1aeca0222333 ok | errors 0
+  pp2048 2076.26   tg512 118.27   pp2048 2068.88   tg512 117.44 
+  gpu_00000c00_0: busy 108 s | power mean 144 W peak 189 W | edge 71 C junction 82 C mem 80 C | sclk 1969 MHz | vram peak 14775 MiB | fan peak 1012 rpm
+  gpu_00000f00_0: busy 108 s | power mean 145 W peak 191 W | edge 69 C junction 92 C mem 76 C | sclk 1965 MHz | vram peak 14680 MiB | fan peak 1430 rpm
+reset to stock

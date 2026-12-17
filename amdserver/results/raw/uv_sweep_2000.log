@@ -1,0 +1,25 @@
+offset    0 mV (set 0mV/0mV) hashes 0c:788f1aeca0222333 0f:788f1aeca0222333 same | errors 0
+  pp2048 2080.51   tg512 118.24   pp2048 2080.60   tg512 117.47 
+  gpu_00000c00_0: busy 65 s | power mean 144 W peak 194 W | edge 59 C junction 72 C mem 66 C | sclk 1970 MHz | vram peak 14775 MiB | fan peak 1003 rpm
+  gpu_00000f00_0: busy 66 s | power mean 153 W peak 208 W | edge 63 C junction 89 C mem 70 C | sclk 1966 MHz | vram peak 14680 MiB | fan peak 1131 rpm
+offset  -50 mV (set -50mV/-50mV) hashes 0c:788f1aeca0222333 0f:788f1aeca0222333 same | errors 0
+  pp2048 2078.74   tg512 118.26   pp2048 2063.08   tg512 117.39 
+  gpu_00000c00_0: busy 65 s | power mean 140 W peak 185 W | edge 63 C junction 75 C mem 72 C | sclk 1969 MHz | vram peak 14775 MiB | fan peak 1005 rpm
+  gpu_00000f00_0: busy 66 s | power mean 144 W peak 191 W | edge 66 C junction 89 C mem 72 C | sclk 1964 MHz | vram peak 14680 MiB | fan peak 1104 rpm
+offset  -75 mV (set -75mV/-75mV) hashes 0c:788f1aeca0222333 0f:788f1aeca0222333 same | errors 0
+  pp2048 2078.41   tg512 118.24   pp2048 2072.00   tg512 117.42 
+  gpu_00000c00_0: busy 65 s | power mean 141 W peak 185 W | edge 64 C junction 77 C mem 72 C | sclk 1969 MHz | vram peak 14775 MiB | fan peak 1006 rpm
+  gpu_00000f00_0: busy 66 s | power mean 143 W peak 188 W | edge 67 C junction 90 C mem 74 C | sclk 1963 MHz | vram peak 14680 MiB | fan peak 1150 rpm
+offset -100 mV (set -100mV/-100mV) hashes 0c:788f1aeca0222333 0f:788f1aeca0222333 same | errors 0
+  pp2048 2078.45   tg512 118.20   pp2048 2069.28   tg512 117.40 
+  gpu_00000c00_0: busy 65 s | power mean 141 W peak 186 W | edge 65 C junction 77 C mem 74 C | sclk 1969 MHz | vram peak 14775 MiB | fan peak 1008 rpm
+  gpu_00000f00_0: busy 66 s | power mean 143 W peak 188 W | edge 67 C junction 90 C mem 74 C | sclk 1963 MHz | vram peak 14680 MiB | fan peak 1131 rpm
+offset -125 mV (set -125mV/-125mV) hashes 0c:788f1aeca0222333 0f:788f1aeca0222333 same | errors 0
+  pp2048 2077.86   tg512 118.26   pp2048 2072.31   tg512 117.41 
+  gpu_00000c00_0: busy 65 s | power mean 141 W peak 186 W | edge 66 C junction 78 C mem 74 C | sclk 1969 MHz | vram peak 14775 MiB | fan peak 1007 rpm
+  gpu_00000f00_0: busy 66 s | power mean 142 W peak 188 W | edge 67 C junction 90 C mem 74 C | sclk 1961 MHz | vram peak 14680 MiB | fan peak 1149 rpm
+offset -150 mV (set -150mV/-150mV) hashes 0c:788f1aeca0222333 0f:788f1aeca0222333 same | errors 0
+  pp2048 2077.13   tg512 118.25   pp2048 2064.46   tg512 117.41 
+  gpu_00000c00_0: busy 65 s | power mean 141 W peak 186 W | edge 66 C junction 78 C mem 74 C | sclk 1970 MHz | vram peak 14775 MiB | fan peak 1007 rpm
+  gpu_00000f00_0: busy 66 s | power mean 143 W peak 188 W | edge 67 C junction 90 C mem 74 C | sclk 1961 MHz | vram peak 14680 MiB | fan peak 1151 rpm
+reset to stock: 0: 500Mhz 1: 2384Mhz  / 0: 500Mhz 1: 2339Mhz 
