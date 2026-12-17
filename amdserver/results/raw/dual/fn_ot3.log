@@ -1,0 +1,2 @@
+fn_ot18a (ROCm0 0-9, ROCm1 40-47):  ggml_backend_cuda_buffer_type_alloc_buffer: allocating 17777.75 MiB on device 0: cudaMallo
+fn_ot20a (ROCm0 0-11, ROCm1 40-47):  ggml_backend_cuda_buffer_type_alloc_buffer: allocating 20777.75 MiB on device 0: cudaMallo

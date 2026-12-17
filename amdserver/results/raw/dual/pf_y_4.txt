@@ -1,0 +1,4 @@
+== pf_y_4 (load 5s, vram MiB 0c:9154 0f:8882)
+run 1 req 0: ttft 1.07 s | prompt 1122 tok @ 1054 t/s | decode 300 tok @ 67.7 t/s | cached 0 | draft acc -/-
+gpu_00000c00_0: busy 5 s | power mean 66 W peak 67 W | edge 51 C junction 56 C mem 54 C | sclk 1239 MHz | vram peak 9287 MiB | fan peak 952 rpm
+gpu_00000f00_0: busy 5 s | power mean 98 W peak 101 W | edge 56 C junction 65 C mem 58 C | sclk 2057 MHz | vram peak 9013 MiB | fan peak 700 rpm

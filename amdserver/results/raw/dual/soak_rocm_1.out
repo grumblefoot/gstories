@@ -1,0 +1,711 @@
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2442.57 ± 12.77 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.43 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.40 ± 11.26 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.32 ± 0.01 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.55 ± 10.77 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.37 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.80 ± 11.28 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.42 ± 0.01 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |       2440.74 ± 9.42 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.37 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.14 ± 12.11 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.35 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2438.50 ± 11.13 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.39 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2437.44 ± 10.81 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.24 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.23 ± 12.48 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.27 ± 0.10 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.37 ± 13.30 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.40 ± 0.07 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2439.58 ± 14.11 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.25 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2437.18 ± 17.92 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.35 ± 0.05 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.94 ± 13.87 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.37 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2438.54 ± 13.22 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.27 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.45 ± 13.63 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.30 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.45 ± 12.75 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.25 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.55 ± 14.21 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.20 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2425.33 ± 41.55 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.35 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2438.56 ± 14.60 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.30 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2436.47 ± 11.59 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.25 ± 0.07 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.73 ± 13.10 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.33 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.93 ± 10.80 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.23 ± 0.08 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2442.06 ± 10.16 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.31 ± 0.08 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.84 ± 10.89 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.47 ± 0.07 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.64 ± 11.44 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.29 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2443.47 ± 13.32 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.36 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.92 ± 13.01 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.30 ± 0.07 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.08 ± 11.45 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.23 ± 0.05 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.62 ± 12.26 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.35 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2423.25 ± 23.49 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.27 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2443.00 ± 10.78 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.34 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.34 ± 12.29 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.36 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.44 ± 12.89 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.24 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.72 ± 11.81 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.29 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.29 ± 12.60 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.36 ± 0.07 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2437.19 ± 15.45 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.24 ± 0.10 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2438.68 ± 10.28 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.35 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2439.71 ± 16.04 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.17 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.58 ± 12.56 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.33 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2428.94 ± 30.71 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.26 ± 0.07 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2437.83 ± 17.08 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.26 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2439.51 ± 17.10 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.32 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.36 ± 13.68 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.31 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |       2438.07 ± 9.69 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.25 ± 0.01 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2442.42 ± 13.87 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.33 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.33 ± 15.02 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.16 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2439.43 ± 12.82 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.31 ± 0.05 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2436.71 ± 10.52 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.24 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2430.16 ± 14.61 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.29 ± 0.10 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.50 ± 12.78 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.25 ± 0.07 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.21 ± 14.25 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.38 ± 0.07 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2442.15 ± 13.31 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.22 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2416.14 ± 33.73 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.25 ± 0.08 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2443.30 ± 11.92 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.28 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.10 ± 14.28 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.31 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2442.59 ± 10.88 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.35 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2434.30 ± 22.10 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.29 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2425.47 ± 39.87 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.34 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2442.14 ± 13.05 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.37 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2434.20 ± 11.67 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.39 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2442.49 ± 11.90 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.31 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2437.67 ± 19.24 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.41 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2442.18 ± 11.13 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.36 ± 0.08 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2439.93 ± 12.91 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.30 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2431.03 ± 19.69 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.31 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2431.61 ± 10.78 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.36 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.60 ± 12.61 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.32 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2436.40 ± 20.12 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.28 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2436.87 ± 14.63 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.32 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2442.20 ± 13.86 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.31 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.18 ± 12.31 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.27 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2439.38 ± 14.95 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.35 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2440.84 ± 12.49 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.31 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2420.91 ± 47.19 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.21 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2442.11 ± 11.22 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.30 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2442.17 ± 12.90 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.32 ± 0.10 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2441.52 ± 12.51 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.33 ± 0.08 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |          pp2048 |      2442.75 ± 12.56 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | ROCm       |  99 |   1 | ROCm1        |           tg512 |         97.38 ± 0.08 |
+
+build: 1579b02 (1)
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB

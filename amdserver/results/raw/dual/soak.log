@@ -1,0 +1,15 @@
+== 23:21:23 reference hashes at stock
+  vulkan0:788f1aeca0222333 vulkan1:788f1aeca0222333 rocm0:1e231b41e930fea7 rocm1:1e231b41e930fea7
+== 23:22:01 applying: tune 2100 -125 -100
+0c: level manual, sclk max 2100Mhz, offset -125mV, power cap 239 W
+0f: level manual, sclk max 2100Mhz, offset -100mV, power cap 239 W
+23:32:40 block 1 (rocm load, 10 min): hashes vulkan0:788f1aeca0222333 vulkan1:788f1aeca0222333 rocm0:1e231b41e930fea7 rocm1:1e231b41e930fea7 ok | amdgpu errors 0
+23:43:19 block 2 (rocm load, 21 min): hashes vulkan0:788f1aeca0222333 vulkan1:788f1aeca0222333 rocm0:1e231b41e930fea7 rocm1:1e231b41e930fea7 ok | amdgpu errors 0
+23:53:58 block 3 (rocm load, 31 min): hashes vulkan0:788f1aeca0222333 vulkan1:788f1aeca0222333 rocm0:1e231b41e930fea7 rocm1:1e231b41e930fea7 ok | amdgpu errors 0
+00:04:37 block 4 (rocm load, 42 min): hashes vulkan0:788f1aeca0222333 vulkan1:788f1aeca0222333 rocm0:1e231b41e930fea7 rocm1:1e231b41e930fea7 ok | amdgpu errors 0
+00:15:16 block 5 (rocm load, 53 min): hashes vulkan0:788f1aeca0222333 vulkan1:788f1aeca0222333 rocm0:1e231b41e930fea7 rocm1:1e231b41e930fea7 ok | amdgpu errors 0
+00:25:55 block 6 (rocm load, 63 min): hashes vulkan0:788f1aeca0222333 vulkan1:788f1aeca0222333 rocm0:1e231b41e930fea7 rocm1:1e231b41e930fea7 ok | amdgpu errors 0
+0c: level auto, sclk max 2384Mhz, offset 0mV, power cap 255 W
+0f: level auto, sclk max 2339Mhz, offset 0mV, power cap 255 W
+gpu_00000c00_0: busy 2960 s | power mean 126 W peak 200 W | edge 75 C junction 90 C mem 82 C | sclk 2060 MHz | vram peak 15555 MiB | fan peak 1109 rpm
+gpu_00000f00_0: busy 2958 s | power mean 127 W peak 201 W | edge 74 C junction 99 C mem 80 C | sclk 2049 MHz | vram peak 15492 MiB | fan peak 955 rpm

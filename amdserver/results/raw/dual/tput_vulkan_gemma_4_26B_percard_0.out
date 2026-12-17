@@ -1,0 +1,13 @@
+0.00.405.325 W load: control-looking token:    212 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.00.405.381 W load: control-looking token:     50 '<|tool_response>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.00.413.343 W load: '</s>' is a normal token here, removing it from EOG list
+
+llama_batched_bench: n_kv_max = 16384, n_batch = 2048, n_ubatch = 512, flash_attn = 1, is_pp_shared = 0, is_tg_separate = 0, n_gpu_layers = 99, n_threads = 16, n_threads_batch = 16
+
+|    PP |     TG |    B |   N_KV |   T_PP s | S_PP t/s |   T_TG s | S_TG t/s |      T s |    S t/s |
+|-------|--------|------|--------|----------|----------|----------|----------|----------|----------|
+|  1050 |    300 |    1 |   1350 |    0.524 |  2005.51 |    2.708 |   110.79 |    3.231 |   417.76 |
+|  1050 |    300 |    2 |   2700 |    1.071 |  1960.86 |    3.288 |   182.46 |    4.359 |   619.37 |
+|  1050 |    300 |    4 |   5400 |    2.110 |  1990.32 |    4.653 |   257.88 |    6.763 |   798.41 |
+|  1050 |    300 |    8 |  10800 |    4.151 |  2023.54 |    7.938 |   302.34 |   12.089 |   893.36 |
+

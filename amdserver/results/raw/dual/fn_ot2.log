@@ -1,0 +1,3 @@
+fn_ot16 (ROCm0 0-7, ROCm1 40-47): pp512 21.85 tg64 15.98  
+fn_ot18 (ROCm0 0-8, ROCm1 39-47):  ggml_backend_cuda_buffer_type_alloc_buffer: allocating 16528.70 MiB on device 1: cudaMallo
+fn_ot14b (ROCm0 0-6, ROCm1 41-47): pp512 26.86 tg64 10.41  

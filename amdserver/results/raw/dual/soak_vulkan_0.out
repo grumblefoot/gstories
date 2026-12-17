@@ -1,0 +1,642 @@
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2172.71 ± 2.05 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.11 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2171.83 ± 2.43 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.17 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2168.19 ± 3.85 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.15 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2172.98 ± 2.44 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.09 ± 0.01 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2172.48 ± 2.76 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.11 ± 0.08 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2164.58 ± 10.64 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.11 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2164.61 ± 6.13 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.05 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2167.00 ± 10.90 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.03 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2162.56 ± 9.32 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.06 ± 0.10 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2148.78 ± 23.04 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.98 ± 0.01 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2150.81 ± 13.41 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.00 ± 0.05 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2163.07 ± 6.22 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.98 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2154.26 ± 4.90 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.04 ± 0.07 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2155.20 ± 2.18 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.98 ± 0.02 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2151.02 ± 6.14 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.02 ± 0.05 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2154.41 ± 6.96 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.99 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2144.67 ± 23.19 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.98 ± 0.13 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2154.26 ± 2.57 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.95 ± 0.23 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2145.22 ± 1.76 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.00 ± 0.21 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2158.07 ± 5.99 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.87 ± 0.40 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2133.65 ± 6.03 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.87 ± 0.33 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2154.63 ± 1.15 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.88 ± 0.40 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2150.91 ± 4.43 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.74 ± 0.59 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2142.58 ± 23.61 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.58 ± 0.76 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2171.15 ± 3.53 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.09 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2156.15 ± 32.74 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.08 ± 0.01 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2167.30 ± 5.54 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.07 ± 0.10 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2172.46 ± 3.48 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.11 ± 0.08 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2173.11 ± 0.80 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.04 ± 0.11 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2158.03 ± 24.62 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.05 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2172.62 ± 4.96 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.05 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2173.92 ± 4.59 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.99 ± 0.07 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2142.71 ± 20.75 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.07 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2158.47 ± 14.21 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.07 ± 0.07 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2154.38 ± 27.99 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.92 ± 0.07 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2162.86 ± 12.64 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.05 ± 0.05 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2165.73 ± 7.80 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.04 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2162.27 ± 6.56 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.08 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2164.27 ± 5.40 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.04 ± 0.08 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2164.73 ± 6.28 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.07 ± 0.08 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2148.21 ± 2.44 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.05 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2140.21 ± 21.64 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.06 ± 0.08 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2155.14 ± 3.57 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.05 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2134.09 ± 22.14 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.00 ± 0.14 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2153.45 ± 8.22 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.01 ± 0.11 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2136.78 ± 6.95 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.95 ± 0.20 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2151.88 ± 4.72 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.90 ± 0.20 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2168.75 ± 0.51 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.14 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2169.82 ± 2.58 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.10 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2172.15 ± 0.86 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.08 ± 0.11 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2167.03 ± 12.54 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.07 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2164.00 ± 19.52 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.04 ± 0.05 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2165.13 ± 13.03 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.07 ± 0.01 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2169.50 ± 2.06 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.03 ± 0.03 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2160.12 ± 11.81 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.06 ± 0.04 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2162.89 ± 10.75 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.07 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2164.87 ± 10.32 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.08 ± 0.10 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2154.11 ± 11.47 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.06 ± 0.06 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2155.49 ± 18.67 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.04 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2156.73 ± 6.37 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.08 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2155.72 ± 5.99 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.01 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2157.78 ± 3.70 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.06 ± 0.05 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2139.69 ± 7.49 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        120.05 ± 0.09 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2154.63 ± 1.04 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.97 ± 0.10 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2154.32 ± 6.19 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.97 ± 0.15 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2159.27 ± 5.97 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.90 ± 0.24 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2152.49 ± 6.09 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.86 ± 0.28 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2157.98 ± 4.73 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.90 ± 0.24 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |      2146.53 ± 10.71 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.81 ± 0.31 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2153.78 ± 5.56 |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |           tg512 |        119.78 ± 0.47 |
+
+build: 1579b02 (1)
+ggml_vulkan: Found 2 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+ggml_vulkan: 1 = AMD Radeon RX 6800 XT (RADV NAVI21) (radv) | uma: 0 | rebar: 1 | fp16: dot2 | bf16: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 1 | matrix cores: none
+| model                          |       size |     params | backend    | ngl |  fa | dev          |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | ------------ | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | Vulkan     |  99 |   1 | Vulkan0      |          pp2048 |       2156.53 ± 2.37 |

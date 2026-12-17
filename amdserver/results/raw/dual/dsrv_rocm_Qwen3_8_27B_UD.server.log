@@ -1,0 +1,58 @@
+0.00.044.778 I srv  llama_server: initializing ...
+0.00.044.788 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.046.234 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.048.389 I srv    load_model: loading model '/srv/models/gguf/Qwen3.8-27B-UD-Q4_K_XL.gguf'
+0.00.296.598 W model has unused tensor blk.64.attn_norm.weight (size = 20480 bytes) -- ignoring
+0.00.296.612 W model has unused tensor blk.64.post_attention_norm.weight (size = 20480 bytes) -- ignoring
+0.00.296.638 W model has unused tensor blk.64.attn_q.weight (size = 51609600 bytes) -- ignoring
+0.00.296.664 W model has unused tensor blk.64.attn_k.weight (size = 5570560 bytes) -- ignoring
+0.00.296.685 W model has unused tensor blk.64.attn_v.weight (size = 5570560 bytes) -- ignoring
+0.00.296.714 W model has unused tensor blk.64.attn_output.weight (size = 25804800 bytes) -- ignoring
+0.00.296.735 W model has unused tensor blk.64.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+0.00.296.740 W model has unused tensor blk.64.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+0.00.296.744 W model has unused tensor blk.64.ffn_gate.weight (size = 73113600 bytes) -- ignoring
+0.00.296.763 W model has unused tensor blk.64.ffn_down.weight (size = 73113600 bytes) -- ignoring
+0.00.296.784 W model has unused tensor blk.64.ffn_up.weight (size = 73113600 bytes) -- ignoring
+0.00.296.805 W model has unused tensor blk.64.nextn.eh_proj.weight (size = 43008000 bytes) -- ignoring
+0.00.296.825 W model has unused tensor blk.64.nextn.enorm.weight (size = 20480 bytes) -- ignoring
+0.00.296.831 W model has unused tensor blk.64.nextn.hnorm.weight (size = 20480 bytes) -- ignoring
+0.00.296.858 W model has unused tensor blk.64.nextn.shared_head_norm.weight (size = 20480 bytes) -- ignoring
+0.10.908.867 I cmn          init: llama threadpool init, n_threads = 16
+0.11.238.544 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 32768, kv_unified = 'false'
+0.11.244.576 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.11.244.618 I srv  server_run_i: model loaded
+0.11.244.713 I srv  server_on_li: listening on http://127.0.0.1:8099
+0.14.125.964 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.14.126.043 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.21.738.848 I slot print_timing: id  0 | task 0 | n_gen =    100, tg =  22.52 t/s, tg_3s =  22.75 t/s
+0.24.779.909 I slot print_timing: id  0 | task 0 | n_gen =    169, tg =  22.59 t/s, tg_3s =  22.69 t/s
+0.27.816.083 I slot print_timing: id  0 | task 0 | n_gen =    238, tg =  22.63 t/s, tg_3s =  22.73 t/s
+0.30.562.090 I slot print_timing: id  0 | task 0 | prompt eval time =    3216.89 ms /  1144 tokens (    2.81 ms per token,   355.62 tokens per second)
+0.30.562.093 I slot print_timing: id  0 | task 0 |        eval time =   13219.14 ms /   300 tokens (   44.21 ms per token,    22.62 tokens per second)
+0.30.562.094 I slot print_timing: id  0 | task 0 |       total time =   16436.03 ms /  1444 tokens
+0.30.562.096 I slot print_timing: id  0 | task 0 |    graphs reused =        298
+0.30.562.097 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.30.562.164 I slot      release: id  0 | task 0 | stop processing: n_tokens = 1443, truncated = 0
+0.30.565.833 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.793
+0.30.565.886 I slot launch_slot_: id  0 | task 304 | processing task, is_child = 0
+0.35.096.631 I slot print_timing: id  0 | task 304 | n_gen =    100, tg =  22.71 t/s, tg_3s =  22.94 t/s
+0.38.138.133 I slot print_timing: id  0 | task 304 | n_gen =    169, tg =  22.70 t/s, tg_3s =  22.69 t/s
+0.41.150.616 I slot print_timing: id  0 | task 304 | n_gen =    237, tg =  22.66 t/s, tg_3s =  22.57 t/s
+0.43.923.389 I slot print_timing: id  0 | task 304 | prompt eval time =     170.94 ms /     4 tokens (   42.74 ms per token,    23.40 tokens per second)
+0.43.923.391 I slot print_timing: id  0 | task 304 |        eval time =   13186.55 ms /   300 tokens (   44.10 ms per token,    22.67 tokens per second)
+0.43.923.392 I slot print_timing: id  0 | task 304 |       total time =   13357.49 ms /   304 tokens
+0.43.923.392 I slot print_timing: id  0 | task 304 |    graphs reused =        595
+0.43.923.393 I slot print_timing: id  0 | task 304 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.43.923.452 I slot      release: id  0 | task 304 | stop processing: n_tokens = 1443, truncated = 0
+0.43.926.332 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.793
+0.43.926.374 I slot launch_slot_: id  0 | task 605 | processing task, is_child = 0
+0.48.459.046 I slot print_timing: id  0 | task 605 | n_gen =    100, tg =  22.70 t/s, tg_3s =  22.93 t/s
+0.51.471.203 I slot print_timing: id  0 | task 605 | n_gen =    168, tg =  22.65 t/s, tg_3s =  22.58 t/s
+0.54.507.174 I slot print_timing: id  0 | task 605 | n_gen =    237, tg =  22.67 t/s, tg_3s =  22.73 t/s
+0.57.279.250 I slot print_timing: id  0 | task 605 | prompt eval time =     172.11 ms /     4 tokens (   43.03 ms per token,    23.24 tokens per second)
+0.57.279.253 I slot print_timing: id  0 | task 605 |        eval time =   13180.75 ms /   300 tokens (   44.08 ms per token,    22.68 tokens per second)
+0.57.279.254 I slot print_timing: id  0 | task 605 |       total time =   13352.87 ms /   304 tokens
+0.57.279.255 I slot print_timing: id  0 | task 605 |    graphs reused =        892
+0.57.279.255 I slot print_timing: id  0 | task 605 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.57.279.317 I slot      release: id  0 | task 605 | stop processing: n_tokens = 1443, truncated = 0
+1.01.133.144 I srv    operator(): operator(): cleaning up before exit...

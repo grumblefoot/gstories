@@ -1,0 +1,18 @@
+0.00.044.076 I srv  llama_server: initializing ...
+0.00.044.089 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.045.528 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.047.875 I srv    load_model: loading model '/srv/models/gguf/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf'
+0.00.367.318 W load: control-looking token:    212 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.00.367.372 W load: control-looking token:     50 '<|tool_response>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.00.367.388 W load: control-looking token:      1 '<eos>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.00.372.832 W load: '</s>' is a normal token here, removing it from EOG list
+0.04.057.483 I cmn          init: llama threadpool init, n_threads = 16
+0.04.343.090 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 32768, kv_unified = 'false'
+0.04.347.480 I srv  server_run_i: model loaded
+0.04.347.574 I srv  server_on_li: listening on http://127.0.0.1:8099
+0.07.318.697 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.07.318.777 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+Memory access fault by GPU node-1 (Agent handle: 0x2937b00) on address 0x7f5f8f511000. Reason: Page not present or supervisor privilege.
+Failed to write segment data to pipe: Broken pipe
+GPU coredump: handler exited with error (status: 1)
+GPU core dump failed

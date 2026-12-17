@@ -281,7 +281,11 @@ hotter one):
 | **max 2100 MHz, −125/−100 mV, 239 W** | 2165 (−3%) | 119.7 (−3.8%) | **146 (−34%)** | **95 °C** |
 | max 2000 MHz, −50 mV, 239 W | 2073 (−7%) | 117.9 (−5.3%) | 144 (−35%) | 92 °C |
 
-**Recommended setting for a dedicated server:**
+> **Superseded 2026-12-17:** the undervolt below caused GPU memory faults under ROCm on both cards.
+> The recommendation is now **2100 MHz cap, no undervolt, power mode `auto`**. See
+> `E5_dual_gpu_2026-12-17.md`, sections 4 and 5.
+
+**Recommended setting for a dedicated server (as of 2026-12-16 evening; superseded, see above):**
 - **max shader clock 2100 MHz; offsets −125 mV on the PowerColor and −100 mV on the reference
   card; power cap 239 W (the lowest the driver allows).**
 - It cuts a third of the power for under 4% decode speed, and keeps the reference card's junction

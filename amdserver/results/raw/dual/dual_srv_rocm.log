@@ -1,0 +1,62 @@
+== dsrv_rocm_gemma_4_E4B (load 2s, vram MiB 0c:2416 0f:3873)
+run 1 req 0: ttft 0.89 s | prompt 1118 tok @ 1264 t/s | decode 300 tok @ 74.6 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.03 s | prompt 1 tok @ 43 t/s | decode 300 tok @ 74.8 t/s | cached 1117 | draft acc -/-
+run 3 req 0: ttft 0.02 s | prompt 1 tok @ 50 t/s | decode 300 tok @ 74.8 t/s | cached 1117 | draft acc -/-
+gpu_00000c00_0: busy 12 s | power mean 71 W peak 72 W | edge 51 C junction 56 C mem 56 C | sclk 1395 MHz | vram peak 2595 MiB | fan peak 942 rpm
+gpu_00000f00_0: busy 12 s | power mean 96 W peak 100 W | edge 56 C junction 66 C mem 58 C | sclk 2040 MHz | vram peak 3967 MiB | fan peak 0 rpm
+== dsrv_rocm_gemma_4_26B (load 4s, vram MiB 0c:8015 0f:7627)
+/home/amdserveradmin/srv_bench.sh: line 11: 23601 Aborted                    (core dumped) build-$be/bin/llama-server -m /srv/models/gguf/$model ${NGL--ngl 99} -fa on ${FIT:---fit off} -np 1 --host 127.0.0.1 --port 8099 "$@" > ~/bench/$label.server.log 2>&1
+Traceback (most recent call last):
+TypeError: unsupported format string passed to NoneType.__format__
+gpu_00000c00_0: busy 3 s | power mean 27 W peak 36 W | edge 49 C junction 52 C mem 52 C | sclk 2106 MHz | vram peak 8049 MiB | fan peak 1157 rpm
+gpu_00000f00_0: busy 3 s | power mean 33 W peak 38 W | edge 54 C junction 61 C mem 54 C | sclk 2101 MHz | vram peak 7669 MiB | fan peak 706 rpm
+/home/amdserveradmin/srv_bench.sh: line 13: kill: (23601) - No such process
+== dsrv_rocm_gemma_4_26B (load 5s, vram MiB 0c:9154 0f:8882)
+/home/amdserveradmin/srv_bench.sh: line 11: 23705 Aborted                    (core dumped) build-$be/bin/llama-server -m /srv/models/gguf/$model ${NGL--ngl 99} -fa on ${FIT:---fit off} -np 1 --host 127.0.0.1 --port 8099 "$@" > ~/bench/$label.server.log 2>&1
+Traceback (most recent call last):
+TypeError: unsupported format string passed to NoneType.__format__
+gpu_00000c00_0: busy 1 s | power mean 38 W peak 38 W | edge 47 C junction 52 C mem 52 C | sclk 2109 MHz | vram peak 9190 MiB | fan peak 0 rpm
+gpu_00000f00_0: busy 4 s | power mean 38 W peak 48 W | edge 53 C junction 59 C mem 54 C | sclk 2103 MHz | vram peak 8939 MiB | fan peak 706 rpm
+/home/amdserveradmin/srv_bench.sh: line 13: kill: (23705) - No such process
+== dsrv_rocm_Gemma4_26B_A4B (load 5s, vram MiB 0c:9168 0f:8721)
+run 1 req 0: ttft 1.13 s | prompt 1122 tok @ 997 t/s | decode 300 tok @ 79.1 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.07 s | prompt 1 tok @ 15 t/s | decode 300 tok @ 79.3 t/s | cached 1121 | draft acc -/-
+run 3 req 0: ttft 0.08 s | prompt 1 tok @ 13 t/s | decode 300 tok @ 79.3 t/s | cached 1121 | draft acc -/-
+gpu_00000c00_0: busy 11 s | power mean 64 W peak 67 W | edge 51 C junction 56 C mem 54 C | sclk 1251 MHz | vram peak 9303 MiB | fan peak 0 rpm
+gpu_00000f00_0: busy 12 s | power mean 99 W peak 116 W | edge 57 C junction 65 C mem 58 C | sclk 1912 MHz | vram peak 8855 MiB | fan peak 775 rpm
+== dsrv_rocm_Dark_Scarlett_v1_0 (load 12s, vram MiB 0c:10366 0f:9755)
+run 1 req 0: ttft 1.14 s | prompt 1122 tok @ 988 t/s | decode 300 tok @ 74.9 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.07 s | prompt 1 tok @ 14 t/s | decode 300 tok @ 74.7 t/s | cached 1121 | draft acc -/-
+run 3 req 0: ttft 0.08 s | prompt 1 tok @ 12 t/s | decode 300 tok @ 75.0 t/s | cached 1121 | draft acc -/-
+gpu_00000c00_0: busy 13 s | power mean 67 W peak 69 W | edge 52 C junction 57 C mem 56 C | sclk 1253 MHz | vram peak 10500 MiB | fan peak 739 rpm
+gpu_00000f00_0: busy 12 s | power mean 100 W peak 103 W | edge 57 C junction 66 C mem 60 C | sclk 2044 MHz | vram peak 9889 MiB | fan peak 701 rpm
+== dsrv_rocm_Wicked_Stuff_26B (load 13s, vram MiB 0c:10366 0f:9755)
+run 1 req 0: ttft 1.16 s | prompt 1122 tok @ 973 t/s | decode 300 tok @ 74.7 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.08 s | prompt 1 tok @ 14 t/s | decode 300 tok @ 75.4 t/s | cached 1121 | draft acc -/-
+run 3 req 0: ttft 0.09 s | prompt 1 tok @ 12 t/s | decode 300 tok @ 75.1 t/s | cached 1121 | draft acc -/-
+gpu_00000c00_0: busy 13 s | power mean 68 W peak 69 W | edge 52 C junction 56 C mem 56 C | sclk 1315 MHz | vram peak 10501 MiB | fan peak 966 rpm
+gpu_00000f00_0: busy 12 s | power mean 101 W peak 102 W | edge 57 C junction 66 C mem 60 C | sclk 2060 MHz | vram peak 9889 MiB | fan peak 700 rpm
+== dsrv_rocm_Erebus_RP_Engine (load 13s, vram MiB 0c:10367 0f:9757)
+run 1 req 0: ttft 1.16 s | prompt 1122 tok @ 972 t/s | decode 300 tok @ 75.2 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.07 s | prompt 1 tok @ 14 t/s | decode 300 tok @ 75.5 t/s | cached 1121 | draft acc -/-
+run 3 req 0: ttft 0.08 s | prompt 1 tok @ 13 t/s | decode 300 tok @ 75.5 t/s | cached 1121 | draft acc -/-
+gpu_00000c00_0: busy 13 s | power mean 67 W peak 69 W | edge 52 C junction 57 C mem 56 C | sclk 1214 MHz | vram peak 10501 MiB | fan peak 690 rpm
+gpu_00000f00_0: busy 12 s | power mean 102 W peak 104 W | edge 57 C junction 67 C mem 60 C | sclk 2049 MHz | vram peak 9891 MiB | fan peak 698 rpm
+== dsrv_rocm_Qwen3_8_27B_UD (load 12s, vram MiB 0c:8678 0f:9771)
+run 1 req 0: ttft 3.22 s | prompt 1144 tok @ 357 t/s | decode 300 tok @ 22.6 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.18 s | prompt 4 tok @ 23 t/s | decode 300 tok @ 22.7 t/s | cached 1140 | draft acc -/-
+run 3 req 0: ttft 0.17 s | prompt 4 tok @ 23 t/s | decode 300 tok @ 22.7 t/s | cached 1140 | draft acc -/-
+gpu_00000c00_0: busy 34 s | power mean 93 W peak 164 W | edge 55 C junction 67 C mem 60 C | sclk 1464 MHz | vram peak 8732 MiB | fan peak 13166 rpm
+gpu_00000f00_0: busy 43 s | power mean 126 W peak 191 W | edge 61 C junction 83 C mem 66 C | sclk 2052 MHz | vram peak 9823 MiB | fan peak 916 rpm
+== dsrv_rocm_Gembrain_X_Core (load 13s, vram MiB 0c:10613 0f:10990)
+run 1 req 0: ttft 4.28 s | prompt 1122 tok @ 263 t/s | decode 300 tok @ 20.1 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.26 s | prompt 1 tok @ 4 t/s | decode 300 tok @ 20.1 t/s | cached 1121 | draft acc -/-
+run 3 req 0: ttft 0.31 s | prompt 1 tok @ 3 t/s | decode 300 tok @ 20.1 t/s | cached 1121 | draft acc -/-
+gpu_00000c00_0: busy 33 s | power mean 98 W peak 152 W | edge 57 C junction 68 C mem 64 C | sclk 1254 MHz | vram peak 10725 MiB | fan peak 1083 rpm
+gpu_00000f00_0: busy 49 s | power mean 130 W peak 167 W | edge 63 C junction 82 C mem 68 C | sclk 2058 MHz | vram peak 11101 MiB | fan peak 898 rpm
+== dsrv_rocm_Gemma_4_Novelist (load 15s, vram MiB 0c:12178 0f:12438)
+run 1 req 0: ttft 4.45 s | prompt 1122 tok @ 253 t/s | decode 300 tok @ 17.8 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.27 s | prompt 1 tok @ 4 t/s | decode 300 tok @ 17.8 t/s | cached 1121 | draft acc -/-
+run 3 req 0: ttft 0.31 s | prompt 1 tok @ 3 t/s | decode 300 tok @ 17.8 t/s | cached 1121 | draft acc -/-
+gpu_00000c00_0: busy 40 s | power mean 101 W peak 151 W | edge 59 C junction 70 C mem 66 C | sclk 1559 MHz | vram peak 12291 MiB | fan peak 1083 rpm
+gpu_00000f00_0: busy 55 s | power mean 127 W peak 141 W | edge 64 C junction 76 C mem 70 C | sclk 2047 MHz | vram peak 12549 MiB | fan peak 920 rpm

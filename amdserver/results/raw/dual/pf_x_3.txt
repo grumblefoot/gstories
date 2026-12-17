@@ -1,0 +1,7 @@
+== pf_x_3 (load 5s, vram MiB 0c:9154 0f:8882)
+/home/amdserveradmin/srv_bench.sh: line 11: 22047 Aborted                    (core dumped) build-$be/bin/llama-server -m /srv/models/gguf/$model ${NGL--ngl 99} -fa on ${FIT:---fit off} -np 1 --host 127.0.0.1 --port 8099 "$@" > ~/bench/$label.server.log 2>&1
+Traceback (most recent call last):
+TypeError: unsupported format string passed to NoneType.__format__
+gpu_00000c00_0: busy 3 s | power mean 29 W peak 40 W | edge 49 C junction 53 C mem 52 C | sclk 2106 MHz | vram peak 9190 MiB | fan peak 715 rpm
+gpu_00000f00_0: busy 3 s | power mean 33 W peak 42 W | edge 53 C junction 58 C mem 54 C | sclk 2102 MHz | vram peak 8917 MiB | fan peak 703 rpm
+/home/amdserveradmin/srv_bench.sh: line 13: kill: (22047) - No such process

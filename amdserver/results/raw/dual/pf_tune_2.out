@@ -1,0 +1,2 @@
+run 1 req 0: ttft 1.07 s | prompt 1122 tok @ 1053 t/s | decode 300 tok @ 67.8 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.07 s | prompt 1 tok @ 14 t/s | decode 300 tok @ 67.9 t/s | cached 1121 | draft acc -/-

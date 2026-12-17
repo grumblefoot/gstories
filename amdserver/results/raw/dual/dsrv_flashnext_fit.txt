@@ -1,0 +1,4 @@
+== dsrv_flashnext_fit (load 39s, vram MiB 0c:15756 0f:15707)
+Terminated                 ~/bench_run.sh $label python3 -I ~/chat_bench.py ~/bench/story.txt --runs ${RUNS:-3} --n 300 ${PAR:+--parallel $PAR} > /dev/null
+gpu_00000c00_0: busy 18 s | power mean 32 W peak 76 W | edge 44 C junction 49 C mem 46 C | sclk 1356 MHz | vram peak 15933 MiB | fan peak 0 rpm
+gpu_00000f00_0: busy 14 s | power mean 37 W peak 61 W | edge 44 C junction 46 C mem 44 C | sclk 1375 MHz | vram peak 15812 MiB | fan peak 0 rpm
