@@ -1,0 +1,16 @@
+# DRAFT (E6, not installed). Install: gpu-tune.sh to /usr/local/sbin/, this file to
+# /etc/systemd/system/, then systemctl daemon-reload && systemctl enable --now gpu-tune.service
+[Unit]
+Description=AMDServer GPU tuning (2100 MHz cap, 239 W, reference-card fan 50%)
+# amdgpu loads from the initramfs, so the cards exist by the time this runs; the script
+# exits non-zero (unit shows failed) if it does not find both.
+After=systemd-modules-load.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/gpu-tune.sh apply
+ExecStop=/usr/local/sbin/gpu-tune.sh reset
+
+[Install]
+WantedBy=multi-user.target

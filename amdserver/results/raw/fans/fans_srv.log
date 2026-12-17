@@ -1,0 +1,6 @@
+== dsrv_rocm_Gembrain_X_Core (load 12s, vram MiB 0c:10603 0f:10983)
+run 1 req 0: ttft 4.27 s | prompt 1122 tok @ 263 t/s | decode 300 tok @ 20.1 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.27 s | prompt 1 tok @ 4 t/s | decode 300 tok @ 20.1 t/s | cached 1121 | draft acc -/-
+run 3 req 0: ttft 0.31 s | prompt 1 tok @ 3 t/s | decode 300 tok @ 20.1 t/s | cached 1121 | draft acc -/-
+gpu_00000c00_0: busy 42 s | power mean 107 W peak 172 W | edge 59 C junction 73 C mem 64 C | sclk 1403 MHz | vram peak 10716 MiB | fan peak 1081 rpm
+gpu_00000f00_0: busy 49 s | power mean 125 W peak 162 W | edge 62 C junction 81 C mem 68 C | sclk 2057 MHz | vram peak 11095 MiB | fan peak 893 rpm

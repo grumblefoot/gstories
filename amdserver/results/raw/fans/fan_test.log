@@ -1,0 +1,17 @@
+#### reference fan 50% (pwm 126, 1489 rpm before load)
+== tput_rocm_gemma_4_26B_split (one model across both cards)
+gpu_00000c00_0: busy 39 s | power mean 103 W peak 197 W | edge 50 C junction 65 C mem 50 C | sclk 1517 MHz | vram peak 9400 MiB | fan peak 1261 rpm
+gpu_00000f00_0: busy 43 s | power mean 115 W peak 191 W | edge 50 C junction 73 C mem 48 C | sclk 2070 MHz | vram peak 9036 MiB | fan peak 1491 rpm
+== tput_rocm_gemma_4_26B_percard card 0 (both running at once)
+== tput_rocm_gemma_4_26B_percard card 1 (both running at once)
+gpu_00000c00_0: busy 28 s | power mean 155 W peak 205 W | edge 55 C junction 70 C mem 58 C | sclk 2062 MHz | vram peak 16255 MiB | fan peak 1108 rpm
+gpu_00000f00_0: busy 28 s | power mean 170 W peak 224 W | edge 56 C junction 82 C mem 58 C | sclk 2064 MHz | vram peak 16160 MiB | fan peak 1492 rpm
+#### reference fan 65% (pwm 163, 1943 rpm before load)
+== tput_rocm_gemma_4_26B_split (one model across both cards)
+gpu_00000c00_0: busy 39 s | power mean 106 W peak 202 W | edge 55 C junction 69 C mem 54 C | sclk 1480 MHz | vram peak 9400 MiB | fan peak 18094 rpm
+gpu_00000f00_0: busy 42 s | power mean 119 W peak 195 W | edge 52 C junction 73 C mem 50 C | sclk 2071 MHz | vram peak 9036 MiB | fan peak 1943 rpm
+== tput_rocm_gemma_4_26B_percard card 0 (both running at once)
+== tput_rocm_gemma_4_26B_percard card 1 (both running at once)
+gpu_00000c00_0: busy 28 s | power mean 158 W peak 207 W | edge 59 C junction 75 C mem 62 C | sclk 2060 MHz | vram peak 16255 MiB | fan peak 1010 rpm
+gpu_00000f00_0: busy 28 s | power mean 171 W peak 223 W | edge 57 C junction 83 C mem 60 C | sclk 2068 MHz | vram peak 16160 MiB | fan peak 1944 rpm
+restored: pwm1_enable=2
