@@ -1,0 +1,16 @@
+load_backend: loaded RPC backend from /home/osmon/models/qwen4/llama-b13413/x/llama-b13413/libggml-rpc.so
+ggml_vulkan: Found 1 Vulkan devices:
+ggml_vulkan: 0 = AMD Radeon 8060S Graphics (RADV STRIX_HALO) (radv) | uma: 1 | rebar: 1 | fp16: dot2 | bf16: 0 | fp8: 0 | fp4: 0 | warp size: 64 | shared memory: 65536 | int dot: 1 | matrix cores: KHR_coopmat
+ggml_vulkan: codegen: on (shaderc)
+load_backend: loaded Vulkan backend from /home/osmon/models/qwen4/llama-b13413/x/llama-b13413/libggml-vulkan.so
+load_backend: loaded CPU backend from /home/osmon/models/qwen4/llama-b13413/x/llama-b13413/libggml-cpu-zen4.so
+| model                          |       size |     params | backend    | ngl | type_k | type_v |  fa | ot                    |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | -----: | -----: | --: | --------------------- | --------------: | -------------------: |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |          pp1024 |       1337.00 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |           tg128 |         50.91 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d32768 |        966.41 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |  tg128 @ d32768 |         47.25 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d131072 |        840.80 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | tg128 @ d131072 |         42.52 ± 0.00 |
+
+build: b8d32bd4f (13413)

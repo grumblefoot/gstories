@@ -1,0 +1,43 @@
+0.00.663.735 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.00.679.268 W model has unused tensor blk.40.hc_attn_norm.weight (size = 32768 bytes) -- ignoring
+0.00.679.273 W model has unused tensor blk.40.hc_attn_up.weight (size = 4194304 bytes) -- ignoring
+0.00.679.294 W model has unused tensor blk.40.hc_attn_down_inject.weight (size = 4259840 bytes) -- ignoring
+0.00.679.355 W model has unused tensor blk.40.hc_ffn_norm.weight (size = 32768 bytes) -- ignoring
+0.00.679.359 W model has unused tensor blk.40.hc_ffn_up.weight (size = 4194304 bytes) -- ignoring
+0.00.679.380 W model has unused tensor blk.40.hc_ffn_down_inject.weight (size = 4259840 bytes) -- ignoring
+0.00.679.469 W model has unused tensor blk.40.attn_q.weight (size = 33554432 bytes) -- ignoring
+0.00.679.491 W model has unused tensor blk.40.attn_k.weight (size = 2097152 bytes) -- ignoring
+0.00.679.511 W model has unused tensor blk.40.attn_v.weight (size = 2097152 bytes) -- ignoring
+0.00.679.541 W model has unused tensor blk.40.attn_output.weight (size = 16777216 bytes) -- ignoring
+0.00.679.563 W model has unused tensor blk.40.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+0.00.679.567 W model has unused tensor blk.40.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+0.00.679.571 W model has unused tensor blk.40.indexer.q_proj.weight (size = 2097152 bytes) -- ignoring
+0.00.679.591 W model has unused tensor blk.40.indexer.k_proj.weight (size = 524288 bytes) -- ignoring
+0.00.679.612 W model has unused tensor blk.40.indexer.q_norm.weight (size = 512 bytes) -- ignoring
+0.00.679.616 W model has unused tensor blk.40.indexer.k_norm.weight (size = 512 bytes) -- ignoring
+0.00.679.620 W model has unused tensor blk.40.ffn_gate_inp.weight (size = 2097152 bytes) -- ignoring
+0.00.679.640 W model has unused tensor blk.40.ffn_down_exps.weight (size = 536870912 bytes) -- ignoring
+0.00.679.681 W model has unused tensor blk.40.ffn_gate_exps.weight (size = 536870912 bytes) -- ignoring
+0.00.679.702 W model has unused tensor blk.40.ffn_up_exps.weight (size = 536870912 bytes) -- ignoring
+0.00.679.723 W model has unused tensor blk.40.ffn_gate_inp_shexp.weight (size = 8192 bytes) -- ignoring
+0.00.679.745 W model has unused tensor blk.40.ffn_gate_shexp.weight (size = 2097152 bytes) -- ignoring
+0.00.679.766 W model has unused tensor blk.40.ffn_up_shexp.weight (size = 2097152 bytes) -- ignoring
+0.00.679.787 W model has unused tensor blk.40.ffn_down_shexp.weight (size = 2097152 bytes) -- ignoring
+0.00.679.809 W model has unused tensor blk.40.nextn.eh_proj.weight (size = 16777216 bytes) -- ignoring
+0.00.679.829 W model has unused tensor blk.40.nextn.enorm.weight (size = 8192 bytes) -- ignoring
+0.00.679.833 W model has unused tensor blk.40.nextn.hnorm.weight (size = 32768 bytes) -- ignoring
+0.00.679.837 W model has unused tensor blk.40.nextn.hc_head_norm.weight (size = 32768 bytes) -- ignoring
+0.00.679.841 W model has unused tensor blk.40.nextn.hc_head_down.weight (size = 4194304 bytes) -- ignoring
+0.00.679.861 W model has unused tensor blk.40.nextn.hc_head_up.weight (size = 4194304 bytes) -- ignoring
+0.14.629.076 I cmn          init: llama threadpool init, n_threads = 16
+0.14.996.770 I 
+0.14.996.854 I system_info: n_threads = 16 (n_threads_batch = 16) / 32 | ROCm : NO_VMM = 1 | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.14.996.939 I perplexity: saving all logits to /home/amdserveradmin/bench/qwen4/q8.kld
+0.14.996.942 I perplexity: tokenizing the input ..
+0.15.172.443 I perplexity: tokenization took 175.488 ms
+0.15.172.570 I perplexity: calculating perplexity over 60 chunks, n_ctx=2048, batch_size=2048, n_seq=1
+0.24.696.884 I perplexity: 9.08 seconds per pass - ETA 9.08 minutes
+[1]10.2693,[2]11.6397,[3]12.0492,[4]8.1707,[5]5.5834,[6]4.3351,[7]3.6849,[8]3.2639,[9]2.9689,[10]2.7644,[11]2.6104,[12]2.4873,[13]2.4245,[14]2.3411,[15]2.3058,[16]2.2932,[17]2.2611,[18]2.2550,[19]2.2878,[20]2.2901,[21]2.3006,[22]2.2892,[23]2.2623,[24]2.2751,[25]2.2841,[26]2.2856,[27]2.2476,[28]2.2481,[29]2.2522,[30]2.2373,[31]2.2448,[32]2.2432,[33]2.2495,[34]2.2656,[35]2.2872,[36]2.3112,[37]2.3149,[38]2.3226,[39]2.3338,[40]2.3477,[41]2.3375,[42]2.3499,[43]2.3585,[44]2.3329,[45]2.3278,[46]2.3294,[47]2.3286,[48]2.3416,[49]2.3506,[50]2.3599,[51]2.3639,[52]2.3722,[53]2.3827,[54]2.3872,[55]2.3806,[56]2.3794,[57]2.3865,[58]2.3978,[59]2.4031,[60]2.4122,
+7.30.329.863 I Final estimate: PPL = 2.4122 +/- 0.01916
+
+7.30.432.364 W ~llama_context:      ROCm0 compute buffer size of 362.4167 MiB, does not match expectation of 349.9312 MiB

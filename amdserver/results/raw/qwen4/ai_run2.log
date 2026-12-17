@@ -1,0 +1,82 @@
+== ai_srv_q4_base loaded in 14s, gtt:30536MiB rss:20880MiB
+run 1 req 0: ttft 2.21 s | prompt 1153 tok @ 525 t/s | decode 300 tok @ 48.8 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.06 s | prompt 4 tok @ 75 t/s | decode 300 tok @ 51.4 t/s | cached 1149 | draft acc -/-
+run 3 req 0: ttft 0.06 s | prompt 4 tok @ 72 t/s | decode 300 tok @ 51.4 t/s | cached 1149 | draft acc -/-
+== ai_srv_q4_mtp2 loaded in 14s, gtt:31476MiB rss:21068MiB
+run 1 req 0: ttft 2.02 s | prompt 1153 tok @ 573 t/s | decode 300 tok @ 46.6 t/s | cached 0 | draft acc 141/314
+run 2 req 0: ttft 0.06 s | prompt 4 tok @ 68 t/s | decode 300 tok @ 56.1 t/s | cached 1149 | draft acc 140/317
+run 3 req 0: ttft 0.06 s | prompt 4 tok @ 67 t/s | decode 300 tok @ 52.3 t/s | cached 1149 | draft acc 140/316
+== ai_srv_q4_mtp3 loaded in 8s, gtt:31474MiB rss:21047MiB
+run 1 req 0: ttft 1.85 s | prompt 1153 tok @ 625 t/s | decode 300 tok @ 50.5 t/s | cached 0 | draft acc 153/436
+run 2 req 0: ttft 0.06 s | prompt 4 tok @ 68 t/s | decode 300 tok @ 49.0 t/s | cached 1149 | draft acc 154/432
+run 3 req 0: ttft 0.06 s | prompt 4 tok @ 65 t/s | decode 300 tok @ 42.8 t/s | cached 1149 | draft acc 145/461
+== ai_srv_q5_base loaded in 15s, gtt:33377MiB rss:20995MiB
+run 1 req 0: ttft 1.54 s | prompt 1153 tok @ 757 t/s | decode 300 tok @ 48.0 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.06 s | prompt 4 tok @ 75 t/s | decode 300 tok @ 49.7 t/s | cached 1149 | draft acc -/-
+run 3 req 0: ttft 0.06 s | prompt 4 tok @ 73 t/s | decode 300 tok @ 48.4 t/s | cached 1149 | draft acc -/-
+== ai_srv_q5_mtp2 loaded in 8s, gtt:34443MiB rss:21053MiB
+run 1 req 0: ttft 2.00 s | prompt 1153 tok @ 580 t/s | decode 300 tok @ 49.7 t/s | cached 0 | draft acc 147/304
+run 2 req 0: ttft 0.06 s | prompt 4 tok @ 67 t/s | decode 300 tok @ 51.1 t/s | cached 1149 | draft acc 141/316
+run 3 req 0: ttft 0.08 s | prompt 4 tok @ 57 t/s | decode 300 tok @ 48.2 t/s | cached 1149 | draft acc 142/313
+== ai_srv_q5_mtp3 loaded in 8s, gtt:34443MiB rss:21038MiB
+run 1 req 0: ttft 1.87 s | prompt 1153 tok @ 622 t/s | decode 300 tok @ 47.4 t/s | cached 0 | draft acc 154/433
+run 2 req 0: ttft 0.06 s | prompt 4 tok @ 67 t/s | decode 300 tok @ 45.1 t/s | cached 1149 | draft acc 151/442
+run 3 req 0: ttft 0.06 s | prompt 4 tok @ 71 t/s | decode 300 tok @ 43.1 t/s | cached 1149 | draft acc 155/431
+== ai_srv_rp_base loaded in 13s, gtt:31369MiB rss:14907MiB
+run 1 req 0: ttft 1.96 s | prompt 1153 tok @ 592 t/s | decode 300 tok @ 53.0 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.06 s | prompt 4 tok @ 77 t/s | decode 300 tok @ 58.3 t/s | cached 1149 | draft acc -/-
+run 3 req 0: ttft 0.06 s | prompt 4 tok @ 75 t/s | decode 300 tok @ 58.4 t/s | cached 1149 | draft acc -/-
+== ai_srv_rp_mtp2 loaded in 9s, gtt:32351MiB rss:14949MiB
+run 1 req 0: ttft 2.11 s | prompt 1153 tok @ 551 t/s | decode 300 tok @ 51.7 t/s | cached 0 | draft acc 144/308
+run 2 req 0: ttft 0.06 s | prompt 4 tok @ 76 t/s | decode 300 tok @ 60.3 t/s | cached 1149 | draft acc 137/324
+run 3 req 0: ttft 0.07 s | prompt 4 tok @ 61 t/s | decode 300 tok @ 61.0 t/s | cached 1149 | draft acc 151/296
+== ai_srv_rp_mtp3 loaded in 8s, gtt:32349MiB rss:14949MiB
+run 1 req 0: ttft 2.05 s | prompt 1153 tok @ 565 t/s | decode 300 tok @ 44.4 t/s | cached 0 | draft acc 149/447
+run 2 req 0: ttft 0.06 s | prompt 4 tok @ 78 t/s | decode 300 tok @ 58.8 t/s | cached 1149 | draft acc 165/401
+run 3 req 0: ttft 0.07 s | prompt 4 tok @ 65 t/s | decode 300 tok @ 47.4 t/s | cached 1149 | draft acc 150/443
+== ai_depth_q4
+| model                          |       size |     params | backend    | ngl | type_k | type_v |  fa | ot                    |            test |                  t/s |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |          pp1024 |       1362.49 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |           tg128 |         53.73 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d32768 |        980.19 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |  tg128 @ d32768 |         49.40 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d131072 |        845.41 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | tg128 @ d131072 |         44.10 ± 0.00 |
+== ai_depth_q5
+| model                          |       size |     params | backend    | ngl | type_k | type_v |  fa | ot                    |            test |                  t/s |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |          pp1024 |       1337.00 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |           tg128 |         50.91 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d32768 |        966.41 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |  tg128 @ d32768 |         47.25 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d131072 |        840.80 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | tg128 @ d131072 |         42.52 ± 0.00 |
+== ai_depth_rp
+| model                          |       size |     params | backend    | ngl | type_k | type_v |  fa | ot                    |            test |                  t/s |
+| qwen4exp 35B.A3B Q5_K - Medium |  38.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |          pp1024 |       1357.06 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  38.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |           tg128 |         60.51 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  38.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d32768 |        972.32 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  38.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |  tg128 @ d32768 |         55.70 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  38.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d131072 |        844.44 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  38.18 GiB |    56.38 B | Vulkan     |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | tg128 @ d131072 |         49.16 ± 0.00 |
+== ai_kld_q4
+chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+Mean PPL(Q)                   :   2.438991 ±   0.019527
+Mean PPL(base)                :   2.413395 ±   0.019189
+Mean PPL(Q)/PPL(base)         :   1.010606 ±   0.003056
+Mean PPL(Q)-PPL(base)         :   0.025596 ±   0.007343
+Mean    KLD:   0.132654 ±   0.001544
+Maximum KLD:   8.654436
+99.0%   KLD:   1.827961
+RMS Δp    : 13.494 ± 0.109 %
+Same top p: 90.806 ± 0.117 %
+== ai_kld_q5
+chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+Mean PPL(Q)                   :   2.420494 ±   0.019255
+Mean PPL(base)                :   2.413395 ±   0.019189
+Mean PPL(Q)/PPL(base)         :   1.002941 ±   0.002684
+Mean PPL(Q)-PPL(base)         :   0.007099 ±   0.006469
+Mean    KLD:   0.103210 ±   0.001244
+Maximum KLD:   8.949147
+99.0%   KLD:   1.446979
+RMS Δp    : 12.126 ± 0.102 %
+Same top p: 91.906 ± 0.110 %

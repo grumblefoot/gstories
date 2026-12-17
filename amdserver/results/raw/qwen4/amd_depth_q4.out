@@ -1,0 +1,13 @@
+ggml_cuda_init: found 2 ROCm devices (Total VRAM: 32736 MiB):
+  Device 0: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+  Device 1: AMD Radeon RX 6800 XT, gfx1030 (0x1030), VMM: no, Wave Size: 32, VRAM: 16368 MiB
+| model                          |       size |     params | backend    | ngl | type_k | type_v |  fa | ot                    |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | -----: | -----: | --: | --------------------- | --------------: | -------------------: |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |          pp1024 |       1831.87 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |           tg128 |         55.24 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d32768 |       1194.20 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |  tg128 @ d32768 |         48.39 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d131072 |        554.39 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | tg128 @ d131072 |         36.57 ± 0.00 |
+
+build: 1579b02 (1)

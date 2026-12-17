@@ -1,0 +1,38 @@
+== amd_srv_q5_base loaded in 10s, 0c:14663MiB 0f:14361MiB
+run 1 req 0: ttft 1.25 s | prompt 1153 tok @ 927 t/s | decode 300 tok @ 52.9 t/s | cached 0 | draft acc -/-
+run 2 req 0: ttft 0.08 s | prompt 4 tok @ 52 t/s | decode 300 tok @ 53.0 t/s | cached 1149 | draft acc -/-
+run 3 req 0: ttft 0.08 s | prompt 4 tok @ 52 t/s | decode 300 tok @ 52.9 t/s | cached 1149 | draft acc -/-
+gpu_00000c00_0: busy 17 s | power mean 59 W peak 60 W | edge 35 C junction 42 C mem 40 C | sclk 1390 MHz | vram peak 14828 MiB | fan peak 0 rpm
+gpu_00000f00_0: busy 18 s | power mean 78 W peak 91 W | edge 37 C junction 45 C mem 40 C | sclk 2000 MHz | vram peak 14458 MiB | fan peak 1496 rpm
+== amd_srv_q5_mtp2 loaded in 6s, 0c:14666MiB 0f:15718MiB
+run 1 req 0: ttft 1.34 s | prompt 1153 tok @ 863 t/s | decode 300 tok @ 68.2 t/s | cached 0 | draft acc 143/310
+run 2 req 0: ttft 0.09 s | prompt 4 tok @ 47 t/s | decode 300 tok @ 66.8 t/s | cached 1149 | draft acc 138/321
+run 3 req 0: ttft 0.09 s | prompt 4 tok @ 48 t/s | decode 300 tok @ 69.4 t/s | cached 1149 | draft acc 144/308
+gpu_00000c00_0: busy 12 s | power mean 66 W peak 129 W | edge 38 C junction 48 C mem 40 C | sclk 1201 MHz | vram peak 14857 MiB | fan peak 0 rpm
+gpu_00000f00_0: busy 14 s | power mean 93 W peak 98 W | edge 39 C junction 46 C mem 42 C | sclk 2055 MHz | vram peak 15908 MiB | fan peak 1494 rpm
+== amd_srv_q5_mtp3 loaded in 6s, 0c:14666MiB 0f:15720MiB
+run 1 req 0: ttft 1.34 s | prompt 1153 tok @ 863 t/s | decode 300 tok @ 56.0 t/s | cached 0 | draft acc 143/462
+run 2 req 0: ttft 0.09 s | prompt 4 tok @ 46 t/s | decode 300 tok @ 61.0 t/s | cached 1149 | draft acc 153/435
+run 3 req 0: ttft 0.09 s | prompt 4 tok @ 46 t/s | decode 300 tok @ 59.3 t/s | cached 1149 | draft acc 149/444
+gpu_00000c00_0: busy 13 s | power mean 66 W peak 129 W | edge 38 C junction 49 C mem 40 C | sclk 1246 MHz | vram peak 14857 MiB | fan peak 0 rpm
+gpu_00000f00_0: busy 16 s | power mean 93 W peak 100 W | edge 40 C junction 47 C mem 44 C | sclk 1917 MHz | vram peak 15910 MiB | fan peak 1483 rpm
+== amd_ctx_q4_262144 loaded in 6s, 0c:14120MiB 0f:14852MiB
+== amd_ctx_q4_524288 FAILED: 0.05.437.844 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 2066.04 MiB on device 0: cudaMalloc failed: out of memory 0.05.437.849 E ggml_gallocr_reserve_n_impl: failed to allocate ROCm0 buffer of size 2166398464 
+== amd_ctx_q5_262144 loaded in 6s, 0c:16011MiB 0f:15708MiB
+== amd_ctx_q5_524288 FAILED: 0.06.006.835 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 680.00 MiB on device 0: cudaMalloc failed: out of memory 0.06.006.840 E ggml_backend_buft_alloc_buffer_n_default: failed to allocate ROCm0 buffer of size 713033600 
+== amd_depth_q4
+| model                          |       size |     params | backend    | ngl | type_k | type_v |  fa | ot                    |            test |                  t/s |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |          pp1024 |       1831.87 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |           tg128 |         55.24 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d32768 |       1194.20 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |  tg128 @ d32768 |         48.39 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d131072 |        554.39 ± 0.00 |
+| qwen4exp 35B.A3B Q4_K - Medium |  43.28 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | tg128 @ d131072 |         36.57 ± 0.00 |
+== amd_depth_q5
+| model                          |       size |     params | backend    | ngl | type_k | type_v |  fa | ot                    |            test |                  t/s |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |          pp1024 |       2074.72 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |           tg128 |         55.50 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d32768 |       1277.42 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU |  tg128 @ d32768 |         48.52 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | pp1024 @ d131072 |        564.64 ± 0.00 |
+| qwen4exp 35B.A3B Q5_K - Medium |  46.18 GiB |    56.38 B | ROCm       |  99 |   q8_0 |   q8_0 |   1 | per_layer_token_embd=CPU | tg128 @ d131072 |         36.24 ± 0.00 |
