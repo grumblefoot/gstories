@@ -1,0 +1,16 @@
+--- amdgpu-fix/src-7.3.9/drivers/gpu/drm/amd/amdgpu/amdgpu_bios.c.orig	2026-12-16 19:28:27.957274113 -0800
++++ amdgpu-fix/src-7.3.9/drivers/gpu/drm/amd/amdgpu/amdgpu_bios.c	2026-12-16 19:28:27.969333269 -0800
+@@ -411,10 +411,9 @@
+ 
+ 	/* Bus mismatch but device identity matches (PCI renumbering case) */
+ 	dev_notice(adev->dev,
+-		   "VFCT bus number mismatch: table %u != runtime %u, matching by device identity (vendor 0x%04x device 0x%04x)\n",
+-		   vhdr->PCIBus, adev->pdev->bus->number,
+-		   adev->pdev->vendor, adev->pdev->device);
+-	return 0;
++		   "VFCT bus number mismatch: table %u != runtime %u, rejecting VFCT so card reads its own ROM\n",
++		   vhdr->PCIBus, adev->pdev->bus->number);
++	return -ENODEV;
+ }
+ 
+ static bool amdgpu_acpi_vfct_bios(struct amdgpu_device *adev)

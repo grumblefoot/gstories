@@ -1,0 +1,389 @@
+[    4.139625] Linux version 7.3.9-300.fc45.x86_64 (mockbuild@a64bea9368b84bfaa8ec39b2982e1740) (gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), GNU ld version 2.47.20260726) #1 SMP PREEMPT_DYNAMIC Mon Dec 14 15:21:30 UTC 2026
+[    4.139663] Command line: BOOT_IMAGE=(hd0,gpt2)/vmlinuz-7.3.9-300.fc45.x86_64 root=/dev/mapper/fedora-root ro rd.lvm.lv=fedora/root rhgb quiet amdgpu.ppfeaturemask=0xfff7ffff
+[    4.140501] ACPI: VFCT 0x00000000BC0AF000 0158A0 (v01 ALASKA A M I    00000001 AMD  31504F47)
+[    4.140711] ACPI: Reserving VFCT table memory at [mem 0xbc0af000-0xbc0c489f]
+[    4.141403] Kernel command line: BOOT_IMAGE=(hd0,gpt2)/vmlinuz-7.3.9-300.fc45.x86_64 root=/dev/mapper/fedora-root ro rd.lvm.lv=fedora/root rhgb quiet amdgpu.ppfeaturemask=0xfff7ffff
+[    4.152348] pci 0000:01:00.0: 31.504 Gb/s available PCIe bandwidth, limited by 8.0 GT/s PCIe x4 link at 0000:00:01.1 (capable of 63.012 Gb/s with 16.0 GT/s PCIe x4 link)
+[    4.162782] pci 0000:0a:00.0: 63.008 Gb/s available PCIe bandwidth, limited by 8.0 GT/s PCIe x8 link at 0000:00:03.1 (capable of 252.048 Gb/s with 16.0 GT/s PCIe x16 link)
+[    4.165231] pci 0000:0c:00.0: 63.008 Gb/s available PCIe bandwidth, limited by 8.0 GT/s PCIe x8 link at 0000:00:03.1 (capable of 252.048 Gb/s with 16.0 GT/s PCIe x16 link)
+[    4.167007] pci 0000:0d:00.0: 63.008 Gb/s available PCIe bandwidth, limited by 8.0 GT/s PCIe x8 link at 0000:00:03.2 (capable of 252.048 Gb/s with 16.0 GT/s PCIe x16 link)
+[    4.169460] pci 0000:0f:00.0: 63.008 Gb/s available PCIe bandwidth, limited by 8.0 GT/s PCIe x8 link at 0000:00:03.2 (capable of 252.048 Gb/s with 16.0 GT/s PCIe x16 link)
+[    4.216462] simple-framebuffer simple-framebuffer.0: [drm] Registered 1 planes with drm panic
+[    4.216472] [drm] Initialized simpledrm 1.0.0 for simple-framebuffer.0 on minor 0
+[    4.216635] simple-framebuffer simple-framebuffer.0: [drm] fb0: simpledrmdrmfb frame buffer device
+[    9.587562] amdgpu: Virtual CRAT table created for CPU
+[    9.587614] amdgpu: Topology: Add CPU node
+[    9.587630] amdgpu: Overdrive is enabled, please disable it before reporting any bugs unrelated to overdrive.
+[    9.587646] amdgpu 0000:0c:00.0: enabling device (0006 -> 0007)
+[    9.588055] amdgpu 0000:0c:00.0: initializing kernel modesetting (SIENNA_CICHLID 0x1002:0x73BF 0x148C:0x2406 0xC1).
+[    9.588289] amdgpu 0000:0c:00.0: register mmio base: 0xFC900000
+[    9.588487] amdgpu 0000:0c:00.0: register mmio size: 1048576
+[    9.588682] amdgpu 0000:0c:00.0: detected ip block number 0 <common_v1_0_0> (nv_common)
+[    9.588880] amdgpu 0000:0c:00.0: detected ip block number 1 <gmc_v10_0_0> (gmc_v10_0)
+[    9.589126] amdgpu 0000:0c:00.0: detected ip block number 2 <ih_v5_0_0> (navi10_ih)
+[    9.589331] amdgpu 0000:0c:00.0: detected ip block number 3 <psp_v11_0_0> (psp)
+[    9.589521] amdgpu 0000:0c:00.0: detected ip block number 4 <smu_v11_0_0> (smu)
+[    9.589715] amdgpu 0000:0c:00.0: detected ip block number 5 <dce_v1_0_0> (dm)
+[    9.589908] amdgpu 0000:0c:00.0: detected ip block number 6 <gfx_v10_0_0> (gfx_v10_0)
+[    9.590108] amdgpu 0000:0c:00.0: detected ip block number 7 <sdma_v5_2_0> (sdma_v5_2)
+[    9.590298] amdgpu 0000:0c:00.0: detected ip block number 8 <vcn_v3_0_0> (vcn_v3_0)
+[    9.590484] amdgpu 0000:0c:00.0: detected ip block number 9 <jpeg_v3_0_0> (jpeg_v3_0)
+[    9.590669] amdgpu 0000:0c:00.0: Fetched VBIOS from VFCT
+[    9.590855] amdgpu 0000:0c:00.0: [drm] ATOM BIOS: 113-001-X01, build: 540839  , ver: 020.001.000.044.000000, 2020/12/15
+[    9.667083] amdgpu 0000:0c:00.0: vgaarb: deactivate vga console
+[    9.667384] amdgpu 0000:0c:00.0: Trusted Memory Zone (TMZ) feature disabled as experimental (default)
+[    9.667579] amdgpu 0000:0c:00.0: MEM ECC is not presented.
+[    9.667772] amdgpu 0000:0c:00.0: SRAM ECC is not presented.
+[    9.667964] amdgpu 0000:0c:00.0: vm size is 262144 GB, 4 levels, block size is 9-bit, fragment size is 9-bit
+[    9.668186] amdgpu 0000:0c:00.0: VRAM: 16368M 0x0000008000000000 - 0x00000083FEFFFFFF (16368M used)
+[    9.668372] amdgpu 0000:0c:00.0: GART: 512M 0x0000000000000000 - 0x000000001FFFFFFF
+[    9.668557] amdgpu 0000:0c:00.0: [drm] Detected VRAM RAM=16368M, BAR=16384M
+[    9.668742] amdgpu 0000:0c:00.0: [drm] RAM width 256bits GDDR6
+[    9.668926] amdgpu 0000:0c:00.0:  16368M of VRAM memory ready
+[    9.669119] amdgpu 0000:0c:00.0:  32085M of GTT memory ready.
+[    9.669305] amdgpu 0000:0c:00.0: [drm] GART: num cpu pages 131072, num gpu pages 131072
+[    9.669499] amdgpu 0000:0c:00.0: [drm] PCIE GART of 512M enabled (table at 0x0000008000300000).
+[   11.375114] amdgpu 0000:0c:00.0: STB initialized to 2048 entries
+[   11.375546] amdgpu 0000:0c:00.0: [drm] Loading DMUB firmware via PSP: version=0x02020023
+[   11.375825] amdgpu 0000:0c:00.0: [drm] use_doorbell being set to: [true]
+[   11.376067] amdgpu 0000:0c:00.0: [drm] use_doorbell being set to: [true]
+[   11.376265] amdgpu 0000:0c:00.0: [drm] use_doorbell being set to: [true]
+[   11.376450] amdgpu 0000:0c:00.0: [drm] use_doorbell being set to: [true]
+[   11.376635] amdgpu 0000:0c:00.0: [VCN instance 0] Found VCN firmware Version ENC: 1.33 DEC: 4 VEP: 0 Revision: 34
+[   11.376829] amdgpu 0000:0c:00.0: [VCN instance 1] Found VCN firmware Version ENC: 1.33 DEC: 4 VEP: 0 Revision: 34
+[   11.442021] amdgpu 0000:0c:00.0: reserve 0xa00000 from 0x83fd000000 for PSP TMR
+[   11.588021] amdgpu 0000:0c:00.0: SECUREDISPLAY: optional securedisplay ta ucode is not available
+[   11.588255] amdgpu 0000:0c:00.0: smu driver if version = 0x00000040, smu fw if version = 0x00000041, smu fw program = 0, smu fw version = 0x003a5b00 (58.91.0)
+[   11.588469] amdgpu 0000:0c:00.0: use vbios provided pptable
+[   11.659035] amdgpu 0000:0c:00.0: SMU is initialized successfully!
+[   11.659279] amdgpu 0000:0c:00.0: [drm] Display Core v3.2.392 initialized on DCN 3.0
+[   11.659493] amdgpu 0000:0c:00.0: [drm] DP-HDMI FRL PCON supported
+[   11.661191] amdgpu 0000:0c:00.0: [drm] DMUB hardware initialized: version=0x02020023
+[   11.790021] amdgpu 0000:0c:00.0: kiq ring mec 2 pipe 1 q 0
+[   11.801307] amdgpu: Virtual CRAT table created for GPU
+[   11.802019] amdgpu: Topology: Add GPU node [0x1002:0x73bf]
+[   11.802174] amdgpu 0000:0c:00.0: SE 4, SH per SE 2, CU per SH 10, active_cu_number 72
+[   11.802350] amdgpu 0000:0c:00.0: ring gfx_0.0.0 uses VM inv eng 0 on hub 0
+[   11.802519] amdgpu 0000:0c:00.0: ring gfx_0.1.0 uses VM inv eng 1 on hub 0
+[   11.802687] amdgpu 0000:0c:00.0: ring comp_1.0.0 uses VM inv eng 4 on hub 0
+[   11.802854] amdgpu 0000:0c:00.0: ring comp_1.1.0 uses VM inv eng 5 on hub 0
+[   11.803068] amdgpu 0000:0c:00.0: ring comp_1.2.0 uses VM inv eng 6 on hub 0
+[   11.803304] amdgpu 0000:0c:00.0: ring comp_1.3.0 uses VM inv eng 7 on hub 0
+[   11.803521] amdgpu 0000:0c:00.0: ring comp_1.0.1 uses VM inv eng 8 on hub 0
+[   11.803734] amdgpu 0000:0c:00.0: ring comp_1.1.1 uses VM inv eng 9 on hub 0
+[   11.803943] amdgpu 0000:0c:00.0: ring comp_1.2.1 uses VM inv eng 10 on hub 0
+[   11.804154] amdgpu 0000:0c:00.0: ring comp_1.3.1 uses VM inv eng 11 on hub 0
+[   11.804320] amdgpu 0000:0c:00.0: ring kiq_0.2.1.0 uses VM inv eng 12 on hub 0
+[   11.804486] amdgpu 0000:0c:00.0: ring sdma0 uses VM inv eng 13 on hub 0
+[   11.804652] amdgpu 0000:0c:00.0: ring sdma1 uses VM inv eng 14 on hub 0
+[   11.804817] amdgpu 0000:0c:00.0: ring sdma2 uses VM inv eng 15 on hub 0
+[   11.804982] amdgpu 0000:0c:00.0: ring sdma3 uses VM inv eng 16 on hub 0
+[   11.805158] amdgpu 0000:0c:00.0: ring vcn_dec_0 uses VM inv eng 0 on hub 8
+[   11.805327] amdgpu 0000:0c:00.0: ring vcn_enc_0.0 uses VM inv eng 1 on hub 8
+[   11.805494] amdgpu 0000:0c:00.0: ring vcn_enc_0.1 uses VM inv eng 4 on hub 8
+[   11.805659] amdgpu 0000:0c:00.0: ring vcn_dec_1 uses VM inv eng 5 on hub 8
+[   11.805825] amdgpu 0000:0c:00.0: ring vcn_enc_1.0 uses VM inv eng 6 on hub 8
+[   11.805990] amdgpu 0000:0c:00.0: ring vcn_enc_1.1 uses VM inv eng 7 on hub 8
+[   11.806162] amdgpu 0000:0c:00.0: ring jpeg_dec uses VM inv eng 8 on hub 8
+[   11.882045] amdgpu: HMM registered 16368MB device memory
+[   11.884019] amdgpu 0000:0c:00.0: Using BACO for runtime pm
+[   11.885018] amdgpu 0000:0c:00.0: [drm] Registered 6 planes with drm panic
+[   11.891086] [drm] Initialized amdgpu 3.64.0 for 0000:0c:00.0 on minor 1
+[   11.903032] fbcon: amdgpudrmfb (fb0) is primary device
+[   11.903098] amdgpu 0000:0c:00.0: [drm] fb0: amdgpudrmfb frame buffer device
+[   11.904023] amdgpu 0000:0f:00.0: enabling device (0006 -> 0007)
+[   11.904252] amdgpu 0000:0f:00.0: initializing kernel modesetting (SIENNA_CICHLID 0x1002:0x73BF 0x1002:0x0E3A 0xC1).
+[   11.904425] amdgpu 0000:0f:00.0: register mmio base: 0xFC300000
+[   11.904592] amdgpu 0000:0f:00.0: register mmio size: 1048576
+[   11.909021] amdgpu 0000:0f:00.0: detected ip block number 0 <common_v1_0_0> (nv_common)
+[   11.909288] amdgpu 0000:0f:00.0: detected ip block number 1 <gmc_v10_0_0> (gmc_v10_0)
+[   11.909508] amdgpu 0000:0f:00.0: detected ip block number 2 <ih_v5_0_0> (navi10_ih)
+[   11.909719] amdgpu 0000:0f:00.0: detected ip block number 3 <psp_v11_0_0> (psp)
+[   11.909926] amdgpu 0000:0f:00.0: detected ip block number 4 <smu_v11_0_0> (smu)
+[   11.910141] amdgpu 0000:0f:00.0: detected ip block number 5 <dce_v1_0_0> (dm)
+[   11.910311] amdgpu 0000:0f:00.0: detected ip block number 6 <gfx_v10_0_0> (gfx_v10_0)
+[   11.910590] amdgpu 0000:0f:00.0: detected ip block number 7 <sdma_v5_2_0> (sdma_v5_2)
+[   11.910784] amdgpu 0000:0f:00.0: detected ip block number 8 <vcn_v3_0_0> (vcn_v3_0)
+[   11.910950] amdgpu 0000:0f:00.0: detected ip block number 9 <jpeg_v3_0_0> (jpeg_v3_0)
+[   11.911129] amdgpu 0000:0f:00.0: VFCT bus number mismatch: table 12 != runtime 15, matching by device identity (vendor 0x1002 device 0x73bf)
+[   11.911301] amdgpu 0000:0f:00.0: Fetched VBIOS from VFCT
+[   11.911467] amdgpu 0000:0f:00.0: [drm] ATOM BIOS: 113-001-X01, build: 540839  , ver: 020.001.000.044.000000, 2020/12/15
+[   11.911632] amdgpu 0000:0f:00.0: Trusted Memory Zone (TMZ) feature disabled as experimental (default)
+[   11.911798] amdgpu 0000:0f:00.0: MEM ECC is not presented.
+[   11.911962] amdgpu 0000:0f:00.0: SRAM ECC is not presented.
+[   11.912151] amdgpu 0000:0f:00.0: vm size is 262144 GB, 4 levels, block size is 9-bit, fragment size is 9-bit
+[   11.912318] amdgpu 0000:0f:00.0: VRAM: 16368M 0x0000008000000000 - 0x00000083FEFFFFFF (16368M used)
+[   11.912485] amdgpu 0000:0f:00.0: GART: 512M 0x0000000000000000 - 0x000000001FFFFFFF
+[   11.912655] amdgpu 0000:0f:00.0: [drm] Detected VRAM RAM=16368M, BAR=16384M
+[   11.912824] amdgpu 0000:0f:00.0: [drm] RAM width 256bits GDDR6
+[   11.912989] amdgpu 0000:0f:00.0:  16368M of VRAM memory ready
+[   11.913166] amdgpu 0000:0f:00.0:  32085M of GTT memory ready.
+[   11.913333] amdgpu 0000:0f:00.0: [drm] GART: num cpu pages 131072, num gpu pages 131072
+[   11.913501] amdgpu 0000:0f:00.0: [drm] PCIE GART of 512M enabled (table at 0x00000083FEB00000).
+[   12.553073] [drm] pre_validate_dsc:1797 MST_DSC dsc precompute is not needed
+[   13.604022] amdgpu 0000:0f:00.0: STB initialized to 2048 entries
+[   13.604308] amdgpu 0000:0f:00.0: [drm] Loading DMUB firmware via PSP: version=0x02020023
+[   13.604481] amdgpu 0000:0f:00.0: [drm] use_doorbell being set to: [true]
+[   13.604649] amdgpu 0000:0f:00.0: [drm] use_doorbell being set to: [true]
+[   13.604816] amdgpu 0000:0f:00.0: [drm] use_doorbell being set to: [true]
+[   13.604983] amdgpu 0000:0f:00.0: [drm] use_doorbell being set to: [true]
+[   13.605164] amdgpu 0000:0f:00.0: [VCN instance 0] Found VCN firmware Version ENC: 1.33 DEC: 4 VEP: 0 Revision: 34
+[   13.605336] amdgpu 0000:0f:00.0: [VCN instance 1] Found VCN firmware Version ENC: 1.33 DEC: 4 VEP: 0 Revision: 34
+[   13.670022] amdgpu 0000:0f:00.0: reserve 0xa00000 from 0x83fd000000 for PSP TMR
+[   13.814021] amdgpu 0000:0f:00.0: SECUREDISPLAY: optional securedisplay ta ucode is not available
+[   13.814268] amdgpu 0000:0f:00.0: use vbios provided pptable
+[   13.886036] amdgpu 0000:0f:00.0: SMU is initialized successfully!
+[   13.886292] amdgpu 0000:0f:00.0: [drm] Display Core v3.2.392 initialized on DCN 3.0
+[   13.886507] amdgpu 0000:0f:00.0: [drm] DP-HDMI FRL PCON supported
+[   14.234129] amdgpu 0000:0f:00.0: [drm] Wait for DMUB auto-load failed: 3
+[   14.234390] amdgpu 0000:0f:00.0: [drm] DMUB hardware initialized: version=0x02020023
+[   14.234607] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   14.479345] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   14.724493] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   14.969821] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   15.214993] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   15.460118] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   15.705346] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   15.950501] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   16.195792] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   16.440892] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   16.686015] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   16.931295] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   17.176503] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   17.421898] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   17.667042] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   17.912235] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   18.157420] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   18.402370] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   18.647630] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   25.676424] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   25.919195] amdgpu 0000:0f:00.0: [drm] *ERROR* dc_dmub_srv_log_diagnostic_data: DMCUB error - collecting diagnostic data
+[   25.923009] amdgpu 0000:0f:00.0: kiq ring mec 2 pipe 1 q 0
+[   26.206022] amdgpu 0000:0f:00.0: [drm:amdgpu_ring_test_helper [amdgpu]] *ERROR* ring kiq_0.2.1.0 test failed (-110)
+[   26.206252] amdgpu 0000:0f:00.0: KCQ enable failed
+[   26.206451] amdgpu 0000:0f:00.0: hw_init of IP block <gfx_v10_0> failed -110
+[   26.206643] amdgpu 0000:0f:00.0: amdgpu_device_ip_init failed
+[   26.206848] amdgpu 0000:0f:00.0: Fatal error during GPU init
+[   26.207139] amdgpu 0000:0f:00.0: finishing device.
+[   26.207398] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.207408] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.207451] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.207584]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.207590]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.208204]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.208222]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.209006]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.209034]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.210201] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.210209] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.210242] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.210329]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.211070]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.211077]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.212145]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.212266]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.212285]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.213005] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.213012] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.213039] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.214244]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.214250]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.214258]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.215314]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.215430]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.215451]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.216172] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.216179] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.216208] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.217410]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.217417]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.217423]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.218140]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.218256]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.219342]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.219511] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.219519] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.219547] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.220146]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.220152]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.221304]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.221310]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.221426]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.222104]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.222276] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.222283] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.223313] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.223402]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.223409]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.224089]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.224097]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.225283]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.225316]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.225497] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.225507] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.226063] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.226170]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.227267]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.227274]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.227280]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.228008]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.228027]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.229233] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.229240] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.229266] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.229353]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.230097]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.230103]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.231160]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.231277]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.231296]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.232016] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.232023] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.232051] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.233241]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.233248]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.233254]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.234304]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.234418]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.234439]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.235158] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.235165] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.235194] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.236389]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.236396]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.236402]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.237115]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.237229]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.238304]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.238472] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.238480] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.238506] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.239104]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.239110]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.240255]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.240262]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.240377]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.241038]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.241204] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.241210] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.242218] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.242302]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.242308]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.243005]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.243011]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.244129]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.244149]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.244312] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.244319] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.245309] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.245394]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.245400]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.246068]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.246074]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.247221]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.247240]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.247404] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.247412] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.248402] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.248486]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.248493]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.249160]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.249166]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.250312]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.250332]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.250500] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.250506] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.251070] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.251153]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.252251]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.252258]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.252264]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.253006]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.253024]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.254162] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.254169] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.254194] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.254281]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.255016]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.255022]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.256062]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.256176]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.256195]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.257264] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.257274] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.257315] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.257422]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.258115]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.258122]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.259161]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.259275]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.259293]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.260005] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.260012] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.260038] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.261210]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.261218]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.261224]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.262256]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.262368]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.262386]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.263096] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.263103] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.263129] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.264302]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.264308]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.264315]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.265027]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.265141]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.266203]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.266367] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.266373] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.266400] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.267422]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.267429]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.267436]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.268141]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.268255]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.269315]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.269487] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.269494] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.269520] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.270112]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.270119]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.271254]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.271261]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.271373]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.272034]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   26.272197] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   26.272205] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   26.273225] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   26.273310]  amdgpu_fence_driver_hw_fini+0x104/0x160 [amdgpu]
+[   26.273316]  amdgpu_device_fini_hw+0xbe/0x1bd [amdgpu]
+[   26.274005]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   26.274027]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   26.275012]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   26.275040]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   30.982022] amdgpu 0000:0f:00.0: SMU: No response msg_reg: 7 resp_reg: 0
+[   30.982271] amdgpu 0000:0f:00.0: Failed to disable smu features.
+[   33.087021] amdgpu 0000:0f:00.0: psp gfx command UNKNOWN CMD(0xFFFFFFFF) failed and response status is (0x5F5F5F5F)
+[   35.193022] amdgpu 0000:0f:00.0: psp gfx command UNKNOWN CMD(0xFFFFFFFF) failed and response status is (0x5F5F5F5F)
+[   37.298022] amdgpu 0000:0f:00.0: psp gfx command UNKNOWN CMD(0xFFFFFFFF) failed and response status is (0x5F5F5F5F)
+[   39.403022] amdgpu 0000:0f:00.0: psp gfx command UNKNOWN CMD(0xFFFFFFFF) failed and response status is (0x5F5F5F5F)
+[   41.508021] amdgpu 0000:0f:00.0: psp gfx command UNKNOWN CMD(0xFFFFFFFF) failed and response status is (0x5F5F5F5F)
+[   43.614021] amdgpu 0000:0f:00.0: psp gfx command UNKNOWN CMD(0xFFFFFFFF) failed and response status is (0x5F5F5F5F)
+[   43.884033] amdgpu 0000:0f:00.0: psp reg (0x16080) wait timed out, mask: 8000ffff, read: 30000 exp: 80000000
+[   43.884281] [drm:psp_v11_0_ring_destroy [amdgpu]] *ERROR* Fail to stop psp ring
+[   43.885425] WARNING: drivers/gpu/drm/amd/amdgpu/amdgpu_irq.c:670 at amdgpu_irq_put+0x5e/0xb0 [amdgpu], CPU#0: (udev-worker)/579
+[   43.885433] Modules linked in: amdgpu(+) drm_buddy amdxcp i2c_algo_bit drm_ttm_helper ttm ucsi_ccg typec_ucsi drm_exec drm_panel_backlight_quirks gpu_sched typec drm_suballoc_helper video thunderbolt nvme drm_display_helper nvme_core cec sp5100_tco nvme_keyring nvme_auth wmi fuse scsi_dh_emc scsi_dh_alua i2c_dev scsi_dh_rdac
+[   43.886279] RIP: 0010:amdgpu_irq_put+0x5e/0xb0 [amdgpu]
+[   43.886413]  gmc_v10_0_hw_fini+0x57/0xb0 [amdgpu]
+[   43.887224]  amdgpu_ip_block_hw_fini+0x39/0x7f [amdgpu]
+[   43.887245]  amdgpu_device_ip_fini_early.isra.0+0x223/0x2bb [amdgpu]
+[   43.888160]  amdgpu_device_fini_hw+0x17a/0x1bd [amdgpu]
+[   43.888180]  amdgpu_driver_load_kms.cold+0x22/0x44 [amdgpu]
+[   43.889320]  amdgpu_pci_probe+0x1ab/0x5e0 [amdgpu]
+[   43.889491]  ? __pfx_init_module+0x10/0x10 [amdgpu]
+[   43.889517]  amdgpu_init+0x69/0xff0 [amdgpu]
+[   43.891230] amdgpu 0000:0f:00.0: probe with driver amdgpu failed with error -110
+[   43.932012] amdgpu 0000:0f:00.0:  ttm finalized
+[   46.180026] snd_hda_intel 0000:0c:00.1: bound 0000:0c:00.0 (ops amdgpu_dm_audio_component_bind_ops [amdgpu])

@@ -48,6 +48,14 @@ plan (owner, 2026-12-15). Both cards are still power-capped (E5) before any long
    (the second was not on the PCIe bus at all; BIOS 4301, 2021). Rerun with checks from Linux:
    both GPUs on the bus at x8/x8 from the CPU, both driven by `amdgpu` with 16 GB each, 64 GB RAM at
    the set speed, temperatures and a stress run per card.
+   Closed 2026-12-16. The second card's failure (`ring kiq ... -110`) was not a slot fault. It
+   was an amdgpu regression in Fedora kernels 7.2.11 and 7.3.9: with two cards sharing a PCI ID,
+   the second card got the first card's VBIOS from the ACPI VFCT table. It is fixed upstream
+   (`678d0b30f930`, queued for 7.3.10). Until then AMDServer runs that patch as a module in
+   `updates/`, with the kernel version-locked. The x4 link was a separate cause: the NVMe in
+   M.2_2 takes lanes, so keep it in M.2_1. A power cable was also loose. Both slots now run Gen3
+   x8/x8. Write-up, logs, tests and rebuild scripts: `amdserver/amdgpu-vfct/`. The rebuild
+   recipe (E8) must carry this module, or wait for a fixed kernel.
 2. **Isolated network.** Deferred until E6 is done. The leading option is a small separate router
    between the main router and AMDServer that blocks all traffic from AMDServer to the home network,
    while the home network cannot start connections to AMDServer (plan D, open question 1). Check:
@@ -84,7 +92,9 @@ plan (owner, 2026-12-15). Both cards are still power-capped (E5) before any long
    Status 2026-12-16: single-GPU pass done (the second card waits on slot 2). Results:
    `amdserver/results/E5_single_gpu_2026-12-16.md`; scripts in `amdserver/`. Fedora 45, llama.cpp
    v1.1.1 (Vulkan and ROCm builds), models copied from aiserver and hash-checked. Overdrive boot
-   parameter added for clock tests. Two-GPU pass to follow.
+   parameter added for clock tests. Two-GPU pass to follow. First two-GPU numbers (2026-12-16,
+   from the driver load test): a 31B dense model split across both cards decodes at 19 to 22
+   tok/s on ROCm, against 4 to 7 on one card with RAM offload.
 6. **Tuning.** Power cap per card, flash attention, KV-cache quantization, context size,
    parallel slots, split mode. Chosen settings saved as systemd units so they survive a reboot.
    Model choice includes writing quality on SPM's own prompts, not only speed.

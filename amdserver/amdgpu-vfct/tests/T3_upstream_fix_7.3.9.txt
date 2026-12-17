@@ -1,0 +1,172 @@
+[    4.109033] Linux version 7.3.9-300.fc45.x86_64 (mockbuild@a64bea9368b84bfaa8ec39b2982e1740) (gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), GNU ld version 2.47.20260726) #1 SMP PREEMPT_DYNAMIC Mon Dec 14 15:21:30 UTC 2026
+[    4.109079] Command line: BOOT_IMAGE=(hd0,gpt2)/vmlinuz-7.3.9-300.fc45.x86_64 root=/dev/mapper/fedora-root ro rd.lvm.lv=fedora/root rhgb quiet amdgpu.ppfeaturemask=0xfff7ffff
+[    4.109934] ACPI: VFCT 0x00000000BC0AF000 0158A0 (v01 ALASKA A M I    00000001 AMD  31504F47)
+[    4.110388] ACPI: Reserving VFCT table memory at [mem 0xbc0af000-0xbc0c489f]
+[    4.111131] Kernel command line: BOOT_IMAGE=(hd0,gpt2)/vmlinuz-7.3.9-300.fc45.x86_64 root=/dev/mapper/fedora-root ro rd.lvm.lv=fedora/root rhgb quiet amdgpu.ppfeaturemask=0xfff7ffff
+[    4.122265] pci 0000:01:00.0: 31.504 Gb/s available PCIe bandwidth, limited by 8.0 GT/s PCIe x4 link at 0000:00:01.1 (capable of 63.012 Gb/s with 16.0 GT/s PCIe x4 link)
+[    4.133061] pci 0000:0a:00.0: 63.008 Gb/s available PCIe bandwidth, limited by 8.0 GT/s PCIe x8 link at 0000:00:03.1 (capable of 252.048 Gb/s with 16.0 GT/s PCIe x16 link)
+[    4.135525] pci 0000:0c:00.0: 63.008 Gb/s available PCIe bandwidth, limited by 8.0 GT/s PCIe x8 link at 0000:00:03.1 (capable of 252.048 Gb/s with 16.0 GT/s PCIe x16 link)
+[    4.137317] pci 0000:0d:00.0: 63.008 Gb/s available PCIe bandwidth, limited by 8.0 GT/s PCIe x8 link at 0000:00:03.2 (capable of 252.048 Gb/s with 16.0 GT/s PCIe x16 link)
+[    4.139799] pci 0000:0f:00.0: 63.008 Gb/s available PCIe bandwidth, limited by 8.0 GT/s PCIe x8 link at 0000:00:03.2 (capable of 252.048 Gb/s with 16.0 GT/s PCIe x16 link)
+[    4.187735] simple-framebuffer simple-framebuffer.0: [drm] Registered 1 planes with drm panic
+[    4.187747] [drm] Initialized simpledrm 1.0.0 for simple-framebuffer.0 on minor 0
+[    4.187909] simple-framebuffer simple-framebuffer.0: [drm] fb0: simpledrmdrmfb frame buffer device
+[    5.118055] amdgpu: loading out-of-tree module taints kernel.
+[    5.118075] amdgpu: module verification failed: signature and/or required key missing - tainting kernel
+[    9.170565] amdgpu: Virtual CRAT table created for CPU
+[    9.170595] amdgpu: Topology: Add CPU node
+[    9.170608] amdgpu: Overdrive is enabled, please disable it before reporting any bugs unrelated to overdrive.
+[    9.170619] amdgpu 0000:0c:00.0: enabling device (0006 -> 0007)
+[    9.170906] amdgpu 0000:0c:00.0: initializing kernel modesetting (SIENNA_CICHLID 0x1002:0x73BF 0x148C:0x2406 0xC1).
+[    9.171158] amdgpu 0000:0c:00.0: register mmio base: 0xFC900000
+[    9.171371] amdgpu 0000:0c:00.0: register mmio size: 1048576
+[    9.171581] amdgpu 0000:0c:00.0: detected ip block number 0 <common_v1_0_0> (nv_common)
+[    9.171791] amdgpu 0000:0c:00.0: detected ip block number 1 <gmc_v10_0_0> (gmc_v10_0)
+[    9.172010] amdgpu 0000:0c:00.0: detected ip block number 2 <ih_v5_0_0> (navi10_ih)
+[    9.172189] amdgpu 0000:0c:00.0: detected ip block number 3 <psp_v11_0_0> (psp)
+[    9.172358] amdgpu 0000:0c:00.0: detected ip block number 4 <smu_v11_0_0> (smu)
+[    9.172524] amdgpu 0000:0c:00.0: detected ip block number 5 <dce_v1_0_0> (dm)
+[    9.172692] amdgpu 0000:0c:00.0: detected ip block number 6 <gfx_v10_0_0> (gfx_v10_0)
+[    9.172859] amdgpu 0000:0c:00.0: detected ip block number 7 <sdma_v5_2_0> (sdma_v5_2)
+[    9.173032] amdgpu 0000:0c:00.0: detected ip block number 8 <vcn_v3_0_0> (vcn_v3_0)
+[    9.173200] amdgpu 0000:0c:00.0: detected ip block number 9 <jpeg_v3_0_0> (jpeg_v3_0)
+[    9.173370] amdgpu 0000:0c:00.0: Fetched VBIOS from VFCT
+[    9.173538] amdgpu 0000:0c:00.0: [drm] ATOM BIOS: 113-001-X01, build: 540839  , ver: 020.001.000.044.000000, 2020/12/15
+[    9.250024] amdgpu 0000:0c:00.0: vgaarb: deactivate vga console
+[    9.250408] amdgpu 0000:0c:00.0: Trusted Memory Zone (TMZ) feature disabled as experimental (default)
+[    9.250662] amdgpu 0000:0c:00.0: MEM ECC is not presented.
+[    9.250908] amdgpu 0000:0c:00.0: SRAM ECC is not presented.
+[    9.251139] amdgpu 0000:0c:00.0: vm size is 262144 GB, 4 levels, block size is 9-bit, fragment size is 9-bit
+[    9.251330] amdgpu 0000:0c:00.0: VRAM: 16368M 0x0000008000000000 - 0x00000083FEFFFFFF (16368M used)
+[    9.251522] amdgpu 0000:0c:00.0: GART: 512M 0x0000000000000000 - 0x000000001FFFFFFF
+[    9.251711] amdgpu 0000:0c:00.0: [drm] Detected VRAM RAM=16368M, BAR=16384M
+[    9.251899] amdgpu 0000:0c:00.0: [drm] RAM width 256bits GDDR6
+[    9.252101] amdgpu 0000:0c:00.0:  16368M of VRAM memory ready
+[    9.252291] amdgpu 0000:0c:00.0:  32085M of GTT memory ready.
+[    9.252476] amdgpu 0000:0c:00.0: [drm] GART: num cpu pages 131072, num gpu pages 131072
+[    9.252662] amdgpu 0000:0c:00.0: [drm] PCIE GART of 512M enabled (table at 0x0000008000300000).
+[   10.952026] amdgpu 0000:0c:00.0: STB initialized to 2048 entries
+[   10.952469] amdgpu 0000:0c:00.0: [drm] Loading DMUB firmware via PSP: version=0x02020023
+[   10.952782] amdgpu 0000:0c:00.0: [drm] use_doorbell being set to: [true]
+[   10.953025] amdgpu 0000:0c:00.0: [drm] use_doorbell being set to: [true]
+[   10.953224] amdgpu 0000:0c:00.0: [drm] use_doorbell being set to: [true]
+[   10.953415] amdgpu 0000:0c:00.0: [drm] use_doorbell being set to: [true]
+[   10.953608] amdgpu 0000:0c:00.0: [VCN instance 0] Found VCN firmware Version ENC: 1.33 DEC: 4 VEP: 0 Revision: 34
+[   10.953799] amdgpu 0000:0c:00.0: [VCN instance 1] Found VCN firmware Version ENC: 1.33 DEC: 4 VEP: 0 Revision: 34
+[   11.019021] amdgpu 0000:0c:00.0: reserve 0xa00000 from 0x83fd000000 for PSP TMR
+[   11.163022] amdgpu 0000:0c:00.0: SECUREDISPLAY: optional securedisplay ta ucode is not available
+[   11.163252] amdgpu 0000:0c:00.0: smu driver if version = 0x00000040, smu fw if version = 0x00000041, smu fw program = 0, smu fw version = 0x003a5b00 (58.91.0)
+[   11.163458] amdgpu 0000:0c:00.0: use vbios provided pptable
+[   11.234036] amdgpu 0000:0c:00.0: SMU is initialized successfully!
+[   11.234285] amdgpu 0000:0c:00.0: [drm] Display Core v3.2.392 initialized on DCN 3.0
+[   11.234515] amdgpu 0000:0c:00.0: [drm] DP-HDMI FRL PCON supported
+[   11.236021] amdgpu 0000:0c:00.0: [drm] DMUB hardware initialized: version=0x02020023
+[   11.366021] amdgpu 0000:0c:00.0: kiq ring mec 2 pipe 1 q 0
+[   11.376319] amdgpu: Virtual CRAT table created for GPU
+[   11.376328] amdgpu: Topology: Add GPU node [0x1002:0x73bf]
+[   11.376446] amdgpu 0000:0c:00.0: SE 4, SH per SE 2, CU per SH 10, active_cu_number 72
+[   11.376620] amdgpu 0000:0c:00.0: ring gfx_0.0.0 uses VM inv eng 0 on hub 0
+[   11.376791] amdgpu 0000:0c:00.0: ring gfx_0.1.0 uses VM inv eng 1 on hub 0
+[   11.376965] amdgpu 0000:0c:00.0: ring comp_1.0.0 uses VM inv eng 4 on hub 0
+[   11.377145] amdgpu 0000:0c:00.0: ring comp_1.1.0 uses VM inv eng 5 on hub 0
+[   11.377315] amdgpu 0000:0c:00.0: ring comp_1.2.0 uses VM inv eng 6 on hub 0
+[   11.377485] amdgpu 0000:0c:00.0: ring comp_1.3.0 uses VM inv eng 7 on hub 0
+[   11.377652] amdgpu 0000:0c:00.0: ring comp_1.0.1 uses VM inv eng 8 on hub 0
+[   11.377819] amdgpu 0000:0c:00.0: ring comp_1.1.1 uses VM inv eng 9 on hub 0
+[   11.377988] amdgpu 0000:0c:00.0: ring comp_1.2.1 uses VM inv eng 10 on hub 0
+[   11.378166] amdgpu 0000:0c:00.0: ring comp_1.3.1 uses VM inv eng 11 on hub 0
+[   11.378333] amdgpu 0000:0c:00.0: ring kiq_0.2.1.0 uses VM inv eng 12 on hub 0
+[   11.378501] amdgpu 0000:0c:00.0: ring sdma0 uses VM inv eng 13 on hub 0
+[   11.378673] amdgpu 0000:0c:00.0: ring sdma1 uses VM inv eng 14 on hub 0
+[   11.378843] amdgpu 0000:0c:00.0: ring sdma2 uses VM inv eng 15 on hub 0
+[   11.379019] amdgpu 0000:0c:00.0: ring sdma3 uses VM inv eng 16 on hub 0
+[   11.379195] amdgpu 0000:0c:00.0: ring vcn_dec_0 uses VM inv eng 0 on hub 8
+[   11.379363] amdgpu 0000:0c:00.0: ring vcn_enc_0.0 uses VM inv eng 1 on hub 8
+[   11.379533] amdgpu 0000:0c:00.0: ring vcn_enc_0.1 uses VM inv eng 4 on hub 8
+[   11.379702] amdgpu 0000:0c:00.0: ring vcn_dec_1 uses VM inv eng 5 on hub 8
+[   11.379869] amdgpu 0000:0c:00.0: ring vcn_enc_1.0 uses VM inv eng 6 on hub 8
+[   11.380045] amdgpu 0000:0c:00.0: ring vcn_enc_1.1 uses VM inv eng 7 on hub 8
+[   11.380216] amdgpu 0000:0c:00.0: ring jpeg_dec uses VM inv eng 8 on hub 8
+[   11.457044] amdgpu: HMM registered 16368MB device memory
+[   11.459019] amdgpu 0000:0c:00.0: Using BACO for runtime pm
+[   11.460029] amdgpu 0000:0c:00.0: [drm] Registered 6 planes with drm panic
+[   11.466274] [drm] Initialized amdgpu 3.64.0 for 0000:0c:00.0 on minor 1
+[   11.478024] fbcon: amdgpudrmfb (fb0) is primary device
+[   11.478056] amdgpu 0000:0c:00.0: [drm] fb0: amdgpudrmfb frame buffer device
+[   11.482810] amdgpu 0000:0f:00.0: enabling device (0006 -> 0007)
+[   11.483090] amdgpu 0000:0f:00.0: initializing kernel modesetting (SIENNA_CICHLID 0x1002:0x73BF 0x1002:0x0E3A 0xC1).
+[   11.483327] amdgpu 0000:0f:00.0: register mmio base: 0xFC300000
+[   11.483547] amdgpu 0000:0f:00.0: register mmio size: 1048576
+[   11.483742] amdgpu 0000:0f:00.0: detected ip block number 0 <common_v1_0_0> (nv_common)
+[   11.483936] amdgpu 0000:0f:00.0: detected ip block number 1 <gmc_v10_0_0> (gmc_v10_0)
+[   11.484128] amdgpu 0000:0f:00.0: detected ip block number 2 <ih_v5_0_0> (navi10_ih)
+[   11.484300] amdgpu 0000:0f:00.0: detected ip block number 3 <psp_v11_0_0> (psp)
+[   11.484468] amdgpu 0000:0f:00.0: detected ip block number 4 <smu_v11_0_0> (smu)
+[   11.484637] amdgpu 0000:0f:00.0: detected ip block number 5 <dce_v1_0_0> (dm)
+[   11.484804] amdgpu 0000:0f:00.0: detected ip block number 6 <gfx_v10_0_0> (gfx_v10_0)
+[   11.484970] amdgpu 0000:0f:00.0: detected ip block number 7 <sdma_v5_2_0> (sdma_v5_2)
+[   11.485147] amdgpu 0000:0f:00.0: detected ip block number 8 <vcn_v3_0_0> (vcn_v3_0)
+[   11.485314] amdgpu 0000:0f:00.0: detected ip block number 9 <jpeg_v3_0_0> (jpeg_v3_0)
+[   11.485481] amdgpu 0000:0f:00.0: Fetched VBIOS from VFCT
+[   11.485647] amdgpu 0000:0f:00.0: [drm] ATOM BIOS: 113-D4120500-101, build: 537936  , ver: 020.001.000.038.015719, 2020/10/29
+[   11.485815] amdgpu 0000:0f:00.0: Trusted Memory Zone (TMZ) feature disabled as experimental (default)
+[   11.485984] amdgpu 0000:0f:00.0: MEM ECC is not presented.
+[   11.486161] amdgpu 0000:0f:00.0: SRAM ECC is not presented.
+[   11.486332] amdgpu 0000:0f:00.0: vm size is 262144 GB, 4 levels, block size is 9-bit, fragment size is 9-bit
+[   11.486500] amdgpu 0000:0f:00.0: VRAM: 16368M 0x0000008000000000 - 0x00000083FEFFFFFF (16368M used)
+[   11.486667] amdgpu 0000:0f:00.0: GART: 512M 0x0000000000000000 - 0x000000001FFFFFFF
+[   11.486833] amdgpu 0000:0f:00.0: [drm] Detected VRAM RAM=16368M, BAR=16384M
+[   11.486999] amdgpu 0000:0f:00.0: [drm] RAM width 256bits GDDR6
+[   11.487175] amdgpu 0000:0f:00.0:  16368M of VRAM memory ready
+[   11.487345] amdgpu 0000:0f:00.0:  32085M of GTT memory ready.
+[   11.487513] amdgpu 0000:0f:00.0: [drm] GART: num cpu pages 131072, num gpu pages 131072
+[   11.487680] amdgpu 0000:0f:00.0: [drm] PCIE GART of 512M enabled (table at 0x00000083FEB00000).
+[   12.533021] [drm] pre_validate_dsc:1797 MST_DSC dsc precompute is not needed
+[   13.177024] amdgpu 0000:0f:00.0: STB initialized to 2048 entries
+[   13.177294] amdgpu 0000:0f:00.0: [drm] Loading DMUB firmware via PSP: version=0x02020023
+[   13.177494] amdgpu 0000:0f:00.0: [drm] use_doorbell being set to: [true]
+[   13.177688] amdgpu 0000:0f:00.0: [drm] use_doorbell being set to: [true]
+[   13.177881] amdgpu 0000:0f:00.0: [drm] use_doorbell being set to: [true]
+[   13.178082] amdgpu 0000:0f:00.0: [drm] use_doorbell being set to: [true]
+[   13.178250] amdgpu 0000:0f:00.0: [VCN instance 0] Found VCN firmware Version ENC: 1.33 DEC: 4 VEP: 0 Revision: 34
+[   13.178417] amdgpu 0000:0f:00.0: [VCN instance 1] Found VCN firmware Version ENC: 1.33 DEC: 4 VEP: 0 Revision: 34
+[   13.243022] amdgpu 0000:0f:00.0: reserve 0xa00000 from 0x83fd000000 for PSP TMR
+[   13.387022] amdgpu 0000:0f:00.0: SECUREDISPLAY: optional securedisplay ta ucode is not available
+[   13.387247] amdgpu 0000:0f:00.0: use vbios provided pptable
+[   13.458032] amdgpu 0000:0f:00.0: SMU is initialized successfully!
+[   13.459019] amdgpu 0000:0f:00.0: [drm] Display Core v3.2.392 initialized on DCN 3.0
+[   13.459215] amdgpu 0000:0f:00.0: [drm] DP-HDMI FRL PCON supported
+[   13.460018] amdgpu 0000:0f:00.0: [drm] DMUB hardware initialized: version=0x02020023
+[   13.466007] amdgpu 0000:0f:00.0: kiq ring mec 2 pipe 1 q 0
+[   13.476536] amdgpu: Virtual CRAT table created for GPU
+[   13.478024] amdgpu: Topology: Add GPU node [0x1002:0x73bf]
+[   13.478192] amdgpu 0000:0f:00.0: SE 4, SH per SE 2, CU per SH 10, active_cu_number 72
+[   13.478393] amdgpu 0000:0f:00.0: ring gfx_0.0.0 uses VM inv eng 0 on hub 0
+[   13.478594] amdgpu 0000:0f:00.0: ring gfx_0.1.0 uses VM inv eng 1 on hub 0
+[   13.478788] amdgpu 0000:0f:00.0: ring comp_1.0.0 uses VM inv eng 4 on hub 0
+[   13.478983] amdgpu 0000:0f:00.0: ring comp_1.1.0 uses VM inv eng 5 on hub 0
+[   13.479318] amdgpu 0000:0f:00.0: ring comp_1.2.0 uses VM inv eng 6 on hub 0
+[   13.479537] amdgpu 0000:0f:00.0: ring comp_1.3.0 uses VM inv eng 7 on hub 0
+[   13.479748] amdgpu 0000:0f:00.0: ring comp_1.0.1 uses VM inv eng 8 on hub 0
+[   13.479954] amdgpu 0000:0f:00.0: ring comp_1.1.1 uses VM inv eng 9 on hub 0
+[   13.480135] amdgpu 0000:0f:00.0: ring comp_1.2.1 uses VM inv eng 10 on hub 0
+[   13.480306] amdgpu 0000:0f:00.0: ring comp_1.3.1 uses VM inv eng 11 on hub 0
+[   13.480473] amdgpu 0000:0f:00.0: ring kiq_0.2.1.0 uses VM inv eng 12 on hub 0
+[   13.480642] amdgpu 0000:0f:00.0: ring sdma0 uses VM inv eng 13 on hub 0
+[   13.480809] amdgpu 0000:0f:00.0: ring sdma1 uses VM inv eng 14 on hub 0
+[   13.480993] amdgpu 0000:0f:00.0: ring sdma2 uses VM inv eng 15 on hub 0
+[   13.481170] amdgpu 0000:0f:00.0: ring sdma3 uses VM inv eng 16 on hub 0
+[   13.481339] amdgpu 0000:0f:00.0: ring vcn_dec_0 uses VM inv eng 0 on hub 8
+[   13.481507] amdgpu 0000:0f:00.0: ring vcn_enc_0.0 uses VM inv eng 1 on hub 8
+[   13.481674] amdgpu 0000:0f:00.0: ring vcn_enc_0.1 uses VM inv eng 4 on hub 8
+[   13.481845] amdgpu 0000:0f:00.0: ring vcn_dec_1 uses VM inv eng 5 on hub 8
+[   13.482019] amdgpu 0000:0f:00.0: ring vcn_enc_1.0 uses VM inv eng 6 on hub 8
+[   13.482188] amdgpu 0000:0f:00.0: ring vcn_enc_1.1 uses VM inv eng 7 on hub 8
+[   13.482355] amdgpu 0000:0f:00.0: ring jpeg_dec uses VM inv eng 8 on hub 8
+[   13.557022] amdgpu: HMM registered 16368MB device memory
+[   13.560239] amdgpu 0000:0f:00.0: Using BACO for runtime pm
+[   13.560467] amdgpu 0000:0f:00.0: [drm] Registered 6 planes with drm panic
+[   13.560666] [drm] Initialized amdgpu 3.64.0 for 0000:0f:00.0 on minor 0
+[   13.568259] amdgpu 0000:0f:00.0: [drm] Cannot find any crtc or sizes
+[   15.652016] snd_hda_intel 0000:0c:00.1: bound 0000:0c:00.0 (ops amdgpu_dm_audio_component_bind_ops [amdgpu])
+[   15.654010] snd_hda_intel 0000:0f:00.1: bound 0000:0f:00.0 (ops amdgpu_dm_audio_component_bind_ops [amdgpu])
