@@ -6,12 +6,21 @@ RAPL, which needs root on current kernels; the column stays empty without it.
 
 Usage: gpu_log.py OUT.csv [interval_seconds]
 Stop with Ctrl+C or SIGTERM.
+
+Heat stop (optional, environment variables):
+  GPU_LOG_LIMIT_C=100            junction or memory temperature that trips it
+  GPU_LOG_INTERRUPT=URL[,URL]    ComfyUI base URLs; POST /interrupt to each on trip
+  GPU_LOG_KILL_PIDS=PID[,PID]    processes to SIGTERM on trip (after the interrupt)
+It trips after 3 readings in a row at or above the limit. Readings above 150 C are
+ignored: the cards' sensors occasionally return a single bogus sample (1000 C and more).
+A trip writes a line to stderr and to OUT.csv.trip; logging continues.
 """
 import glob
 import os
 import signal
 import sys
 import time
+import urllib.request
 
 
 def read(path, scale=1.0):
@@ -44,6 +53,25 @@ def cpu_hwmon():
 RAPL = "/sys/class/powercap/intel-rapl:0/energy_uj"
 
 
+def trip(out, why):
+    msg = f"{time.strftime('%H:%M:%S')} HEAT STOP: {why}"
+    print(msg, file=sys.stderr, flush=True)
+    with open(out + ".trip", "a") as f:
+        f.write(msg + "\n")
+    for url in filter(None, os.environ.get("GPU_LOG_INTERRUPT", "").split(",")):
+        try:
+            urllib.request.urlopen(urllib.request.Request(
+                url.rstrip("/") + "/interrupt", data=b"", method="POST"), timeout=5)
+        except OSError as e:
+            print(f"interrupt {url} failed: {e}", file=sys.stderr)
+    time.sleep(2)
+    for pid in filter(None, os.environ.get("GPU_LOG_KILL_PIDS", "").split(",")):
+        try:
+            os.kill(int(pid), signal.SIGTERM)
+        except (OSError, ValueError) as e:
+            print(f"kill {pid} failed: {e}", file=sys.stderr)
+
+
 def main():
     out = sys.argv[1]
     interval = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0
@@ -54,9 +82,13 @@ def main():
         p = "gpu_" + pci.replace(":", "").replace(".", "_") + "_"
         cols += [p + c for c in ("power_w", "edge_c", "junction_c", "mem_c",
                                  "sclk_mhz", "mclk_mhz", "fan_rpm", "busy_pct",
-                                 "vram_used_mib")]
+                                 "vram_used_mib", "gtt_used_mib")]
     cols += ["cpu_tctl_c", "cpu_pkg_w"]
 
+    limit = os.environ.get("GPU_LOG_LIMIT_C")
+    limit = float(limit) if limit else None
+    tripped = False
+    over = {}
     stop = []
     signal.signal(signal.SIGTERM, lambda *a: stop.append(1))
     last_e, last_t = None, time.time()  # first row has no CPU power
@@ -66,7 +98,17 @@ def main():
             while not stop:
                 now = time.time()
                 row = [f"{now:.1f}"]
-                for _, dev, hw in cards:
+                for pci, dev, hw in cards:
+                    hot = [v for v in (read(hw + "/temp2_input", 1e3),
+                                       read(hw + "/temp3_input", 1e3))
+                           if v is not None and v <= 150]
+                    if limit is not None and hot and max(hot) >= limit:
+                        over[pci] = over.get(pci, 0) + 1
+                    else:
+                        over[pci] = 0
+                    if not tripped and over[pci] >= 3:
+                        tripped = True
+                        trip(out, f"{pci} at {max(hot):.0f} C (limit {limit:.0f})")
                     row += [read(hw + "/power1_average", 1e6),
                             read(hw + "/temp1_input", 1e3),
                             read(hw + "/temp2_input", 1e3),
@@ -75,7 +117,8 @@ def main():
                             read(hw + "/freq2_input", 1e6),
                             read(hw + "/fan1_input"),
                             read(dev + "/gpu_busy_percent"),
-                            read(dev + "/mem_info_vram_used", 1048576)]
+                            read(dev + "/mem_info_vram_used", 1048576),
+                            read(dev + "/mem_info_gtt_used", 1048576)]
                 row.append(read(cpu + "/temp1_input", 1e3) if cpu else None)
                 e = read(RAPL)
                 watts = None

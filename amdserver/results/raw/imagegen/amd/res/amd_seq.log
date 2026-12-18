@@ -1,0 +1,82 @@
+== 20:39:20 start
+0000:0f:00.0 sub 0x0e3a cap 239W fan_mode 1 pwm 126 sclk_max 1: 1800Mhz
+0000:0c:00.0 sub 0x2406 cap 239W fan_mode 2 pwm 0 sclk_max 1: 1800Mhz
+cb up on 8188 (dev 0,1, pid 25839)
+{"tag": "amd_I1_sdxl_1card", "wf": "sdxl", "run": "warmup", "wall_s": 40.04, "s_per_it": 0.73, "ok": true, "err": null, "time": "2026-12-17T20:40:11", "params": {"ckpt": "ponyDiffusionV6XL_v6.safetens
+{"tag": "amd_I1_sdxl_1card", "wf": "sdxl", "run": 0, "wall_s": 26.02, "s_per_it": 0.722, "ok": true, "err": null, "time": "2026-12-17T20:40:37", "params": {"ckpt": "ponyDiffusionV6XL_v6.safetensors", 
+{"tag": "amd_I1_sdxl_1card", "wf": "sdxl", "run": 1, "wall_s": 25.02, "s_per_it": 0.722, "ok": true, "err": null, "time": "2026-12-17T20:41:02", "params": {"ckpt": "ponyDiffusionV6XL_v6.safetensors", 
+{"tag": "amd_I1_sdxl_1card", "wf": "sdxl", "run": 2, "wall_s": 25.02, "s_per_it": 0.722, "ok": true, "err": null, "time": "2026-12-17T20:41:28", "params": {"ckpt": "ponyDiffusionV6XL_v6.safetensors", 
+gpu_00000f00_0_ maxW 5.0 avgW(busy>50) 0.0 maxJ 49.0 maxMem 50.0 maxVRAM 16.7
+gpu_00000c00_0_ maxW 197.0 avgW(busy>50) 177.2 maxJ 85.0 maxMem 70.0 maxVRAM 9250.1
+
+{"tag": "amd_I1_sdxl_wu2", "wf": "sdxl", "run": "warmup", "wall_s": 60.05, "s_per_it": 1.117, "ok": true, "err": null, "time": "2026-12-17T20:42:29", "params": {"ckpt": "ponyDiffusionV6XL_v6.safetenso
+{"tag": "amd_I1_sdxl_wu2", "wf": "sdxl", "run": 0, "wall_s": 16.02, "s_per_it": 0.417, "ok": true, "err": null, "time": "2026-12-17T20:42:45", "params": {"ckpt": "ponyDiffusionV6XL_v6.safetensors", "w
+{"tag": "amd_I1_sdxl_wu2", "wf": "sdxl", "run": 1, "wall_s": 16.02, "s_per_it": 0.411, "ok": true, "err": null, "time": "2026-12-17T20:43:01", "params": {"ckpt": "ponyDiffusionV6XL_v6.safetensors", "w
+{"tag": "amd_I1_sdxl_wu2", "wf": "sdxl", "run": 2, "wall_s": 16.02, "s_per_it": 0.415, "ok": true, "err": null, "time": "2026-12-17T20:43:17", "params": {"ckpt": "ponyDiffusionV6XL_v6.safetensors", "w
+gpu_00000f00_0_ maxW 171.0 avgW(busy>50) 127.2 maxJ 76.0 maxMem 54.0 maxVRAM 6577.4
+gpu_00000c00_0_ maxW 195.0 avgW(busy>50) 128.3 maxJ 82.0 maxMem 70.0 maxVRAM 7181.6
+
+{"tag": "amd_I2_flux_fp8", "wf": "flux", "run": "warmup", "wall_s": 169.22, "s_per_it": 5.86, "ok": true, "err": null, "time": "2026-12-17T20:46:07", "params": {"ckpt": "flux1-dev-fp8.safetensors", "u
+{"tag": "amd_I2_flux_fp8", "wf": "flux", "run": 0, "wall_s": 128.12, "s_per_it": 5.875, "ok": true, "err": null, "time": "2026-12-17T20:48:15", "params": {"ckpt": "flux1-dev-fp8.safetensors", "unet": 
+{"tag": "amd_I2_flux_fp8", "wf": "flux", "run": 1, "wall_s": 126.1, "s_per_it": 5.835, "ok": true, "err": null, "time": "2026-12-17T20:50:21", "params": {"ckpt": "flux1-dev-fp8.safetensors", "unet": "
+{"tag": "amd_I2_flux_fp8", "wf": "flux", "run": 2, "wall_s": 128.1, "s_per_it": 5.925, "ok": true, "err": null, "time": "2026-12-17T20:52:29", "params": {"ckpt": "flux1-dev-fp8.safetensors", "unet": "
+gpu_00000f00_0_ maxW 28.0 avgW(busy>50) 0.0 maxJ 48.0 maxMem 48.0 maxVRAM 5562.9
+gpu_00000c00_0_ maxW 176.0 avgW(busy>50) 163.1 maxJ 87.0 maxMem 74.0 maxVRAM 11183.4
+
+{"tag": "amd_I2_flux_q8", "wf": "flux", "run": "warmup", "wall_s": 159.14, "s_per_it": 6.8, "ok": true, "err": null, "time": "2026-12-17T20:55:10", "params": {"ckpt": "flux1-dev-fp8.safetensors", "une
+{"tag": "amd_I2_flux_q8", "wf": "flux", "run": 0, "wall_s": 141.12, "s_per_it": 6.72, "ok": true, "err": null, "time": "2026-12-17T20:57:31", "params": {"ckpt": "flux1-dev-fp8.safetensors", "unet": "f
+{"tag": "amd_I2_flux_q8", "wf": "flux", "run": 1, "wall_s": 141.18, "s_per_it": 6.74, "ok": true, "err": null, "time": "2026-12-17T20:59:52", "params": {"ckpt": "flux1-dev-fp8.safetensors", "unet": "f
+{"tag": "amd_I2_flux_q8", "wf": "flux", "run": 2, "wall_s": 142.14, "s_per_it": 6.8, "ok": true, "err": null, "time": "2026-12-17T21:02:14", "params": {"ckpt": "flux1-dev-fp8.safetensors", "unet": "fl
+gpu_00000f00_0_ maxW 11.0 avgW(busy>50) 0.0 maxJ 31.0 maxMem 32.0 maxVRAM 389.2
+gpu_00000c00_0_ maxW 207.0 avgW(busy>50) 158.0 maxJ 88.0 maxMem 76.0 maxVRAM 11063.2
+
+{"tag": "amd_I2_flux_q8_dist6", "wf": "flux", "run": "warmup", "wall_s": 2.0, "s_per_it": null, "ok": false, "err": "KSampler: cannot import name 'lowvram_available' from 'comfy.model_management' (/ho
+gpu_00000f00_0_ maxW 9.0 avgW(busy>50) 0.0 maxJ 30.0 maxMem 30.0 maxVRAM 389.2
+gpu_00000c00_0_ maxW 18.0 avgW(busy>50) 0.0 maxJ 68.0 maxMem 70.0 maxVRAM 1165.1
+
+{"tag": "amd_I4_qwen_q4", "wf": "qwenimage", "run": "warmup", "wall_s": 5.07, "s_per_it": null, "ok": false, "err": "CLIPTextEncode: cannot import name 'lowvram_available' from 'comfy.model_management
+gpu_00000f00_0_ maxW 11.0 avgW(busy>50) 0.0 maxJ 30.0 maxMem 30.0 maxVRAM 389.2
+gpu_00000c00_0_ maxW 18.0 avgW(busy>50) 0.0 maxJ 66.0 maxMem 68.0 maxVRAM 1165.1
+
+{"tag": "amd_I4_qwen_q4_dist8", "wf": "qwenimage", "run": "warmup", "wall_s": 1.0, "s_per_it": null, "ok": false, "err": "CLIPTextEncode: cannot import name 'lowvram_available' from 'comfy.model_manag
+gpu_00000f00_0_ maxW 5.0 avgW(busy>50) 0.0 maxJ 30.0 maxMem 30.0 maxVRAM 389.2
+gpu_00000c00_0_ maxW 11.0 avgW(busy>50) 0.0 maxJ 65.0 maxMem 66.0 maxVRAM 807.1
+
+{"tag": "amd_I4_qwen_q4_wu2", "wf": "qwenimage", "run": "warmup", "wall_s": 1.0, "s_per_it": null, "ok": false, "err": "CLIPTextEncode: cannot import name 'lowvram_available' from 'comfy.model_managem
+gpu_00000f00_0_ maxW 5.0 avgW(busy>50) 0.0 maxJ 30.0 maxMem 30.0 maxVRAM 389.2
+gpu_00000c00_0_ maxW 7.0 avgW(busy>50) 0.0 maxJ 64.0 maxMem 66.0 maxVRAM 807.1
+
+{"tag": "amd_V1_wan5b_wu2", "wf": "wan5b", "run": "warmup", "wall_s": 6.01, "s_per_it": null, "ok": false, "err": "CLIPTextEncode: cannot import name 'lowvram_available' from 'comfy.model_management' 
+gpu_00000f00_0_ maxW 5.0 avgW(busy>50) 0.0 maxJ 30.0 maxMem 30.0 maxVRAM 389.2
+gpu_00000c00_0_ maxW 7.0 avgW(busy>50) 0.0 maxJ 63.0 maxMem 66.0 maxVRAM 807.1
+
+{"tag": "amd_V3_hunyuan15", "wf": "hunyuan15", "run": "warmup", "wall_s": 3.01, "s_per_it": null, "ok": false, "err": "CLIPTextEncode: cannot import name 'lowvram_available' from 'comfy.model_manageme
+gpu_00000f00_0_ maxW 5.0 avgW(busy>50) 0.0 maxJ 30.0 maxMem 30.0 maxVRAM 389.2
+gpu_00000c00_0_ maxW 7.0 avgW(busy>50) 0.0 maxJ 61.0 maxMem 64.0 maxVRAM 807.1
+
+{"tag": "amd_V2_wan14b_q4_lora4", "wf": "wan14b", "run": "warmup", "wall_s": 2.0, "s_per_it": null, "ok": false, "err": "CLIPTextEncode: cannot import name 'lowvram_available' from 'comfy.model_manage
+gpu_00000f00_0_ maxW 5.0 avgW(busy>50) 0.0 maxJ 30.0 maxMem 30.0 maxVRAM 389.2
+gpu_00000c00_0_ maxW 7.0 avgW(busy>50) 0.0 maxJ 60.0 maxMem 62.0 maxVRAM 807.1
+
+{"tag": "amd_V2_wan14b_q4_lora4_dist6", "wf": "wan14b", "run": "warmup", "wall_s": 1.0, "s_per_it": null, "ok": false, "err": "CLIPTextEncode: cannot import name 'lowvram_available' from 'comfy.model_
+gpu_00000f00_0_ maxW 5.0 avgW(busy>50) 0.0 maxJ 30.0 maxMem 30.0 maxVRAM 389.2
+gpu_00000c00_0_ maxW 7.0 avgW(busy>50) 0.0 maxJ 60.0 maxMem 62.0 maxVRAM 807.1
+
+{"tag": "amd_V2_wan14b_q4_20st", "wf": "wan14b", "run": "warmup", "wall_s": 1.0, "s_per_it": null, "ok": false, "err": "CLIPTextEncode: cannot import name 'lowvram_available' from 'comfy.model_managem
+gpu_00000f00_0_ maxW 5.0 avgW(busy>50) 0.0 maxJ 30.0 maxMem 30.0 maxVRAM 389.2
+gpu_00000c00_0_ maxW 7.0 avgW(busy>50) 0.0 maxJ 60.0 maxMem 62.0 maxVRAM 807.1
+
+c0 up on 8188 (dev 0, pid 27552)
+c1 up on 8189 (dev 1, pid 27634)
+card 0
+  warmup 302.95 12.22 True None
+  0 283.18 12.205 True None
+  1 284.19 12.26 True None
+card 1
+  warmup 303.38 12.225 True None
+  0 282.18 12.135 True None
+  1 283.32 12.225 True None
+gpu_00000f00_0_ maxW 172.0 avgW(busy>50) 137.0 maxJ 88.0 maxMem 70.0 maxVRAM 15287.0
+gpu_00000c00_0_ maxW 183.0 avgW(busy>50) 143.1 maxJ 95.0 maxMem 82.0 maxVRAM 15318.5
+20:38:44 HEAT STOP: 0000:0f:00.0 at 100 C (limit 100)
+== 21:17:37 done

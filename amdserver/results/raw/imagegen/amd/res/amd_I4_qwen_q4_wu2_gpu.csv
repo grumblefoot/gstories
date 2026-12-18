@@ -1,0 +1,3 @@
+time,gpu_00000f00_0_power_w,gpu_00000f00_0_edge_c,gpu_00000f00_0_junction_c,gpu_00000f00_0_mem_c,gpu_00000f00_0_sclk_mhz,gpu_00000f00_0_mclk_mhz,gpu_00000f00_0_fan_rpm,gpu_00000f00_0_busy_pct,gpu_00000f00_0_vram_used_mib,gpu_00000f00_0_gtt_used_mib,gpu_00000c00_0_power_w,gpu_00000c00_0_edge_c,gpu_00000c00_0_junction_c,gpu_00000c00_0_mem_c,gpu_00000c00_0_sclk_mhz,gpu_00000c00_0_mclk_mhz,gpu_00000c00_0_fan_rpm,gpu_00000c00_0_busy_pct,gpu_00000c00_0_vram_used_mib,gpu_00000c00_0_gtt_used_mib,cpu_tctl_c,cpu_pkg_w
+1797576983.8,5.0,30.0,31.0,30.0,0.0,96.0,1514.0,0.0,16.7,13.0,7.0,69.0,69.0,72.0,0.0,96.0,981.0,0.0,9239.1,82.3,56.4,
+1797576984.8,5.0,30.0,30.0,30.0,0.0,96.0,1513.0,0.0,16.7,13.0,7.0,68.0,69.0,72.0,0.0,96.0,922.0,0.0,9239.1,82.3,56.2,

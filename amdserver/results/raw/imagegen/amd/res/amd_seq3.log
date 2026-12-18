@@ -1,0 +1,170 @@
+== 22:26:06 start
+0000:0f:00.0 sub 0x0e3a cap 239W fan_mode 1 pwm 126 sclk_max 1: 1800Mhz
+0000:0c:00.0 sub 0x2406 cap 239W fan_mode 2 pwm 0 sclk_max 1: 1800Mhz
+cb up on 8188 (dev 0,1, pid 31164)
+{"tag": "amd_I4_qwen_q4", "wf": "qwenimage", "run": "warmup", "wall_s": 618.93, "s_per_it": 29.48, "ok": true, "err": null, "time": "2026-12-17T22:36:33", "params": {"unet": "qwen-image-2512-Q4_K_M.gg
+{"tag": "amd_I4_qwen_q4", "wf": "qwenimage", "run": 0, "wall_s": 594.54, "s_per_it": 29.585, "ok": true, "err": null, "time": "2026-12-17T22:46:28", "params": {"unet": "qwen-image-2512-Q4_K_M.gguf", "
+{"tag": "amd_I4_qwen_q4", "wf": "qwenimage", "run": 1, "wall_s": 594.54, "s_per_it": 29.6, "ok": true, "err": null, "time": "2026-12-17T22:56:22", "params": {"unet": "qwen-image-2512-Q4_K_M.gguf", "cl
+gpu_00000f00_0_ maxW 7.0 avgW(busy>50) 0.0 maxJ 32.0 maxMem 32.0 maxVRAM 16.7
+gpu_00000c00_0_ maxW 194.0 avgW(busy>50) 180.2 maxJ 92.0 maxMem 80.0 maxVRAM 12415.2
+
+{"tag": "amd_I4_qwen_q4_wu2", "wf": "qwenimage", "run": "warmup", "wall_s": 1.0, "s_per_it": null, "ok": false, "err": "MultiGPU_WorkUnits: Cannot create multigpu deepclone of QwenImage: the loader th
+gpu_00000f00_0_ maxW 5.0 avgW(busy>50) 0.0 maxJ 31.0 maxMem 30.0 maxVRAM 16.7
+gpu_00000c00_0_ maxW 7.0 avgW(busy>50) 0.0 maxJ 69.0 maxMem 72.0 maxVRAM 9239.1
+
+{"tag": "amd_V1_wan5b_wu2", "wf": "wan5b", "run": "warmup", "wall_s": 229.62, "s_per_it": 7.03, "ok": true, "err": null, "time": "2026-12-17T23:00:15", "params": {"unet": "wan2.2_ti2v_5B_fp16.safetens
+{"tag": "amd_V1_wan5b_wu2", "wf": "wan5b", "run": 0, "wall_s": 174.29, "s_per_it": 6.775, "ok": true, "err": null, "time": "2026-12-17T23:03:09", "params": {"unet": "wan2.2_ti2v_5B_fp16.safetensors", 
+{"tag": "amd_V1_wan5b_wu2", "wf": "wan5b", "run": 1, "wall_s": 175.15, "s_per_it": 6.89, "ok": true, "err": null, "time": "2026-12-17T23:06:04", "params": {"unet": "wan2.2_ti2v_5B_fp16.safetensors", "
+gpu_00000f00_0_ maxW 152.0 avgW(busy>50) 127.2 maxJ 75.0 maxMem 58.0 maxVRAM 12084.9
+gpu_00000c00_0_ maxW 180.0 avgW(busy>50) 141.2 maxJ 91.0 maxMem 78.0 maxVRAM 15546.7
+
+{"tag": "amd_V3_hunyuan15", "wf": "hunyuan15", "run": "warmup", "wall_s": 553.91, "s_per_it": 20.46, "ok": true, "err": null, "time": "2026-12-17T23:15:19", "params": {"unet": "hunyuanvideo1.5_480p_t2
+{"tag": "amd_V3_hunyuan15", "wf": "hunyuan15", "run": 0, "wall_s": 448.47, "s_per_it": 20.9, "ok": false, "err": "VAEDecodeTiled: CUDA out of memory. Tried to allocate 3.38 GiB. GPU 0 has a total capa
+gpu_00000f00_0_ maxW 13.0 avgW(busy>50) 0.0 maxJ 42.0 maxMem 44.0 maxVRAM 9995.4
+gpu_00000c00_0_ maxW 213.0 avgW(busy>50) 179.2 maxJ 93.0 maxMem 82.0 maxVRAM 16266.3
+
+{"tag": "amd_V2_wan14b_q4_lora4", "wf": "wan14b", "run": "warmup", "wall_s": 409.47, "s_per_it": 68.912, "ok": true, "err": null, "time": "2026-12-17T23:29:38", "params": {"unet_high": "Wan2.2-T2V-A14
+{"tag": "amd_V2_wan14b_q4_lora4", "wf": "wan14b", "run": 0, "wall_s": 311.26, "s_per_it": 64.545, "ok": true, "err": null, "time": "2026-12-17T23:34:50", "params": {"unet_high": "Wan2.2-T2V-A14B-HighN
+{"tag": "amd_V2_wan14b_q4_lora4", "wf": "wan14b", "run": 1, "wall_s": 311.26, "s_per_it": 64.53, "ok": true, "err": null, "time": "2026-12-17T23:40:01", "params": {"unet_high": "Wan2.2-T2V-A14B-HighNo
+gpu_00000f00_0_ maxW 11.0 avgW(busy>50) 0.0 maxJ 33.0 maxMem 34.0 maxVRAM 431.7
+gpu_00000c00_0_ maxW 215.0 avgW(busy>50) 158.0 maxJ 93.0 maxMem 78.0 maxVRAM 11889.5
+
+{"tag": "amd_V2_wan14b_q4_20st", "wf": "wan14b", "run": "warmup", "wall_s": 1800.43, "s_per_it": 127.025, "ok": false, "err": "time cap", "time": "2026-12-18T00:10:03", "params": {"unet_high": "Wan2.2
+gpu_00000f00_0_ maxW 11.0 avgW(busy>50) 0.0 maxJ 33.0 maxMem 32.0 maxVRAM 431.7
+gpu_00000c00_0_ maxW 217.0 avgW(busy>50) 165.1 maxJ 94.0 maxMem 78.0 maxVRAM 13303.3
+
+Traceback (most recent call last):
+  File "/home/amdserveradmin/comfyui/ig_bench.py", line 418, in <module>
+    main()
+    ~~~~^^
+  File "/home/amdserveradmin/comfyui/ig_bench.py", line 403, in main
+    wall, ok, err = run_once(a.url, build(params), seed_node, seed_key, a.seed + i, a.cap)
+                    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/amdserveradmin/comfyui/ig_bench.py", line 367, in run_once
+    h = api(url, f"/history/{pid}").get(pid)
+        ~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/amdserveradmin/comfyui/ig_bench.py", line 334, in api
+    with urllib.request.urlopen(req, timeout=60) as r:
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/urllib/request.py", line 489, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.15/urllib/request.py", line 506, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+                              '_open', req)
+  File "/usr/lib64/python3.15/urllib/request.py", line 466, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.15/urllib/request.py", line 1364, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/urllib/request.py", line 1339, in do_open
+    r = h.getresponse()
+  File "/usr/lib64/python3.15/http/client.py", line 1490, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "/usr/lib64/python3.15/http/client.py", line 350, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib64/python3.15/http/client.py", line 306, in _read_status
+    line = str(self.fp.readline(_MAXLINE + 1), "iso-8859-1")
+               ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/socket.py", line 738, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+TimeoutError: timed out
+gpu_00000f00_0_ maxW 11.0 avgW(busy>50) 0.0 maxJ 33.0 maxMem 34.0 maxVRAM 431.9
+gpu_00000c00_0_ maxW 131.0 avgW(busy>50) 131.0 maxJ 71.0 maxMem 74.0 maxVRAM 7095.6
+
+Traceback (most recent call last):
+  File "/home/amdserveradmin/comfyui/ig_bench.py", line 418, in <module>
+    main()
+    ~~~~^^
+  File "/home/amdserveradmin/comfyui/ig_bench.py", line 403, in main
+    wall, ok, err = run_once(a.url, build(params), seed_node, seed_key, a.seed + i, a.cap)
+                    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/amdserveradmin/comfyui/ig_bench.py", line 363, in run_once
+    pid = api(url, "/prompt", {"prompt": wf})["prompt_id"]
+          ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/amdserveradmin/comfyui/ig_bench.py", line 334, in api
+    with urllib.request.urlopen(req, timeout=60) as r:
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/urllib/request.py", line 489, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.15/urllib/request.py", line 506, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+                              '_open', req)
+  File "/usr/lib64/python3.15/urllib/request.py", line 466, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.15/urllib/request.py", line 1364, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/urllib/request.py", line 1339, in do_open
+    r = h.getresponse()
+  File "/usr/lib64/python3.15/http/client.py", line 1490, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "/usr/lib64/python3.15/http/client.py", line 350, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib64/python3.15/http/client.py", line 306, in _read_status
+    line = str(self.fp.readline(_MAXLINE + 1), "iso-8859-1")
+               ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/socket.py", line 738, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+TimeoutError: timed out
+gpu_00000f00_0_ maxW 11.0 avgW(busy>50) 0.0 maxJ 33.0 maxMem 34.0 maxVRAM 384.2
+gpu_00000c00_0_ maxW 12.0 avgW(busy>50) 0.0 maxJ 53.0 maxMem 54.0 maxVRAM 6180.3
+
+Traceback (most recent call last):
+  File "/home/amdserveradmin/comfyui/ig_bench.py", line 418, in <module>
+    main()
+    ~~~~^^
+  File "/home/amdserveradmin/comfyui/ig_bench.py", line 403, in main
+    wall, ok, err = run_once(a.url, build(params), seed_node, seed_key, a.seed + i, a.cap)
+                    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/amdserveradmin/comfyui/ig_bench.py", line 363, in run_once
+    pid = api(url, "/prompt", {"prompt": wf})["prompt_id"]
+          ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/amdserveradmin/comfyui/ig_bench.py", line 334, in api
+    with urllib.request.urlopen(req, timeout=60) as r:
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/urllib/request.py", line 489, in open
+    response = self._open(req, data)
+  File "/usr/lib64/python3.15/urllib/request.py", line 506, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+                              '_open', req)
+  File "/usr/lib64/python3.15/urllib/request.py", line 466, in _call_chain
+    result = func(*args)
+  File "/usr/lib64/python3.15/urllib/request.py", line 1364, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/urllib/request.py", line 1339, in do_open
+    r = h.getresponse()
+  File "/usr/lib64/python3.15/http/client.py", line 1490, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "/usr/lib64/python3.15/http/client.py", line 350, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib64/python3.15/http/client.py", line 306, in _read_status
+    line = str(self.fp.readline(_MAXLINE + 1), "iso-8859-1")
+               ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/socket.py", line 738, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+TimeoutError: timed out
+gpu_00000f00_0_ maxW 11.0 avgW(busy>50) 0.0 maxJ 33.0 maxMem 34.0 maxVRAM 384.2
+gpu_00000c00_0_ maxW 10.0 avgW(busy>50) 0.0 maxJ 50.0 maxMem 52.0 maxVRAM 6180.2
+
+0000:0f:00.0 sub 0x0e3a cap 239W fan_mode 1 pwm 126 sclk_max 1: 2100Mhz
+0000:0c:00.0 sub 0x2406 cap 239W fan_mode 2 pwm 0 sclk_max 1: 2100Mhz
+== 00:14:14 done

@@ -1,0 +1,17 @@
+7eab59be245c66aeed421b7999020c748e44399a
+6ea2651e7df66d7585f6ffee804b20e92fb38b8a
+37a73feda5804045e4f39d8c640905d62a2169d1
+diff --git a/distorch_2.py b/distorch_2.py
+index 093f9fe..a63b01c 100644
+--- a/distorch_2.py
++++ b/distorch_2.py
+@@ -38,7 +38,8 @@ def register_patched_safetensor_modelpatcher():
+         # PATCH load_models_gpu with correct memory calculations per model flags
+         def patched_load_models_gpu(models, memory_required=0, force_patch_weights=False, minimum_memory_required=None, force_full_load=False):
+             from comfy.model_management import cleanup_models_gc, get_free_memory, free_memory, current_loaded_models
+-            from comfy.model_management import VRAMState, vram_state, lowvram_available, MIN_WEIGHT_MEMORY_RATIO
++            from comfy.model_management import VRAMState, vram_state, MIN_WEIGHT_MEMORY_RATIO
++            lowvram_available = True  # local shim: removed from ComfyUI (always available since 0.4x)
+             from comfy.model_management import minimum_inference_memory, extra_reserved_memory, is_device_cpu
+ 
+             multigpu_memory_log("load_models_gpu_top_level", "start")

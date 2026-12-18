@@ -1,0 +1,1 @@
+{"tag": "amd_heat_2100_fanauto_c1", "wf": "sdxl", "run": "warmup", "wall_s": 12.01, "s_per_it": null, "ok": false, "err": null, "time": "2026-12-17T20:38:45", "params": {"ckpt": "ponyDiffusionV6XL_v6.safetensors", "w": 1024, "h": 1024, "steps": 30, "cfg": 7, "sampler": "euler", "scheduler": "normal", "pony": "1", "prefix": "bench/amd_heat_2100_fanauto_c1"}}

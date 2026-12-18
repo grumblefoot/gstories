@@ -1,0 +1,30 @@
+== 21:18:31 start
+cb up on 8188 (dev 0,1, pid 28586)
+{"tag": "amd_I3_ideogram4_fp8", "wf": "ideogram4", "run": "warmup", "wall_s": 608.65, "s_per_it": 14.305, "ok": true, "err": null, "time": "2026-12-17T21:28:50", "params": {"unet": "ideogram4_fp8_scal
+{"tag": "amd_I3_ideogram4_fp8", "wf": "ideogram4", "run": 0, "wall_s": 299.26, "s_per_it": 14.31, "ok": true, "err": null, "time": "2026-12-17T21:33:50", "params": {"unet": "ideogram4_fp8_scaled.safet
+{"tag": "amd_I3_ideogram4_fp8", "wf": "ideogram4", "run": 1, "wall_s": 299.24, "s_per_it": 14.3, "ok": true, "err": null, "time": "2026-12-17T21:38:49", "params": {"unet": "ideogram4_fp8_scaled.safete
+{"tag": "amd_I3_ideogram4_fp8", "wf": "ideogram4", "run": 2, "wall_s": 299.26, "s_per_it": 14.3, "ok": true, "err": null, "time": "2026-12-17T21:43:48", "params": {"unet": "ideogram4_fp8_scaled.safete
+gpu_00000f00_0_ maxW 12.0 avgW(busy>50) 0.0 maxJ 45.0 maxMem 48.0 maxVRAM 37.0
+gpu_00000c00_0_ maxW 205.0 avgW(busy>50) 171.4 maxJ 93.0 maxMem 78.0 maxVRAM 12729.2
+
+{"tag": "gal_amd_sdxl", "wf": "sdxl", "run": 0, "wall_s": 45.93, "s_per_it": 0.725, "ok": true, "err": null, "time": "2026-12-17T21:44:35", "params": {"ckpt": "ponyDiffusionV6XL_v6.safetensors", "w": 
+gpu_00000f00_0_ maxW 12.0 avgW(busy>50) 0.0 maxJ 34.0 maxMem 34.0 maxVRAM 37.1
+gpu_00000c00_0_ maxW 197.0 avgW(busy>50) 170.8 maxJ 88.0 maxMem 72.0 maxVRAM 9910.4
+
+{"tag": "gal_amd_flux", "wf": "flux", "run": 0, "wall_s": 194.59, "s_per_it": 6.76, "ok": true, "err": null, "time": "2026-12-17T21:47:51", "params": {"ckpt": "flux1-dev-fp8.safetensors", "unet": "flu
+gpu_00000f00_0_ maxW 6.0 avgW(busy>50) 0.0 maxJ 33.0 maxMem 32.0 maxVRAM 37.1
+gpu_00000c00_0_ maxW 174.0 avgW(busy>50) 154.1 maxJ 83.0 maxMem 70.0 maxVRAM 11055.8
+
+{"tag": "gal_amd_qwenimage", "wf": "qwenimage", "run": 0, "wall_s": 659.06, "s_per_it": 29.665, "ok": true, "err": null, "time": "2026-12-17T21:58:51", "params": {"unet": "qwen-image-2512-Q4_K_M.gguf"
+gpu_00000f00_0_ maxW 8.0 avgW(busy>50) 0.0 maxJ 32.0 maxMem 32.0 maxVRAM 37.3
+gpu_00000c00_0_ maxW 194.0 avgW(busy>50) 176.6 maxJ 91.0 maxMem 80.0 maxVRAM 12224.4
+
+{"tag": "gal_amd_wan5b", "wf": "wan5b", "run": 0, "wall_s": 328.53, "s_per_it": 12.27, "ok": true, "err": null, "time": "2026-12-17T22:04:21", "params": {"unet": "wan2.2_ti2v_5B_fp16.safetensors", "cl
+gpu_00000f00_0_ maxW 5.0 avgW(busy>50) 0.0 maxJ 32.0 maxMem 32.0 maxVRAM 37.3
+gpu_00000c00_0_ maxW 176.0 avgW(busy>50) 139.4 maxJ 86.0 maxMem 74.0 maxVRAM 15735.7
+
+{"tag": "gal_amd_hunyuan15", "wf": "hunyuan15", "run": 0, "wall_s": 1257.52, "s_per_it": 21.11, "ok": true, "err": null, "time": "2026-12-17T22:25:19", "params": {"unet": "hunyuanvideo1.5_480p_t2v_cfg
+gpu_00000f00_0_ maxW 11.0 avgW(busy>50) 0.0 maxJ 33.0 maxMem 32.0 maxVRAM 41.8
+gpu_00000c00_0_ maxW 209.0 avgW(busy>50) 122.7 maxJ 91.0 maxMem 80.0 maxVRAM 16279.2
+
+== 22:25:20 done
