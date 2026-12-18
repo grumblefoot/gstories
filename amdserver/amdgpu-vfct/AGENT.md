@@ -17,6 +17,10 @@ before you hand over.
 
 ## Status (latest first)
 
+- **2026-12-17, Claude Code (from aiserver)**: model cleanup after benchmarking. Removed
+  flash-next, Qwen3.8-27B and the unused Gemma 4 quants and tunes. Kept: `qwen4/`, Gembrain 31B,
+  HauhauCS 26B, stock Gemma 26B QAT, and the two MTP files. `/srv/models` 146 GiB used of 700.
+  Noted the 128.9 GiB of unallocated VG space under "System" (owner: keep it free for now).
 - **2026-12-16, Claude Code (from aiserver)**:
   - The upstream fix is found, built and tested. amdserver runs it now (see "Current state").
   - The stock bug was reproduced on the final x8/x8 layout (T1).
@@ -39,6 +43,13 @@ before you hand over.
   to x4. Expected link: Gen3 x8 on both root ports. Read the root ports, not the GPU: the GPU's
   own link shows its internal switch (16 GT/s x16).
 - **Bus numbers** depend on the PCIe layout: 11/14 with the NVMe in M.2_2, 12/15 now.
+- **Storage:** 1 TB NVMe (931.5 GiB), LVM volume group `fedora` on `nvme0n1p3`:
+  - `fedora-root` 100 GiB XFS on `/`;
+  - `fedora-models` 700 GiB XFS on `/srv/models` (GGUF files in `/srv/models/gguf/`);
+  - **128.9 GiB unallocated in the VG, kept on purpose as expansion space** for either models or
+    future Linux services (not decided yet). Grow a volume online with
+    `lvextend -r -L +SIZE fedora/LV` (XFS can grow, never shrink), or create a new LV for a
+    service. Owner decides before it is used.
 
 ## The bug (fixed upstream; short version)
 
