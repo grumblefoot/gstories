@@ -60,6 +60,30 @@ plan (owner, 2026-12-15). Both cards are still power-capped (E5) before any long
    between the main router and AMDServer that blocks all traffic from AMDServer to the home network,
    while the home network cannot start connections to AMDServer (plan D, open question 1). Check:
    ping and a port scan in both directions.
+   Link (owner, 2026-12-18): AMDServer joins an **isolated guest network on the main router (ASUS
+   RT-BE92U)** over **wifi**, with a USB adapter added 2026-12-17 (TP-Link Archer T2U, MT7610U,
+   in-kernel `mt76x0u` driver; detected, scans 2.4 and 5 GHz, not connected). The LAN cable is
+   unplugged at the handoff, so the box has a single network path. This replaces the separate
+   router above, if the checks below pass.
+   - Router (owner, set up 2026-12-18): Guest Network Pro **Customized Network** dedicated to
+     AMDServer, no other devices on it. SSID `gstories`, hidden. **Access Intranet off**. AP
+     isolation off (no other clients to isolate from). WPA3-Personal; the adapter supports WPA3
+     (SAE), checked with `iw phy`. Bands 2.4 and 5 GHz (the adapter has no 6 GHz and is not Wi-Fi
+     7). Router firmware 3.0.0.6.102_40497, the latest on 2026-12-18 (Guest Network Pro needs
+     102_34312 or newer). The passphrase is kept by the owner, never in git or AGENT.md (recommended:
+     a random multi-word passphrase, set at the move). Connecting AMDServer waits for the move itself, and
+     the owner types the passphrase (E-D4); the NetworkManager profile is marked hidden.
+     ASUS's Guest Network Pro FAQ does not list the RT-BE92U, and forum posts report guest and
+     AP-isolation bugs on this model's firmware family, so the isolation is proved by testing,
+     not assumed.
+   - Checks, all over wifi with `enp6s0` down and unplugged: from AMDServer, no reply from
+     aiserver, other home devices (wired and wireless) or the router's admin page; from aiserver,
+     no reply from AMDServer (ping and a port scan both ways); internet and DNS still work from
+     AMDServer; no other client listed on the profile in the router. Repeat after every router
+     firmware update.
+   - Still to settle: whether the rebuild recipe (E-D5) carries the wifi profile, which would put
+     the passphrase on the USB stick; remote admin after the move is over the tailnet only (E4),
+     which works outbound through the guest network.
 3. **Wipe and install.** Fedora Server DVD ISO, its checksum and signature verified on aiserver.
    Erase the whole SSD (`blkdiscard -f` on the NVMe device, from the installer's shell, after
    `lsblk` confirms the name). Installer: automatic layout, no encryption, hostname `amdserver`,

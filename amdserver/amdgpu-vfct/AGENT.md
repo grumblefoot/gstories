@@ -14,9 +14,16 @@ before you hand over.
 - Keep services on 127.0.0.1, and open no ports. This is a test box that will be wiped before it
   moves to its own network.
 - The owner approves kernel updates. Kernel packages are version-locked.
+- Leave the USB wifi adapter unconnected: no wifi profiles, no saved passwords. It is for the
+  isolated network later (plan E, step 2) and the owner sets it up.
 
 ## Status (latest first)
 
+- **2026-12-18, Claude Code (from aiserver)**: image and video tests done
+  (`amdserver/results/E5_imagegen_2026-12-17.md` in the gstories repo). Removed `~/comfyui`,
+  `/srv/models/comfy` and the pip cache; `python3.14` (dnf) is still installed. `gpu-tune` restored
+  (2100 MHz, 239 W, reference fan 50%). Owner added a USB wifi adapter (2026-12-17): detected and
+  scans both bands, deliberately not connected.
 - **2026-12-17, Claude Code (from aiserver)**: model cleanup after benchmarking. Removed
   flash-next, Qwen3.8-27B and the unused Gemma 4 quants and tunes. Kept: `qwen4/`, Gembrain 31B,
   HauhauCS 26B, stock Gemma 26B QAT, and the two MTP files. `/srv/models` 146 GiB used of 700.
@@ -50,6 +57,11 @@ before you hand over.
     future Linux services (not decided yet). Grow a volume online with
     `lvextend -r -L +SIZE fedora/LV` (XFS can grow, never shrink), or create a new LV for a
     service. Owner decides before it is used.
+- **Network:** wired `enp6s0` on the home LAN (test phase). USB wifi adapter TP-Link Archer T2U
+  (MT7610U, `148f:761a`, in-kernel driver `mt76x0u`), interface `wlp2s0f0u4`, 2.4 and 5 GHz,
+  added 2026-12-17. Not connected and no wifi profile saved. It is for the isolated network
+  (plan E, step 2): at that move the box joins an isolated guest network on the main router over
+  wifi and the LAN cable is unplugged.
 
 ## The bug (fixed upstream; short version)
 
