@@ -4,6 +4,9 @@
   active plan: small increments, each built on the owner's go and checked by one reviewer (plan D,
   D6). Plan C is frozen as a reference record; plans A and B are deferred. Do not build or deploy
   anything without the owner's go.
+- Security specs for the live service are in `docs/specs/`: read `docs/specs/README.md` and
+  `docs/specs/00_context.md` first. Builders implement specs in other chats and record results with
+  `docs/specs/templates/expression_record.md`; this workspace writes and reviews the specs.
 - Machine setup and network rules are in `~/Desktop/Playbooks/PLAYBOOK.md` ("Network security").
   Do not copy playbooks into this repo. Keep services on 127.0.0.1 and do not open ports, start a
   tunnel, or change Cloudflare settings without the owner's OK.

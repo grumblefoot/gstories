@@ -6,6 +6,11 @@ the tunnel. Rev 3 adds the D6 review of rev 2 (section 7). Status: draft, rev 2 
 rules apply: small steps, each built on the owner's go and checked by one reviewer (plan D, D6);
 two independent reviewers, one not Claude, before any tester goes live or the tunnel opens.
 
+**Specs (2026-12-19):** how each piece of the live service must behave securely is now written as
+machine-agnostic specs in `docs/specs/` (start at `docs/specs/README.md`). This plan keeps the
+order to go live and the AMDServer-specific steps; where they differ, the specs govern the
+service's behaviour.
+
 ## 1. Intent and scope
 
 AMDServer is a dedicated LLM machine for SPM. Later it is the only machine with a Cloudflare
