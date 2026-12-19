@@ -286,7 +286,40 @@ def wf_hunyuan15(p):
 
 
 # name: (builder, defaults, seed node, seed input, steps per sampler bar)
+def wf_flux2klein(p):
+    """FLUX.2 klein 4B, from ComfyUI's image_flux2_klein_text_to_image template: distilled
+    (4 steps, cfg 1, zeroed negative) or base (cfg 5, our negative prompt)."""
+    distilled = p.get("distilled", "1") == "1"
+    w, h = int(p["w"]), int(p["h"])
+    wf = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": p["unet"], "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": p["clip"], "type": "flux2", "device": "default"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": p["vae"]}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": PROMPTS["image"]}},
+        "5": ({"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["4", 0]}} if distilled else
+              {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": PROMPTS["neg"]}}),
+        "6": {"class_type": "CFGGuider", "inputs": {"model": ["1", 0], "positive": ["4", 0],
+                                                    "negative": ["5", 0], "cfg": float(p["cfg"])}},
+        "7": {"class_type": "RandomNoise", "inputs": {"noise_seed": 0}},
+        "8": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
+        "9": {"class_type": "Flux2Scheduler", "inputs": {"steps": int(p["steps"]), "width": w, "height": h}},
+        "10": {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": w, "height": h, "batch_size": 1}},
+        "11": {"class_type": "SamplerCustomAdvanced", "inputs": {
+            "noise": ["7", 0], "guider": ["6", 0], "sampler": ["8", 0], "sigmas": ["9", 0],
+            "latent_image": ["10", 0]}},
+        "12": {"class_type": "VAEDecode", "inputs": {"samples": ["11", 0], "vae": ["3", 0]}},
+        "13": save_image(p, ["12", 0]),
+    }
+    return wf
+
+
 WORKFLOWS = {
+    "klein": (wf_flux2klein, {"unet": "flux-2-klein-4b.safetensors", "clip": "qwen_3_4b.safetensors",
+                              "vae": "flux2-vae.safetensors", "w": 1024, "h": 1024, "steps": 4, "cfg": 1,
+                              "distilled": "1"}, "7", "noise_seed", None),
+    "klein_base": (wf_flux2klein, {"unet": "flux-2-klein-base-4b.safetensors", "clip": "qwen_3_4b.safetensors",
+                                   "vae": "flux2-vae.safetensors", "w": 1024, "h": 1024, "steps": 20, "cfg": 5,
+                                   "distilled": "0"}, "7", "noise_seed", None),
     "sdxl": (wf_sdxl, {"ckpt": "ponyDiffusionV6XL_v6.safetensors", "w": 1024, "h": 1024,
                        "steps": 30, "cfg": 7, "sampler": "euler", "scheduler": "normal",
                        "pony": "1", "prefix": "bench/sdxl"}, "6", "seed", None),
@@ -393,10 +426,11 @@ def main():
     ap.add_argument("--seed", type=int, default=1000)
     ap.add_argument("--cap", type=float, default=1800)
     ap.add_argument("--set", nargs="*", default=[])
+    ap.add_argument("--subdir", default="bench")
     a = ap.parse_args()
     build, params, seed_node, seed_key, bar = WORKFLOWS[a.wf]
     params = dict(params, **dict(kv.split("=", 1) for kv in a.set))
-    params["prefix"] = f"bench/{a.tag}"
+    params["prefix"] = f"{a.subdir}/{a.tag}"
     for i in range(a.warmup + a.runs):
         timed = i >= a.warmup
         start = log_size(a.log)

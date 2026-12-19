@@ -1,0 +1,51 @@
+# E6 step C (PLAN_2.md section 5): ComfyUI for gfx1151 (Strix Halo), built locally.
+# Build with build.sh, which supplies the AMD wheelhouse as a build context.
+#   - Base pinned by digest, upgraded at build (N7).
+#   - PyPI packages: comfy.lock, exact versions with hashes, wheels only, no dependency resolution (N1).
+#   - PyTorch and ROCm: AMD nightly 2026-12-18 from a local wheelhouse downloaded once, checked
+#     against amd.lock hashes, installed with no index at all (N1). The one sdist is AMD's own
+#     `rocm` meta package.
+#   - ComfyUI pinned by commit hash, with the attention patch from step A.
+FROM docker.io/library/ubuntu:26.04@sha256:59ece4bf6b7ecc5850550e13c2703fd252715fa4b0108bddb402651f68274c4c
+
+ARG COMFY_COMMIT=a75193d3fb7218b5bc53d8be6f2542a6cbcc5def
+ENV DEBIAN_FRONTEND=noninteractive \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1 \
+    TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1 \
+    TORCH_BLAS_PREFER_HIPBLASLT=1
+
+# gcc: Triton compiles a small launcher at runtime (text encoders of Qwen-Image and FLUX.2 klein).
+RUN apt-get update && apt-get upgrade -y && \
+    apt-get install -y --no-install-recommends python3 python3-venv git ca-certificates libgomp1 gcc libc6-dev python3-dev && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN python3 -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+
+# PyPI part first: it brings setuptools, which AMD's rocm sdist needs to build without isolation.
+COPY comfy.lock /tmp/comfy.lock
+RUN pip install --require-hashes --only-binary :all: --no-deps \
+        --index-url https://pypi.org/simple -r /tmp/comfy.lock
+
+# AMD part: no network index; every file must match amd.lock.
+COPY --from=wheels / /tmp/wheels
+COPY amd.lock /tmp/amd.lock
+RUN pip install --require-hashes --no-deps --no-index --no-build-isolation \
+        --find-links /tmp/wheels -r /tmp/amd.lock && \
+    rm -rf /tmp/wheels && pip check
+
+RUN git clone --filter=blob:none https://github.com/comfyanonymous/ComfyUI /opt/ComfyUI && \
+    git -C /opt/ComfyUI checkout --detach "$COMFY_COMMIT" && \
+    test "$(git -C /opt/ComfyUI rev-parse HEAD)" = "$COMFY_COMMIT" && \
+    rm -rf /opt/ComfyUI/.git
+
+COPY patch_attention.py /tmp/patch_attention.py
+RUN python /tmp/patch_attention.py /opt/ComfyUI/comfy/ldm/modules/attention.py
+
+COPY ig_bench.py /opt/bench/ig_bench.py
+COPY extra_model_paths.yaml /opt/ComfyUI/extra_model_paths.yaml
+
+WORKDIR /opt/ComfyUI
+# Inside its own network namespace only (run with --network none); see PLAN_2.md N4, N6.
+CMD ["sh", "-c", "exec python main.py --listen 127.0.0.1 --port 8188 --disable-api-nodes --output-directory /out --disable-mmap --gpu-only --bf16-vae >> /out/logs/comfy.log 2>&1"]

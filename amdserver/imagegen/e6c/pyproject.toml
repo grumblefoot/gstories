@@ -1,0 +1,79 @@
+# Lock source for the E6 step C image (PLAN_2.md section 5, N1). Not a package.
+# PyTorch and ROCm come only from AMD's index (explicit = true); everything else from PyPI.
+# ComfyUI requirements from commit a75193d3fb7218b5bc53d8be6f2542a6cbcc5def (v0.49.3), torch/torchvision/torchaudio replaced by AMD's.
+[project]
+name = "e6c-comfyui-lock"
+version = "0"
+requires-python = "==3.14.*"
+dependencies = [
+    "torch==2.14.0+rocm10.4.0a20261218",
+    "torchvision==0.29.0+rocm10.4.0a20261218",
+    "triton==3.9.0+git0a6e13e6.rocm10.4.0a20261218",
+    "amd-torch-device-gfx1151==2.14.0+rocm10.4.0a20261218",
+    "amd-torch-device-gfx115x==2.14.0+rocm10.4.0a20261218",
+    "amd-torchvision-device-gfx1151==0.29.0+rocm10.4.0a20261218",
+    "rocm==10.4.0a20261218",
+    "rocm-sdk-core==10.4.0a20261218",
+    "rocm-sdk-libraries==10.4.0a20261218",
+    "rocm-sdk-device-gfx1151==10.4.0a20261218",
+    "rocm-bootstrap==0.3.0",
+    "comfyui-frontend-package==1.61.21",
+    "comfyui-workflow-templates==0.11.142",
+    "comfyui-embedded-docs==0.5.20",
+    "torchsde",
+    "numpy>=1.25.0",
+    "einops",
+    "transformers>=4.50.3",
+    "tokenizers>=0.13.3",
+    "sentencepiece",
+    "safetensors>=0.4.2",
+    "aiohttp>=3.11.8",
+    "yarl>=1.18.0",
+    "pyyaml",
+    "Pillow>=10.1.0",
+    "scipy",
+    "tqdm",
+    "psutil",
+    "alembic",
+    "SQLAlchemy>=2.0.0",
+    "filelock",
+    "av>=17.1.0",
+    "comfy-aimdo==0.6.2",
+    "comfy-kitchen==0.2.44",
+    "requests",
+    "simpleeval>=1.0.0",
+    "blake3",
+    "kornia>=0.7.1",
+    "spandrel",
+    "pydantic~=2.0",
+    "pydantic-settings~=2.0",
+    "PyOpenGL>=3.1.8",
+    "comfy-angle",
+]
+
+[tool.uv]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+prerelease = "allow"
+
+[[tool.uv.index]]
+name = "amd"
+url = "https://nightly.repo.amd.com/rocm/whl-next/"
+explicit = true
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true
+
+[tool.uv.sources]
+torch = { index = "amd" }
+torchvision = { index = "amd" }
+triton = { index = "amd" }
+amd-torch-device-gfx1151 = { index = "amd" }
+amd-torch-device-gfx115x = { index = "amd" }
+amd-torchvision-device-gfx1151 = { index = "amd" }
+rocm = { index = "amd" }
+rocm-sdk-core = { index = "amd" }
+rocm-sdk-libraries = { index = "amd" }
+rocm-sdk-device-gfx1151 = { index = "amd" }
+rocm-bootstrap = { index = "amd" }
