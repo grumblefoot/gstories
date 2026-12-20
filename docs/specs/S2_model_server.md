@@ -1,6 +1,6 @@
 # S2: Model server
 
-Version 0.2 (draft), 2026-12-19.
+Version 0.3 (draft), 2026-12-20.
 
 ## 1. Purpose and boundary
 
@@ -38,7 +38,7 @@ Only SPM can reach it
   may answer without one if they reveal nothing beyond "up" and the configured name.
 - **S2-R6** Chat and embedding services SHOULD have separate keys.
 - **S2-R18** Keys MUST be read from protected files or injected credentials owned by administrator
-  or the server's identity, never passed on command lines, exposed in service properties, or
+  or the server's identity and readable by no other service identity, never passed on command lines, exposed in service properties, or
   written to logs (context, section 5).
 
 Contained if broken into
@@ -60,7 +60,8 @@ Limits
   caller asks for.
 - **S2-R19** Automatic memory-fitting or silent spill from compute-device memory to host RAM (or
   driver-mapped system memory) MUST be disabled unless an approved profile explicitly budgets it.
-  The server MUST NOT start unless the host's hardware power and thermal limits (S5-R18) are active.
+- **S2-R20** The server MUST NOT start unless the host's hardware power and thermal limits
+  (S5-R18) are active.
 - **S2-R12** MUST NOT log prompt or reply text.
 - **S2-R15** It serves many instances. One caller MUST NOT be able to get another caller's
   prompts, replies or cached context, by any route or parameter.
@@ -83,14 +84,14 @@ Build
 | S2-C5 | R5, R6 | No key and a wrong key are refused on chat and embedding routes; the chat key doesn't work on the embedding service and the reverse (if R6 met). Unauthenticated health or model list reveals nothing more. |
 | S2-C6 | R7, R10 | The server's identity, rights, capabilities and writable paths match; writing elsewhere fails. The host's exposure score for the service is recorded. |
 | S2-C7 | R8 | From the server's identity, outbound attempts to the internet, the network gateway, the host's addresses and other local services fail, including when the server is started outside its usual network confinement. |
-| S2-C8 | R9 | Under its headless no-login identity, the GPU service can open its listed compute devices and no others; the CPU-only embedding service sees no compute devices. |
+| S2-C8 | R9 | Each model service, under its own no-login identity, can open exactly its listed compute devices and no others; a service with none listed sees none. |
 | S2-C9 | R11 | Requests with a huge or `-1` length and an oversized context stop at or are refused by the caps. |
 | S2-C10 | R12 | A canary phrase sent in a prompt is absent from logs and the system journal. |
 | S2-C11 | R13 | The running build matches the pinned revision. |
-| S2-C12 | R14, R19 | With its network restriction, identity restriction, or hardware power/thermal-cap prerequisite removed or failed, the service refuses to start. |
+| S2-C12 | R14, R20 | With its network restriction, identity restriction, or hardware power/thermal-cap prerequisite removed or failed, the service refuses to start. |
 | S2-C13 | R15 | After instance A sends a canary phrase, no request from instance B, of any kind, returns it or its cached state. |
 | S2-C14 | R16 | Covered by S12-C1 (no instance reaches the server directly). |
-| S2-C15 | R18, R19 | No key appears on any command line, displayed service property or log. At configured full context, both server metadata and kernel/driver device-memory counters (including driver-mapped host memory) confirm zero unbudgeted spill to system RAM. |
+| S2-C15 | R18, R19 | No key appears on any command line, displayed service property or log. At configured full context, server metadata and the kernel/driver device-memory counters show host-mapped memory use within the idle baseline plus the approved budget. |
 
 ## 6. Interfaces
 
@@ -107,6 +108,9 @@ Build
 
 ## 8. Changelog
 
+- 0.3 (2026-12-20): R18 adds "readable by no other service identity"; R19 split, the thermal-cap
+  start condition moved to R20 (C12 remapped); C8 no longer assumes a CPU-only embedding service;
+  C15 measures spill against the idle baseline; from the Claude D6 review of 0.2.
 - 0.2 (2026-12-19): key-file secret handling off command lines (R18, C15); no silent RAM/driver
   spill and thermal-cap start prerequisite (R19, C12, C15); headless compute-device access check
   (C8) from E7a D6 review 2.

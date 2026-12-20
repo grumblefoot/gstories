@@ -1,6 +1,6 @@
-# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.2, 2026-12-19)
+# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.3, 2026-12-20)
 
-Status: **two D6 reviews complete, awaiting the owner's go**; nothing here is built until the owner's go. Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (Claude, 2026-12-19, `docs/audits/plan_E7a_review1_claude.md`): passes with changes, one blocking
+Status: **two D6 reviews complete. The owner hands the build to antigravity (Gemini) as builder, with this repo's Claude chat as the elephant, 2026-12-20.** Build brief: `docs/plans/07_plan_E7a_build_brief.md`. Rev 4.3 (2026-12-20): Gemini's spec edits from rev 4.2 got their own D6 review (Claude); its fixes are in the specs and here: GPU devices are open to every account, so each unit's device rules decide; `stfront` matches raw paths exactly and forwards what it matched; key delivery; the embedding check; SPM's secret-file mode as a deviation. Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (Claude, 2026-12-19, `docs/audits/plan_E7a_review1_claude.md`): passes with changes, one blocking
 finding. Rev 4 folds in that finding and the eight others with the owner's answers (section
 "Review of rev 3"). Rev 4.1 (owner, 2026-12-19): users can't upload or import into
 SillyTavern; new content comes only through aiserver (P4). Rev 4.2 (2026-12-19): folds in the outside D6 review (Gemini, `docs/audits/plan_E7a_review2_gemini.md`: LGTM with changes, zero blocking findings, seven should-fix and one wording item; section "Review 2 of rev 4.1").
@@ -153,9 +153,15 @@ matched on AMDServer after the copy.
     SPM's replies flow.
   - Every service unit — **including `user@<spm_uid>.service` via a system drop-in**, so lingered rootless Postgres cannot bypass it — has `Requires=` and `After=egress-rules.service`, so if the rules aren't
     loaded, the services and rootless containers don't start (fail closed, S5-R8).
+- **No GPU access for services that don't need it (S5-R6).** The GPU devices are open to every
+  account on Fedora. So every unit except `llm-chat@` sets `PrivateDevices=yes`: the embedding
+  server, SPM's proxy and engine, Postgres's user unit, SillyTavern and `stfront`.
 
 **Check:**
 - `ss -tlnp` shows nothing new outside loopback, apart from 8000.
+- Run inside each service's unit (as `st`, `stfront`, `spm` and the embedding server), opening
+  `/dev/kfd` fails. Run inside `llm-chat@hauhau`, opening it works. This is re-run at STOP 3,
+  once the units exist.
 - `firewall-cmd --list-all` per zone matches the lists above (LAN SSH and Cockpit limited to aiserver's IP only), and `sshd -T` confirms password, keyboard-interactive and root logins are off.
 - A connection test as each account shows the allowed port open and the refused destinations
   closed: aiserver's LAN address, an internet address, and for `st` ports 5050, 4005, 5432, the model
@@ -168,13 +174,13 @@ matched on AMDServer after the copy.
 ### P2. The model server and model profiles
 
 - llama.cpp `llama-server` (the E5 ROCm build) and its `libllama`/`libggml*` shared libraries installed to root-owned `/usr/local/` (never executed out of `~amdserveradmin`'s `0700` home folder), running under `llm`.
-- **One chat profile active at a time.** Each profile is a systemd unit, `llm-chat@<profile>`, with `SupplementaryGroups=render video` so the headless `nologin` account can open `/dev/kfd` and `/dev/dri/renderD*` without a `logind` session.
+- **One chat profile active at a time.** Each profile is a systemd unit, `llm-chat@<profile>`, with `DevicePolicy=closed` and `DeviceAllow=` for exactly `/dev/kfd` and the two cards' `/dev/dri/renderD*`. On Fedora these devices are mode 0666, open to every local account (verified 2026-12-20, `environments/amdserver.md`), so group membership is not what grants access, and unit device rules are what keeps other services off the GPUs.
   A switch script stops the current profile and starts the next. Every profile serves on the same
   local port, under the same model name SPM is given, so SPM and SillyTavern need no change when
   the model is swapped.
 - **Embeddings run on the CPU:** Qwen3-Embedding-0.6B Q8_0, as on aiserver, in its own unit with `PrivateDevices=yes` (no GPU device access, S2-R9), so
   both cards' VRAM goes to the chat model.
-- Both bind to 127.0.0.1, pass `--no-webui` (S2-R2), and require separate API keys (chat and embeddings, S2-R6) loaded via `--api-key-file` from `root`-owned secret files (or systemd `LoadCredential=`; never `--api-key` on the command line, and `root`-owned so SPM's `read_secret_file()` UID check passes).
+- Both bind to 127.0.0.1, pass `--no-webui` (S2-R2), and require separate API keys (chat and embeddings, S2-R6), delivered with systemd `LoadCredential=` (or a `root`-owned file readable by no other service account, S2-R18) and loaded with `--api-key-file`. Never `--api-key` on the command line.
 - `gpu-tune.service` (installed from `amdserver/e6/` to `/etc/systemd/system/` and `/usr/local/sbin/`) runs first, and `llm-chat@<profile>` has `Requires=` and `After=gpu-tune.service` (S2-R19, S5-R18).
 
 **v0.1 profile: `hauhau`.**
@@ -223,6 +229,10 @@ tok/s):
   Postgres to accept connections before starting, and restart on failure.
 - **Full logging, as on aiserver.** Read only under E-D4's tool-free rule.
 - Admin page on, local only. The owner reaches it through an SSH port forward from aiserver.
+- **SPM's profile:** not `tester`, because the tester profile refuses to start with the admin
+  page on. Without it, SPM only warns about a secret file that others can read, so S1-C11's
+  fail-closed part is not met. The build checks every secret file's owner and mode itself, and
+  records S1-C11's fail-closed part as a deviation. The fix is an F2 item.
 - Outside providers off:
   - the shadow and judge providers (the old LAN box at :1234, which no longer exists);
   - the Chub `soji` provider.
@@ -232,7 +242,7 @@ tok/s):
 
 **Check:**
 - A test chat through the proxy with the owner's own test card gets a reply. Memory is written to
-  Postgres **with a non-null embedding vector** (confirming embeddings didn't 401 and fall back silently to text-only search), and the engine answers.
+  Postgres, **the stored memories from the test turn are embedded** (confirming embeddings didn't fail with 401 and fall back silently to text-only search, S1-C16), and the engine answers.
 - After a reboot, everything comes back with no one logged in.
 - `spm` reaches only its allowed ports (P1 test), and no secret appears in `ps` / `/proc/<pid>/cmdline`.
 - `spm_install_notes.md` exists, even if it says "no gaps".
@@ -261,7 +271,7 @@ tok/s):
     SillyTavern if needed. A script, `amdserver/e7/st_add_content.sh <user> <file>`, does the
     copy, sets ownership (`amdserveradmin:st`, read-only to `st`), and logs the file name, size and SHA-256.
   - **Layer 1, a front filter.** A small reverse proxy listens on `127.0.0.1:8000` and `<tailnet-ip>:8000` and
-    forwards to SillyTavern on `127.0.0.1:8001` (with response buffering disabled and streaming timeouts sized for long generations). Before matching, it canonicalizes the URL path (decoding `%xx`, rejecting encoded slashes or dot-segment traversal, stripping trailing slashes and lowercasing, matching Express's case-insensitive routing). It answers only an allowlist of exact `(METHOD, canonical_path)` pairs that chatting needs, and refuses everything else, including every upload, JSON/base64 content-write and import
+    forwards to SillyTavern on `127.0.0.1:8001` (with response buffering disabled and streaming timeouts sized for long generations). It matches the **raw** request path exactly (S3-R13's rule, applied here). Any path with percent-escapes, backslashes, dot-segments, repeated or trailing slashes, or a case different from the allowlisted form gets a generic not-found, and the path it forwards is exactly the one it matched. It never decodes, lowercases or rewrites a path before forwarding: matching one form and forwarding another is a known bypass. It answers only an allowlist of exact `(METHOD, path)` pairs that chatting needs, and refuses everything else, including every upload, JSON/base64 content-write and import
     route and any multipart body. Allowlist, not denylist, so a new import route in a later
     SillyTavern release is refused by default. The allowlist is built at build time from
     SillyTavern's routes and recorded in `amdserver/e7/`.
@@ -367,6 +377,9 @@ Once the household and testers have used AMDServer for a session without problem
   - documenting `EMBEDDING_API_KEY` / `EMBEDDING_API_KEY_FILE` in `README.md` and teaching `spm init` to honour `*_FILE` keys and separate-port embedding keys;
   - an install path for a named Python version that matches the lockfile;
   - Postgres readiness at start-up;
+  - a start-up embedding probe that alerts on failure (S1-R19); today embeddings degrade silently;
+  - refusing group- or other-readable secret files in every profile, not only `tester` (S1-R14,
+    S1-C11);
   - offline install notes;
   - whatever else `spm_install_notes.md` collects.
 - **F3. Question for the specs: what kind of interface SPM is.** SPM is an **API**: an

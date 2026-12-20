@@ -1,6 +1,6 @@
 # S8: Rebuild and supply chain
 
-Version 0.2 (draft), 2026-12-19.
+Version 0.3 (draft), 2026-12-20.
 
 ## 1. Purpose and boundary
 
@@ -36,7 +36,7 @@ Pinning and verification
   source at a full commit id; container base images by digest; language dependencies by hash,
   locked and fetched for the target host's exact interpreter version, ABI and platform when staged
   on another machine; multi-file staged trees packaged as a single hash-verified archive that
-  preserves symbolic links; model files by SHA-256 checked against the publisher's own published
+  preserves symbolic links and is extracted with every link target confined to the tree; model files by SHA-256 checked against the publisher's own published
   hashes.
 - **S8-R7** Model files MUST reach the host on the install media or another offline path, not
   downloaded by the host.
@@ -81,6 +81,8 @@ Builds every other spec's expression.
 
 ## 8. Changelog
 
+- 0.3 (2026-12-20): staged archives extracted with link targets confined to the tree (R6), from
+  the Claude D6 review of 0.2.
 - 0.2 (2026-12-19): target-ABI dependency locking and single-archive hash verification for
   off-host staged trees (R6, C5) from E7a D6 review 2.
 - 0.1 (2026-12-18): first draft from plan E rev 3, decisions E-D5 and steps 8 and 9a, and its D6

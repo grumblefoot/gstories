@@ -1,6 +1,6 @@
 # Environment: AMDServer
 
-Version 0.2 (draft), 2026-12-19. Facts, capabilities and limits of this machine. Specs don't
+Version 0.3 (draft), 2026-12-20. Facts, capabilities and limits of this machine. Specs don't
 change for it; builders use it to choose how to meet them.
 
 ## Hardware
@@ -21,14 +21,19 @@ fix (findings: amdgpu VFCT) until a distribution kernel carries it: either a ker
 fixed version or a pinned patched build (S8 decides).
 
 Platform mechanics that expressions on this host must account for:
-- **GPU access for headless service accounts (S2-R7, S2-R9):** `nologin` systemd services get no
-  `systemd-logind` `uaccess` ACLs on `/dev/kfd` or `/dev/dri/renderD*`. GPU units need
-  `SupplementaryGroups=render video` and binaries/libraries installed under `/usr/local/` (never a
-  `0700` admin home directory); CPU-only embedding units set `PrivateDevices=yes`.
-- **ROCm `llama-server` flags and spill detection (S2-R2, S2-R18, S2-R19):** `llama.cpp` v1.1.1
-  defaults to `--fit on` (silently offloading to host RAM) and enables its built-in WebUI. Units
-  must pass `--fit off -fa on --no-webui` and `--api-key-file`, depend on `gpu-tune.service`
-  (S5-R18), and check `/sys/bus/pci/devices/0000:{0c,0f}:00.0/mem_info_gtt_used` alongside VRAM so
+- **GPU devices are open to every local identity (S2-R9, S5-R6). Verified 2026-12-20:**
+  `/dev/kfd` and `/dev/dri/renderD*` are mode 0666, group `render`, set by systemd's default udev
+  rules (`50-udev-default.rules`), on both AMDServer and aiserver. So group membership grants
+  nothing extra, and any service can open the GPUs unless its unit forbids it.
+  - Every non-GPU unit sets `PrivateDevices=yes` (or `DevicePolicy=closed`).
+  - GPU units set `DevicePolicy=closed` with `DeviceAllow=` for exactly `/dev/kfd` and their own
+    `/dev/dri/renderD*`.
+  - Binaries and libraries go under `/usr/local/`, never a `0700` admin home directory.
+- **ROCm `llama-server` flags and spill detection (S2-R2, S2-R18, S2-R19, S2-R20):** `llama.cpp`
+  v1.1.1 defaults to `--fit on`, which silently offloads to host RAM. Verified from the E5
+  results. It also enables a built-in WebUI. Units pass `--fit off -fa on --no-webui` and
+  `--api-key-file`; `--no-webui` and `--api-key-file` are belief, to be confirmed against the
+  build's `--help`. Units depend on `gpu-tune.service` (S5-R18), and check `/sys/bus/pci/devices/0000:{0c,0f}:00.0/mem_info_gtt_used` alongside VRAM so
   ROCm GTT spill to system RAM is caught.
 - **Lingered rootless Podman and egress fail-closed (S5-R8):** lingering starts `user@<uid>.service`
   independently of system units; a system drop-in on `user@<uid>.service` is needed so rootless
@@ -36,9 +41,16 @@ Platform mechanics that expressions on this host must account for:
 - **Unmanaged `tailscale0` and firewalld (S5-R9):** `tailscale0` is a TUN device outside
   NetworkManager; restarting `tailscaled` recreates it and can drop its firewalld zone unless
   `tailscaled.service` re-applies the zone on start (or the zone binds the tailnet source prefixes).
-- **Off-host Python staging (S8-R6):** when wheels are staged from a machine running an older
-  Fedora/Python release, dependency resolution and wheel downloads must pin `--python-version 3.14`
-  (`cp314`, `manylinux_2_28_x86_64`, `--only-binary=:all:`).
+  **Belief, to be confirmed by a restart test:** a permanent firewalld binding by interface name
+  may survive the device being recreated, and only a runtime-only binding is lost.
+- **Off-host Python staging (S8-R6):** pin the target's ABI whatever the staging machine's Python
+  is: `--python-version 3.14` (`cp314`, `manylinux_2_28_x86_64`, `--only-binary=:all:`).
+  aiserver also runs Python 3.14 today, but the pins keep that from mattering.
+- **SPM secret files (S1-R14, S1-C11). Verified in SPM's `proxy/core/secret_files.py`:** SPM
+  always refuses a secret file with the wrong owner. But it refuses a group- or other-readable one
+  only with `SPM_PROFILE=tester`; otherwise it only warns. Without that profile, S1-C11's
+  fail-closed part fails. Either run with the tester profile, or record the deviation and hand
+  the fix to SPM.
 
 ## Capabilities (findings)
 

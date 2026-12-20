@@ -66,7 +66,8 @@ Records contain no secrets, chat content, IPs, MACs, serials or household detail
 Specs evolve. A change:
 
 - bumps the spec's version (major when a requirement is added, removed or tightened; minor for
-  wording and checks that prove the same thing);
+  wording and checks that prove the same thing). While a spec is a draft (0.x), every change bumps
+  the minor version; the major/minor rule applies from 1.0;
 - never reuses a requirement or check number; a removed one is marked "retired";
 - is reviewed like any plan increment (plan D, D6) and committed after the owner's go;
 - is recorded in the changelog with the reason.

@@ -1,6 +1,6 @@
 # S1: SPM roleplay service
 
-Version 0.2 (draft), 2026-12-19.
+Version 0.3 (draft), 2026-12-20.
 
 ## 1. Purpose and boundary
 
@@ -59,10 +59,10 @@ Model use
 - **S1-R9** SHOULD cap reply length per request. (The binding cap is S2's; this one gives clients
   a clean answer.)
 - **S1-R18** When chat completions and embeddings use separate channels or ports, SPM MUST
-  authenticate explicitly to each one rather than assuming a shared origin. Subsystems designed to
-  degrade gracefully on transient outages (such as vector embeddings falling back to text search)
-  MUST still be verified end-to-end at start-up and in checks, so an authentication or
-  configuration failure cannot pass silently.
+  authenticate explicitly to each one rather than assuming a shared origin.
+- **S1-R19** A subsystem that degrades silently (for example embeddings falling back to text
+  search) MUST be probed at start-up, its failure MUST alert the owner, and it MUST NOT pass
+  checks while degraded.
 
 Data and logs
 - **S1-R10** Chat text MUST NOT be written to service logs or system logs. Content kept for the
@@ -108,7 +108,7 @@ Secrets and build
 | S1-C13 | R16 | With each protection removed in turn, SPM refuses to start. |
 | S1-C14 | all | After a stop and a reboot, every check above still passes. |
 | S1-C15 | R17 | An instance pushed past each limit is held or stopped; other instances and the host keep working. |
-| S1-C16 | R18 | After a test turn with separate chat and embedding channels, stored memory rows contain a non-null embedding vector (not a silent text-only fallback), and a wrong or missing embedding credential fails the check. |
+| S1-C16 | R18, R19 | After a test turn with separate chat and embedding channels, the stored memories from that turn are embedded (not a silent text-only fallback). With a wrong or missing embedding credential, the start-up probe fails and alerts, and this check fails. |
 
 ## 6. Interfaces
 
@@ -126,8 +126,11 @@ Secrets and build
 
 ## 8. Changelog
 
-- 0.2 (2026-12-19): explicit API-only boundary and route exclusion (R3); explicit embedding-channel
-  authentication and anti-silent-degradation check (R18, C16); secret-file ownership fail-closed
-  rule (R14, C11) from E7a D6 review 2.
+- 0.3 (2026-12-20): split R18 into R18 (explicit channel authentication) and R19 (start-up probe
+  and alert for silently degrading subsystems); C16 reworded; from the Claude D6 review of 0.2.
+- 0.2 (2026-12-19): API-only boundary (owner's decision, 2026-12-19: SPM is an API, not an MCP
+  server or agent) and route exclusion (R3); explicit embedding-channel authentication and
+  anti-silent-degradation check (R18, C16); secret-file ownership fail-closed rule (R14, C11);
+  from E7a D6 review 2.
 - 0.1 (2026-12-18): first draft, from plan E step 7 rev 2.1 and its D6 review; one instance
   per key (owner).
