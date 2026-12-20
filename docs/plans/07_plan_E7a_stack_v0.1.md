@@ -1,8 +1,9 @@
-# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4, 2026-12-19)
+# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.1, 2026-12-19)
 
 Status: **on hold for the outside (non-Claude) review**; nothing is built until it gives LGTM and the owner gives the go. Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (2026-12-19): passes with changes, one blocking
 finding. Rev 4 folds in that finding and the eight others with the owner's answers (section
-"Review of rev 3"). Nothing here is built until the owner's go.
+"Review of rev 3"). Rev 4.1 (owner, 2026-12-19): users can't upload or import into
+SillyTavern; new content comes only through aiserver (P4). Nothing here is built until the owner's go.
 
 ## Why
 
@@ -41,12 +42,12 @@ the section "What this step defers" lists what is left out.
 **Two kinds of account on AMDServer:**
 - **The admin account** (`amdserveradmin`, with sudo). aiserver controls it over SSH and makes
   every change through it.
-- **Service accounts without root, sudo or a login** (`llm`, `spm`, `st`). They hold the running
+- **Service accounts without root, sudo or a login** (`llm`, `spm`, `st`, `stfront`). They hold the running
   services. Someone who breaks in through SillyTavern lands in `st` only: not root, not the admin
   account, and with no way to reach the internet.
 
 **Each link sees only its neighbours:**
-- the tailnet reaches SillyTavern;
+- the tailnet reaches the front filter, which passes only chat requests to SillyTavern;
 - SillyTavern reaches SPM's API;
 - SPM reaches its engine, its database and the model;
 - the model reaches nothing.
@@ -128,7 +129,7 @@ matched on AMDServer after the copy.
   is open to the whole LAN in the `FedoraServer` zone.
 - New firewalld zone `tailnet` for `tailscale0`, allowing only 8000/tcp (SillyTavern). No ssh and
   no cockpit in it.
-- **Service accounts** `llm`, `spm` and `st`:
+- **Service accounts** `llm`, `spm`, `st` and `stfront` (the front filter, P4):
   - no login shell, not in `wheel`, no sudo;
   - SSH allows only `amdserveradmin` (`AllowUsers`);
   - `spm` gets subuid and subgid ranges and lingering, for rootless podman that starts at boot.
@@ -136,6 +137,7 @@ matched on AMDServer after the copy.
 
   | Account | May connect to | Nothing else, in particular |
   |---|---|---|
+  | `stfront` | 127.0.0.1, port 8001 (SillyTavern) | everything else |
   | `st` | 127.0.0.1 and ::1, port 5050 (SPM's API) | SPM's engine (4005), Postgres, the model, sshd, Cockpit, the LAN, the tailnet, the internet |
   | `spm` | 127.0.0.1 and ::1, ports 4005 (engine), 5432 (Postgres) and the two model ports | the LAN, the tailnet, the internet |
   | `llm` | no new connections at all | |
@@ -244,17 +246,36 @@ tok/s):
   Install gaps go in the same notes file.
 - Under `st`, as a systemd unit that runs `node server.js` directly. The stock start script runs
   `npm install` on every start, which would try to reach the internet.
-- Listens on port 8000. Whitelist: 127.0.0.1 and 100.64.0.0/10. The forwarded-address whitelist
+- SillyTavern listens on 127.0.0.1:8001 only. The front filter (below), in its own account
+  `stfront`, listens on 8000 and is the only thing the tailnet reaches. SillyTavern's whitelist:
+  127.0.0.1 only, since every request now arrives from the filter. The forwarded-address whitelist
   is off (`enableForwardedWhitelist: false`), so an `X-Forwarded-For` header can't get round the
   whitelist.
 - User accounts on: an admin account (the password made fresh) and one account per household
   member and tester, without passwords as now. Each account's context is set (P2).
 - Its API connection points at SPM on 127.0.0.1:5050.
-- Cards and other content: imported as files. SillyTavern can't fetch from the internet (P1,
-  E-D8).
-  - Users uploading files from their own tablets and phones is still possible, as it is on
-    aiserver today. The approved route for shared content is the E-D8 one: inspected on aiserver,
-    then exported.
+- **No uploads or imports by users (owner, 2026-12-19).** Users can't add files to SillyTavern on
+  AMDServer: no cards, lorebooks, chats, presets, images, backgrounds, sprites, assets or
+  extensions, from their devices or from a URL. Typing and pasting text into a chat stays: that
+  is the service itself.
+  - **New content goes only through aiserver (E-D8).** A user asks; the file is inspected on
+    aiserver under the E-D4 reading rule (by the owner, or in a tool-free session); then the admin
+    account copies it into that user's SillyTavern data folder on AMDServer and restarts
+    SillyTavern if needed. A script, `amdserver/e7/st_add_content.sh <user> <file>`, does the
+    copy, sets ownership, and logs the file name, size and SHA-256.
+  - **Layer 1, a front filter.** A small reverse proxy listens on the tailnet side of 8000 and
+    forwards to SillyTavern, which moves to 127.0.0.1. It answers only an allowlist of the
+    requests that chatting needs, and refuses everything else, including every upload and import
+    route and any multipart body. Allowlist, not denylist, so a new import route in a later
+    SillyTavern release is refused by default. The allowlist is built at build time from
+    SillyTavern's routes and recorded in `amdserver/e7/`.
+  - **Layer 2, inside SillyTavern.** SillyTavern's upload staging folder isn't writable by `st`,
+    so a multipart upload that got past the filter still fails. (Belief, to verify at build:
+    SillyTavern's file uploads all pass through one staging folder.) The household and tester
+    accounts aren't SillyTavern admins, so they can't install extensions or change server
+    settings.
+  - Whatever can't be blocked cleanly at the build (a route chatting really needs that also
+    takes a file) is listed in the install notes and brought to the owner before go.
 - Downloads SillyTavern tries at runtime (for example Transformers.js models) fail closed. Each
   one is recorded as an install gap. If one is needed, it's staged on aiserver.
 - No LAN zone opening for 8000: only `tailnet` allows it.
@@ -264,6 +285,12 @@ tok/s):
 - Over SSH forward, SillyTavern loads and a user account can chat through SPM, with the extension
   active.
 - Setting a SillyTavern account's API address to `http://127.0.0.1:4005` fails.
+- From a tablet, signed in as a household account, each of these fails: importing a card, a
+  lorebook and a chat; uploading an image, an avatar and a background; importing from a URL.
+  Chatting and swiping still work.
+- The same uploads sent straight to SillyTavern on 127.0.0.1 (skipping the filter, from the admin
+  account) also fail, which proves layer 2.
+- A card copied in with `st_add_content.sh` shows up for that user only.
 
 ### P5. Tailscale
 
@@ -377,7 +404,7 @@ Once the household and testers have used AMDServer for a session without problem
 - Agents with passwordless sudo on AMDServer can reach household and tester data. The reading
   rule in E-D4 keeps its content out of tool-using sessions. That rule is a habit and a tripwire,
   not a wall.
-- Users can still upload files they downloaded on their own devices, as today.
+- Users can still type or paste text into a chat. That is the service; it is not blockable.
 
 ## Review of rev 3 (D6, 2026-12-19)
 
