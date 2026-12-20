@@ -154,7 +154,7 @@ rebuilds the box from that recipe, moves it to the isolated network, and only th
 tunnel. **The tunnel never runs while AMDServer is on the home LAN**: anyone who got in through it
 would sit next to aiserver and the household's machines.
 
-7. **SPM on the box (home LAN).** Container, its own account. SPM reaches the model server over
+7. **SPM on the box (home LAN).** Refined 2026-12-19 as step 7a, stack v0.1: `docs/plans/07_plan_E7a_stack_v0.1.md` (the household and testers move here; on hold for the outside review). Container, its own account. SPM reaches the model server over
    its own podman network or a Unix socket, not over shared 127.0.0.1 (loopback is not a boundary
    between accounts), and has no internet access; any SPM feature that fetches URLs is turned off.
    The model server keeps its own account and no outbound network. Model and settings from E5/E6
