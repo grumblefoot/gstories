@@ -1,6 +1,6 @@
 # S3: Key service (host gateway)
 
-Version 0.2 (draft), 2026-12-18.
+Version 0.3 (draft), 2026-12-19.
 
 ## 1. Purpose and boundary
 
@@ -76,7 +76,11 @@ Waking instances
 
 Routes, replies, logs
 - **S3-R13** MUST pass on only an allowlist of routes and methods (chat completions, model list,
-  and anything the owner adds) and drop everything else with a generic not-found.
+  and anything the owner adds) and drop everything else with a generic not-found. Before matching,
+  it MUST canonicalize the path (decoding percent-escapes, rejecting encoded path separators or
+  dot-segment traversal, and normalizing case and trailing slashes) so downstream router
+  normalization cannot bypass the allowlist, and MUST forward streaming replies without buffering
+  stalls.
 - **S3-R14** MUST strip headers and fields that could address internal services or identities.
 - **S3-R15** MUST return generic errors: no stack traces, versions, internal names, paths or
   addresses, no server banners.
@@ -105,7 +109,7 @@ Reach
 | S3-C8 | R10 | Oversized bodies are refused; a bad key sent with a valid edge credential is refused and alerts the owner. |
 | S3-C9 | R11 | A load test with the planned maximum of keys active: every wait per turn is within the bound. |
 | S3-C10 | R12 | A request to a stopped instance wakes it and is answered within the start bound; many simultaneous wakes are capped. |
-| S3-C11 | R13, R14, R15 | Every route outside the allowlist returns the generic not-found; internal-addressing headers don't reach the instance; errors carry none of the forbidden details. |
+| S3-C11 | R13, R14, R15 | Every route outside the allowlist — including mixed-case, percent-encoded, dot-segment and trailing-slash variants — returns the generic not-found; streaming replies arrive incrementally without buffering stalls; internal-addressing headers don't reach the instance; errors carry none of the forbidden details. |
 | S3-C12 | R16 | Logs contain only the enumerated fields; a canary key, path and header are absent. |
 | S3-C13 | R17, R18 | Connections from anywhere but the tunnel client fail; the key service can reach only its listed destinations; with records missing, all requests are refused. |
 
@@ -123,6 +127,8 @@ Reach
 
 ## 8. Changelog
 
+- 0.3 (2026-12-19): path canonicalization before route allowlist matching and unbuffered streaming
+  pass-through (R13, C11) from E7a D6 review 2.
 - 0.2 (2026-12-18): renamed "key service" to match the owner's flow; two credentials; host is the
   key authority; slot definition; wake path; enumerated logs (D6 review of the spec set).
 - 0.1 (2026-12-18): first draft.

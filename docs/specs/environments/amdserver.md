@@ -1,6 +1,6 @@
 # Environment: AMDServer
 
-Version 0.1 (draft), 2026-12-18. Facts, capabilities and limits of this machine. Specs don't
+Version 0.2 (draft), 2026-12-19. Facts, capabilities and limits of this machine. Specs don't
 change for it; builders use it to choose how to meet them.
 
 ## Hardware
@@ -16,9 +16,29 @@ change for it; builders use it to choose how to meet them.
 
 ## Software (test phase)
 
-Fedora Server 45, headless; SELinux enforcing; firewalld; Podman. The second card needs a kernel
+Fedora Server 45, headless (`python3.14`); SELinux enforcing; firewalld; Podman. The second card needs a kernel
 fix (findings: amdgpu VFCT) until a distribution kernel carries it: either a kernel at or past the
 fixed version or a pinned patched build (S8 decides).
+
+Platform mechanics that expressions on this host must account for:
+- **GPU access for headless service accounts (S2-R7, S2-R9):** `nologin` systemd services get no
+  `systemd-logind` `uaccess` ACLs on `/dev/kfd` or `/dev/dri/renderD*`. GPU units need
+  `SupplementaryGroups=render video` and binaries/libraries installed under `/usr/local/` (never a
+  `0700` admin home directory); CPU-only embedding units set `PrivateDevices=yes`.
+- **ROCm `llama-server` flags and spill detection (S2-R2, S2-R18, S2-R19):** `llama.cpp` v1.1.1
+  defaults to `--fit on` (silently offloading to host RAM) and enables its built-in WebUI. Units
+  must pass `--fit off -fa on --no-webui` and `--api-key-file`, depend on `gpu-tune.service`
+  (S5-R18), and check `/sys/bus/pci/devices/0000:{0c,0f}:00.0/mem_info_gtt_used` alongside VRAM so
+  ROCm GTT spill to system RAM is caught.
+- **Lingered rootless Podman and egress fail-closed (S5-R8):** lingering starts `user@<uid>.service`
+  independently of system units; a system drop-in on `user@<uid>.service` is needed so rootless
+  containers require and start after the host's egress nftables unit.
+- **Unmanaged `tailscale0` and firewalld (S5-R9):** `tailscale0` is a TUN device outside
+  NetworkManager; restarting `tailscaled` recreates it and can drop its firewalld zone unless
+  `tailscaled.service` re-applies the zone on start (or the zone binds the tailnet source prefixes).
+- **Off-host Python staging (S8-R6):** when wheels are staged from a machine running an older
+  Fedora/Python release, dependency resolution and wheel downloads must pin `--python-version 3.14`
+  (`cp314`, `manylinux_2_28_x86_64`, `--only-binary=:all:`).
 
 ## Capabilities (findings)
 
@@ -55,7 +75,7 @@ when SPM runs here.
 
 | Phase | Network | Content | Edge |
 |---|---|---|---|
-| Test (plan E steps 1–8) | home network | owner's own test content only | none |
+| Test (plan E steps 1–8) | home network (no host internet access from step 7a; staged via the dev machine, E-D8) | owner test content (E1–E6); internal household and invited testers from step 7a, read only in tool-free sessions (E-D3, E-D4) | none |
 | Rebuild (9a) | wiped, rebuilt from the recipe | none | none |
 | Live (9b onward) | isolated network only (S4) | users' content | on at 9c |
 

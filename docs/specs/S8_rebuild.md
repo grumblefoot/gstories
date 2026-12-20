@@ -1,6 +1,6 @@
 # S8: Rebuild and supply chain
 
-Version 0.1 (draft), 2026-12-18.
+Version 0.2 (draft), 2026-12-19.
 
 ## 1. Purpose and boundary
 
@@ -33,8 +33,11 @@ The recipe
 
 Pinning and verification
 - **S8-R6** Every source MUST be pinned and verified: OS packages from signed repositories; service
-  source at a full commit id; container base images by digest; language dependencies by hash;
-  model files by SHA-256 checked against the publisher's own published hashes.
+  source at a full commit id; container base images by digest; language dependencies by hash,
+  locked and fetched for the target host's exact interpreter version, ABI and platform when staged
+  on another machine; multi-file staged trees packaged as a single hash-verified archive that
+  preserves symbolic links; model files by SHA-256 checked against the publisher's own published
+  hashes.
 - **S8-R7** Model files MUST reach the host on the install media or another offline path, not
   downloaded by the host.
 - **S8-R8** A kernel or driver fix the hardware needs MUST come from the distribution's kernel, or
@@ -63,7 +66,7 @@ Proof
 | S8-C2 | R2, R4 | The record shows the reviewed diff and the media hash checked by the owner. |
 | S8-C3 | R3 | The disk was wiped and the OS image's signature verified (recorded). |
 | S8-C4 | R5 | No dev-machine key, no password-free admin rights, no test files; Secure Boot and encryption on. |
-| S8-C5 | R6, R8 | Every running component matches its pin; model hashes match the publisher's; the kernel fix comes from a pinned source. |
+| S8-C5 | R6, R8 | Every running component matches its pin; staged language packages install offline with no index access on the target interpreter ABI, and staged archives verify by hash with symbolic links intact; model hashes match the publisher's; the kernel fix comes from a pinned source. |
 | S8-C6 | R7 | The host made no download of model files. |
 | S8-C7 | R10 | Every secret differs from the previous build's (compared by fingerprint, never by value). |
 | S8-C8 | R11, R12 | All checks pass and are recorded after the rebuild; a second rebuild passes the same. |
@@ -78,5 +81,7 @@ Builds every other spec's expression.
 
 ## 8. Changelog
 
+- 0.2 (2026-12-19): target-ABI dependency locking and single-archive hash verification for
+  off-host staged trees (R6, C5) from E7a D6 review 2.
 - 0.1 (2026-12-18): first draft from plan E rev 3, decisions E-D5 and steps 8 and 9a, and its D6
   review.

@@ -4,15 +4,15 @@ Generated from the specs; sorted. Numbers are never reused.
 
 ## [S1_spm_service.md](S1_spm_service.md)
 
-Requirements: S1-R1, S1-R2, S1-R3, S1-R4, S1-R5, S1-R6, S1-R7, S1-R8, S1-R9, S1-R10, S1-R11, S1-R12, S1-R13, S1-R14, S1-R15, S1-R16, S1-R17
+Requirements: S1-R1, S1-R2, S1-R3, S1-R4, S1-R5, S1-R6, S1-R7, S1-R8, S1-R9, S1-R10, S1-R11, S1-R12, S1-R13, S1-R14, S1-R15, S1-R16, S1-R17, S1-R18
 
-Checks: S1-C1, S1-C2, S1-C3, S1-C4, S1-C5, S1-C6, S1-C7, S1-C8, S1-C9, S1-C10, S1-C11, S1-C12, S1-C13, S1-C14, S1-C15
+Checks: S1-C1, S1-C2, S1-C3, S1-C4, S1-C5, S1-C6, S1-C7, S1-C8, S1-C9, S1-C10, S1-C11, S1-C12, S1-C13, S1-C14, S1-C15, S1-C16
 
 ## [S2_model_server.md](S2_model_server.md)
 
-Requirements: S2-R1, S2-R2, S2-R3, S2-R4, S2-R5, S2-R6, S2-R7, S2-R8, S2-R9, S2-R10, S2-R11, S2-R12, S2-R13, S2-R14, S2-R15, S2-R16, S2-R17
+Requirements: S2-R1, S2-R2, S2-R3, S2-R4, S2-R5, S2-R6, S2-R7, S2-R8, S2-R9, S2-R10, S2-R11, S2-R12, S2-R13, S2-R14, S2-R15, S2-R16, S2-R17, S2-R18, S2-R19
 
-Checks: S2-C1, S2-C2, S2-C3, S2-C4, S2-C5, S2-C6, S2-C7, S2-C8, S2-C9, S2-C10, S2-C11, S2-C12, S2-C13, S2-C14
+Checks: S2-C1, S2-C2, S2-C3, S2-C4, S2-C5, S2-C6, S2-C7, S2-C8, S2-C9, S2-C10, S2-C11, S2-C12, S2-C13, S2-C14, S2-C15
 
 ## [S3_key_service.md](S3_key_service.md)
 

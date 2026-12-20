@@ -1,9 +1,9 @@
-# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.1, 2026-12-19)
+# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.2, 2026-12-19)
 
-Status: **on hold for the outside (non-Claude) review**; nothing is built until it gives LGTM and the owner gives the go. Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (2026-12-19): passes with changes, one blocking
+Status: **two D6 reviews complete, awaiting the owner's go**; nothing here is built until the owner's go. Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (Claude, 2026-12-19, `docs/audits/plan_E7a_review1_claude.md`): passes with changes, one blocking
 finding. Rev 4 folds in that finding and the eight others with the owner's answers (section
 "Review of rev 3"). Rev 4.1 (owner, 2026-12-19): users can't upload or import into
-SillyTavern; new content comes only through aiserver (P4). Nothing here is built until the owner's go.
+SillyTavern; new content comes only through aiserver (P4). Rev 4.2 (2026-12-19): folds in the outside D6 review (Gemini, `docs/audits/plan_E7a_review2_gemini.md`: LGTM with changes, zero blocking findings, seven should-fix and one wording item; section "Review 2 of rev 4.1").
 
 ## Why
 
@@ -100,15 +100,15 @@ repo, then copied over by `scp`/`rsync` as `amdserveradmin`:
   `requirements.txt` says it is tested on 3.13 and 3.14. SPM's `requirements.lock` is built for
   the `python:3.13-slim` container, so it doesn't match. The steps:
   1. A hashed lock for Python 3.14 on Linux x86_64 is built on aiserver from `requirements.txt`,
-     with hashes from PyPI's listing.
-  2. The wheels are downloaded to match.
-  3. They are installed on AMDServer with `pip install --no-index --require-hashes`.
+     with hashes from PyPI's listing, explicitly targeting `--python-version 3.14 --platform manylinux_2_28_x86_64 --only-binary=:all:` (aiserver runs Fedora 44 while AMDServer runs Fedora 45, and SPM uses ABI-specific binary wheels).
+  2. The `cp314` wheels are downloaded to match.
+  3. They are installed on AMDServer with `pip install --no-index --find-links <wheel_dir> --require-hashes`.
 
   The mismatch is an install gap (P3) and goes to the SPM repo (follow-up F2).
 - **Postgres image:** `podman pull` by digest on aiserver, `podman save --format oci-archive`,
   copy, `podman load`. The image ID is compared on both sides. The unit sets `Pull=never`.
 - **SillyTavern:** the release tarball, fetched on aiserver. `npm ci` runs on aiserver in a clean
-  folder, with the same Node major version as AMDServer's, then the result is copied over. If a
+  folder, with the same Node major version as AMDServer's, and the built tree (with `node_modules/.bin` symlinks preserved) is packed into one archive on aiserver, hashed in `staged_hashes.txt`, copied over and unpacked on AMDServer (never `scp -r`). If a
   dependency needs a native build for Fedora 45, it's recorded as an install gap.
 - **The SPM extension for SillyTavern:** copied from the pinned SPM checkout into SillyTavern's
   extensions folder, not installed through SillyTavern's in-app installer (that runs `git clone`
@@ -125,26 +125,25 @@ matched on AMDServer after the copy.
 ### P1. Host preparation
 
 - LLMNR off (port 5355 listens on all interfaces today).
-- Cockpit allowed from aiserver's address only, as E-D4 already said. Today the `cockpit` service
-  is open to the whole LAN in the `FedoraServer` zone.
+- Cockpit and SSH on the LAN (`FedoraServer` zone) allowed from aiserver's address only, as E-D4 already said. Today the `cockpit` service
+  is open to the whole LAN in the `FedoraServer` zone, and `ssh` is open to the whole LAN.
 - New firewalld zone `tailnet` for `tailscale0`, allowing only 8000/tcp (SillyTavern). No ssh and
   no cockpit in it.
 - **Service accounts** `llm`, `spm`, `st` and `stfront` (the front filter, P4):
   - no login shell, not in `wheel`, no sudo;
-  - SSH allows only `amdserveradmin` (`AllowUsers`);
+  - SSH allows only `amdserveradmin` (`AllowUsers`), with `PasswordAuthentication no`, `KbdInteractiveAuthentication no` and `PermitRootLogin no` explicitly set and checked;
   - `spm` gets subuid and subgid ranges and lingering, for rootless podman that starts at boot.
 - **Outbound rules per account, by port (the "neighbours only" rule).** IPv4 and IPv6:
 
   | Account | May connect to | Nothing else, in particular |
   |---|---|---|
-  | `stfront` | 127.0.0.1, port 8001 (SillyTavern) | everything else |
-  | `st` | 127.0.0.1 and ::1, port 5050 (SPM's API) | SPM's engine (4005), Postgres, the model, sshd, Cockpit, the LAN, the tailnet, the internet |
+  | `stfront` | 127.0.0.1, ports 8001 (SillyTavern) and 5050 (SPM's API, via its local filter port 5051) | everything else |
+  | `st` | 127.0.0.1 and ::1, port 5051 (`stfront`'s API-only filter in front of SPM:5050) | SPM's raw 5050 (`/admin`, `/v1/memories/*`, `/v1/imports*`), SPM's engine (4005), Postgres, the model, sshd, Cockpit, the LAN, the tailnet, the internet |
   | `spm` | 127.0.0.1 and ::1, ports 4005 (engine), 5432 (Postgres) and the two model ports | the LAN, the tailnet, the internet |
   | `llm` | no new connections at all | |
 
-  This closes a path the review found and checked in SPM's code: SPM's engine has unauthenticated
-  admin routes (shutdown, rewind, snapshots), and a SillyTavern account could reach them by
-  setting its API address to the engine's port. Adding auth to the engine is SPM work (F2).
+  This closes two paths found in SPM's code: SPM's engine on 4005 has unauthenticated
+  admin routes (shutdown, rewind, snapshots), and SPM's proxy on 5050 mounts `/admin/*`, `/v1/memories/*`, `/v1/imports*` and `/openapi.json` when `SPM_PROFILE` isn't `tester`. Routing `st` through `127.0.0.1:5051` (which passes only `POST /v1/chat/completions` and `GET /v1/models` to `127.0.0.1:5050`) ensures `st` sees only the two chat API routes (S1-R3). Hardening the engine and non-tester route separation is SPM work (F2).
 - **How the rules are loaded, so nothing wipes them:**
   - The rules live in their own table, `table inet egress`. A dedicated unit, `egress-rules.service`,
     loads it from a file that creates, deletes and redefines only that table. It never flushes the
@@ -152,36 +151,36 @@ matched on AMDServer after the copy.
     `flush ruleset`, which would wipe firewalld's and Tailscale's rules.
   - `ct state established,related accept` comes first, so SillyTavern can answer the tablets and
     SPM's replies flow.
-  - Every service unit has `Requires=` and `After=egress-rules.service`, so if the rules aren't
-    loaded, the services don't start (fail closed, S5-R8).
+  - Every service unit — **including `user@<spm_uid>.service` via a system drop-in**, so lingered rootless Postgres cannot bypass it — has `Requires=` and `After=egress-rules.service`, so if the rules aren't
+    loaded, the services and rootless containers don't start (fail closed, S5-R8).
 
 **Check:**
 - `ss -tlnp` shows nothing new outside loopback, apart from 8000.
-- `firewall-cmd --list-all` per zone matches the lists above.
+- `firewall-cmd --list-all` per zone matches the lists above (LAN SSH and Cockpit limited to aiserver's IP only), and `sshd -T` confirms password, keyboard-interactive and root logins are off.
 - A connection test as each account shows the allowed port open and the refused destinations
-  closed: aiserver's LAN address, an internet address, and for `st` ports 4005, 5432, the model
+  closed: aiserver's LAN address, an internet address, and for `st` ports 5050, 4005, 5432, the model
   ports, 22 and 9090.
 - A connection attempt from inside the Postgres container to an internet address and to
   aiserver is refused. This proves the account rules hold for rootless podman's network helper.
-- The `egress` table is still loaded after a reboot, after `firewall-cmd --reload` and after
-  `systemctl restart tailscaled`.
+- With `egress-rules.service` forced to fail, none of `llm`, `spm`, `user@<spm_uid>.service` (rootless Postgres), `st` or `stfront` starts; restoring `egress-rules.service` lets them start cleanly.
+- The `egress` table is still loaded after a reboot and after `firewall-cmd --reload` (and after `systemctl restart tailscaled`, checked once Tailscale is installed in P5).
 
 ### P2. The model server and model profiles
 
-- llama.cpp `llama-server`, the ROCm build already on the box (E5), under `llm`.
-- **One chat profile active at a time.** Each profile is a systemd unit, `llm-chat@<profile>`.
+- llama.cpp `llama-server` (the E5 ROCm build) and its `libllama`/`libggml*` shared libraries installed to root-owned `/usr/local/` (never executed out of `~amdserveradmin`'s `0700` home folder), running under `llm`.
+- **One chat profile active at a time.** Each profile is a systemd unit, `llm-chat@<profile>`, with `SupplementaryGroups=render video` so the headless `nologin` account can open `/dev/kfd` and `/dev/dri/renderD*` without a `logind` session.
   A switch script stops the current profile and starts the next. Every profile serves on the same
   local port, under the same model name SPM is given, so SPM and SillyTavern need no change when
   the model is swapped.
-- **Embeddings run on the CPU:** Qwen3-Embedding-0.6B Q8_0, as on aiserver, in its own unit, so
+- **Embeddings run on the CPU:** Qwen3-Embedding-0.6B Q8_0, as on aiserver, in its own unit with `PrivateDevices=yes` (no GPU device access, S2-R9), so
   both cards' VRAM goes to the chat model.
-- Both bind to 127.0.0.1 and require an API key, in a file readable by `llm` and `spm` only.
-- `gpu-tune` runs first.
+- Both bind to 127.0.0.1, pass `--no-webui` (S2-R2), and require separate API keys (chat and embeddings, S2-R6) loaded via `--api-key-file` from `root`-owned secret files (or systemd `LoadCredential=`; never `--api-key` on the command line, and `root`-owned so SPM's `read_secret_file()` UID check passes).
+- `gpu-tune.service` (installed from `amdserver/e6/` to `/etc/systemd/system/` and `/usr/local/sbin/`) runs first, and `llm-chat@<profile>` has `Requires=` and `After=gpu-tune.service` (S2-R19, S5-R18).
 
 **v0.1 profile: `hauhau`.**
 - HauhauCS Gemma 4 26B-A4B Uncensored Balanced Q4_K_M, ROCm split over both cards.
 - **Full context, set at every layer:**
-  - llama-server with `--parallel 1` (one slot, so the context isn't divided), q8_0 KV cache as in
+  - llama-server with `--parallel 1` (one slot, so the context isn't divided), `-fa on`, `--fit off` (so v1.1.1 doesn't silently offload to host RAM), q8_0 KV cache as in
     E5, and the context set to 262,144. E5 loaded every MoE model at 262k, but HauhauCS Q4_K_M at
     262k wasn't measured. If it doesn't fit with no spill to system RAM, use the largest context
     that does, and record it.
@@ -198,10 +197,9 @@ tok/s):
 - Two copies, one per card, for several users at once. That belongs with the backend gate in v1.0.
 
 **Check:**
-- `hauhau` starts. `/props` and the start-up log show one slot with the full context and no spill
-  to system RAM. It answers a test request.
+- `hauhau` starts under `llm` with `gpu-tune.service` active. `/props`, the start-up log and `/sys/bus/pci/devices/0000:{0c,0f}:00.0/mem_info_gtt_used` confirm one slot with the full context and no GTT/host-RAM spill. It answers a test request, and the WebUI route is disabled.
 - The switch script stops and starts a profile cleanly (tested by restarting `hauhau`).
-- A request without the key is refused.
+- Requests without a key (or with the wrong service's key) to chat and embedding ports are refused, and no key appears in `/proc/<pid>/cmdline`.
 - `llm` cannot start any connection: not to the internet, the LAN, the tailnet or loopback.
 - The units start at boot with the default profile.
 
@@ -230,14 +228,13 @@ tok/s):
   - the Chub `soji` provider.
 
   No outside API key is copied to AMDServer.
-- Secrets (database password, admin password, model API key) are made fresh on AMDServer, in files
-  readable by `spm` only. None comes from aiserver; none goes into git.
+- Secrets (database password, admin password, chat model API key, embedding model API key) are made fresh on AMDServer, stored in `root`-owned secret files (or delivered via systemd `LoadCredential=` / Podman secrets / a `0600` `--env-file` for Postgres — never `-e` on a command line). Both `BACKEND_API_KEY_FILE` and `EMBEDDING_API_KEY_FILE` are set explicitly (SPM only sends `BACKEND_API_KEY` to `EMBEDDING_URL` when both share an origin, and `README.md` / `spm init` omit `EMBEDDING_API_KEY_FILE`; recorded in `spm_install_notes.md`). None comes from aiserver; none goes into git.
 
 **Check:**
 - A test chat through the proxy with the owner's own test card gets a reply. Memory is written to
-  Postgres and the engine answers.
+  Postgres **with a non-null embedding vector** (confirming embeddings didn't 401 and fall back silently to text-only search), and the engine answers.
 - After a reboot, everything comes back with no one logged in.
-- `spm` reaches only its allowed ports (P1 test).
+- `spm` reaches only its allowed ports (P1 test), and no secret appears in `ps` / `/proc/<pid>/cmdline`.
 - `spm_install_notes.md` exists, even if it says "no gaps".
 
 ### P4. SillyTavern for the household and the testers
@@ -247,13 +244,13 @@ tok/s):
 - Under `st`, as a systemd unit that runs `node server.js` directly. The stock start script runs
   `npm install` on every start, which would try to reach the internet.
 - SillyTavern listens on 127.0.0.1:8001 only. The front filter (below), in its own account
-  `stfront`, listens on 8000 and is the only thing the tailnet reaches. SillyTavern's whitelist:
+  `stfront`, listens on `127.0.0.1:8000` (for P4's SSH-forward check before Tailscale is installed) and on `<tailnet-ip>:8000` (using `IP_FREEBIND` / `FreeBind=yes` so boot order against `tailscaled` can't fail the bind), and is the only thing the tailnet reaches. SillyTavern's whitelist:
   127.0.0.1 only, since every request now arrives from the filter. The forwarded-address whitelist
-  is off (`enableForwardedWhitelist: false`), so an `X-Forwarded-For` header can't get round the
+  is off (`enableForwardedWhitelist: false`), and `stfront` strips incoming `X-Forwarded-For`, so a header can't get round the
   whitelist.
 - User accounts on: an admin account (the password made fresh) and one account per household
   member and tester, without passwords as now. Each account's context is set (P2).
-- Its API connection points at SPM on 127.0.0.1:5050.
+- Its API connection points at `stfront`'s local SPM filter on `127.0.0.1:5051`, which forwards only `POST /v1/chat/completions` and `GET /v1/models` to SPM on `127.0.0.1:5050` (keeping SPM's `/admin/*`, `/v1/memories/*`, `/v1/imports*` and `/openapi.json` unreachable from `st`).
 - **No uploads or imports by users (owner, 2026-12-19).** Users can't add files to SillyTavern on
   AMDServer: no cards, lorebooks, chats, presets, images, backgrounds, sprites, assets or
   extensions, from their devices or from a URL. Typing and pasting text into a chat stays: that
@@ -262,39 +259,36 @@ tok/s):
     aiserver under the E-D4 reading rule (by the owner, or in a tool-free session); then the admin
     account copies it into that user's SillyTavern data folder on AMDServer and restarts
     SillyTavern if needed. A script, `amdserver/e7/st_add_content.sh <user> <file>`, does the
-    copy, sets ownership, and logs the file name, size and SHA-256.
-  - **Layer 1, a front filter.** A small reverse proxy listens on the tailnet side of 8000 and
-    forwards to SillyTavern, which moves to 127.0.0.1. It answers only an allowlist of the
-    requests that chatting needs, and refuses everything else, including every upload and import
+    copy, sets ownership (`amdserveradmin:st`, read-only to `st`), and logs the file name, size and SHA-256.
+  - **Layer 1, a front filter.** A small reverse proxy listens on `127.0.0.1:8000` and `<tailnet-ip>:8000` and
+    forwards to SillyTavern on `127.0.0.1:8001` (with response buffering disabled and streaming timeouts sized for long generations). Before matching, it canonicalizes the URL path (decoding `%xx`, rejecting encoded slashes or dot-segment traversal, stripping trailing slashes and lowercasing, matching Express's case-insensitive routing). It answers only an allowlist of exact `(METHOD, canonical_path)` pairs that chatting needs, and refuses everything else, including every upload, JSON/base64 content-write and import
     route and any multipart body. Allowlist, not denylist, so a new import route in a later
     SillyTavern release is refused by default. The allowlist is built at build time from
     SillyTavern's routes and recorded in `amdserver/e7/`.
-  - **Layer 2, inside SillyTavern.** SillyTavern's upload staging folder isn't writable by `st`,
-    so a multipart upload that got past the filter still fails. (Belief, to verify at build:
-    SillyTavern's file uploads all pass through one staging folder.) The household and tester
+  - **Layer 2, inside SillyTavern.** Both SillyTavern's multipart upload staging folder AND all non-chat content folders (`characters/`, `worlds/`, `backgrounds/`, `User Avatars/`, `assets/`, `sprites/`, `extensions/` per user, plus global `public/scripts/extensions/`) are owned by `amdserveradmin:st` and read-only to `st` (leaving only `chats/`, `thumbnails/` and `settings.json` writable by `st`, verified at build), so both multipart uploads and JSON/base64 file-write routes (`/api/worldinfo/edit`, `/api/images/upload`, file-less `/api/characters/create`) still fail if they ever got past the filter. The household and tester
     accounts aren't SillyTavern admins, so they can't install extensions or change server
     settings.
   - Whatever can't be blocked cleanly at the build (a route chatting really needs that also
-    takes a file) is listed in the install notes and brought to the owner before go.
+    takes a file, or a folder SillyTavern refuses to run without writing) is listed in the install notes and brought to the owner before go.
 - Downloads SillyTavern tries at runtime (for example Transformers.js models) fail closed. Each
   one is recorded as an install gap. If one is needed, it's staged on aiserver.
-- No LAN zone opening for 8000: only `tailnet` allows it.
+- No LAN zone opening for 8000: only `tailnet` allows it (and `stfront` does not bind the LAN IP).
 
 **Check:**
 - From aiserver over the LAN, port 8000 is refused.
-- Over SSH forward, SillyTavern loads and a user account can chat through SPM, with the extension
+- Over SSH forward to `127.0.0.1:8000`, SillyTavern loads through `stfront` and a user account can stream a chat reply through `127.0.0.1:5051` → SPM, with the extension
   active.
-- Setting a SillyTavern account's API address to `http://127.0.0.1:4005` fails.
-- From a tablet, signed in as a household account, each of these fails: importing a card, a
-  lorebook and a chat; uploading an image, an avatar and a background; importing from a URL.
+- Setting a SillyTavern account's API address to `http://127.0.0.1:4005` or `http://127.0.0.1:5050` fails; calling `/admin` or `/v1/memories/stats` through `127.0.0.1:5051` is refused.
+- From a tablet (in P5, and over SSH forward to `127.0.0.1:8000` in P4), signed in as a household account, each of these fails (including mixed-case and `%xx`-encoded path variants): importing a card, a
+  lorebook and a chat; saving a lorebook or base64 image via JSON; uploading an image, an avatar and a background; importing from a URL.
   Chatting and swiping still work.
-- The same uploads sent straight to SillyTavern on 127.0.0.1 (skipping the filter, from the admin
-  account) also fail, which proves layer 2.
-- A card copied in with `st_add_content.sh` shows up for that user only.
+- Sending both multipart uploads and JSON/base64 content writes (`/api/worldinfo/edit`, `/api/images/upload`) straight to SillyTavern on `127.0.0.1:8001` (skipping the filter, from the admin
+  account) also fails, which proves layer 2.
+- A card copied in with `st_add_content.sh` is read-only to `st` and shows up for that user only.
 
 ### P5. Tailscale
 
-- Installed from the RPM staged on aiserver (P0). Its auto-update is off.
+- Installed from the RPM staged on aiserver (P0). Its auto-update is off. A `tailscaled.service` drop-in (`ExecStartPost=/usr/bin/firewall-cmd --zone=tailnet --change-interface=tailscale0`) re-binds the unmanaged `tailscale0` TUN device into `tailnet` whenever `tailscaled` restarts.
 - The tailnet policy (edited by the owner from the phone, as in plan D step 2) adds:
   - a tag `tag:amdserver`, owned by the owner;
   - the phone and both tablets, **named by their device addresses or host aliases**, →
@@ -311,8 +305,8 @@ tok/s):
 
 **Check:**
 - `tailscale status` on AMDServer shows the tag.
-- After a reboot, `firewall-cmd --get-zone-of-interface=tailscale0` says `tailnet`. An unassigned
-  interface would fall into `FedoraServer`, where ssh and Cockpit are open.
+- Both after a reboot and after `systemctl restart tailscaled`, `firewall-cmd --get-zone-of-interface=tailscale0` says `tailnet` and the `egress` nftables table is still loaded. (An unassigned
+  interface would fall into `FedoraServer`, losing the `tailnet` zone's port-8000 rule and exposing the default zone.)
 - From a tablet, SillyTavern on AMDServer loads.
 - From AMDServer, a TCP connection to aiserver's and the phone's tailnet addresses (port 22, and
   8000 on aiserver) fails. Not `tailscale ping`, which ignores the policy.
@@ -369,6 +363,8 @@ Once the household and testers have used AMDServer for a session without problem
 - **F2. SPM repo hand-off.** Items for the SPM repo, each written as a spec or finding there,
   after the owner's go:
   - auth on the engine (or a Unix socket), so only the proxy can reach it;
+  - separating `/admin/*`, `/v1/memories/*` and `/v1/imports*` from the chat API listener when `SPM_PROFILE` isn't `tester`;
+  - documenting `EMBEDDING_API_KEY` / `EMBEDDING_API_KEY_FILE` in `README.md` and teaching `spm init` to honour `*_FILE` keys and separate-port embedding keys;
   - an install path for a named Python version that matches the lockfile;
   - Postgres readiness at start-up;
   - offline install notes;
@@ -422,6 +418,21 @@ One reviewer (security-architect), verdict "passes with changes". How each findi
 | 7 | Full context wasn't set end to end | P2 |
 | 8 | Tailscale checks could pass falsely; the policy source; the RPM source | P5 |
 | 9 | Wording: SSH forwards; `llm` egress | "SSH from aiserver"; P2 check |
+
+## Review 2 of rev 4.1 (D6, outside non-Claude reviewer, 2026-12-19)
+
+Second independent reviewer (Gemini, `docs/audits/plan_E7a_review2_gemini.md`), verdict **LGTM with changes** (zero blocking findings). How each finding is handled in rev 4.2:
+
+| # | Finding | Handled in |
+|---|---|---|
+| 1 | SHOULD-FIX: separate-port embeddings 401 silently without `EMBEDDING_API_KEY_FILE` while P3's check passes; non-root shared key files fail SPM's `read_secret_file()`; no `--api-key` on cmdlines | P2 `--api-key-file` and `root`-owned separate keys; P3 `EMBEDDING_API_KEY_FILE` and non-null vector check; F2 |
+| 2 | SHOULD-FIX: P4 Layer 2 missed JSON/base64 file-write routes; Express path normalization could bypass `stfront` | P4 read-only content folders, path canonicalization and unbuffered SSE in `stfront`, JSON Layer-2 check |
+| 3 | SHOULD-FIX: port 5050 still exposed `/admin/*`, `/v1/memories/*` and `/v1/imports*` to `st` | P1 & P4 local API-only filter port `127.0.0.1:5051` in `stfront`; F2 |
+| 4 | SHOULD-FIX: `llm` binary in `0700` home, missing `render`/`video` groups, uninstalled `gpu-tune.service`, `--fit on` / WebUI defaults and GTT spill check | P2 `/usr/local/` install, `SupplementaryGroups=render video`, `PrivateDevices=yes` on embeddings, `gpu-tune.service` dependency, `--fit off -fa on --no-webui`, `mem_info_gtt_used` check |
+| 5 | SHOULD-FIX: LAN SSH left open to the whole LAN in `FedoraServer` without checking password auth off | P1 LAN SSH limited to aiserver's IP; `PasswordAuthentication no` / `KbdInteractiveAuthentication no` / `PermitRootLogin no` checked |
+| 6 | SHOULD-FIX: lingered `user@<spm_uid>.service` bypassed `Requires=egress-rules.service`; missing fail-closed test; P1/P4/P5 `tailscaled` & `stfront` step order and `tailscale0` zone re-bind | P1 `user@` drop-in and forced-failure check; P3 DB secret off cmdline; P4 `127.0.0.1:8000` + `IP_FREEBIND`; P5 `ExecStartPost` zone re-bind and post-restart check |
+| 7 | SHOULD-FIX: P0 Python 3.14 ABI targeting on Fedora 44 (`aiserver`) and SillyTavern symlink/hash archive | P0 `--python-version 3.14 --platform manylinux_2_28_x86_64 --only-binary=:all:` and single hashed archive |
+| 8 | WORDING: P2/P3 key-file ownership contradiction; P5 `FedoraServer` description | P2, P3, P5 |
 
 ## Rollback
 
