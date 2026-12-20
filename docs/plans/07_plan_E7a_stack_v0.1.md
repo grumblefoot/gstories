@@ -1,6 +1,6 @@
-# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.5, 2026-12-20)
+# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.6, 2026-12-20)
 
-Status: **two D6 reviews complete. The owner hands the build to antigravity (Gemini) as builder, with this repo's Claude chat as the elephant, 2026-12-20.** Build brief: `docs/plans/07_plan_E7a_build_brief.md`. Rev 4.3 (2026-12-20): Gemini's spec edits from rev 4.2 got their own D6 review (Claude); its fixes are in the specs and here: GPU devices are open to every account, so each unit's device rules decide; `stfront` matches raw paths exactly and forwards what it matched; key delivery; the embedding check; SPM's secret-file mode as a deviation. Rev 4.4 (2026-12-20): that review's round 2 (front filter rules that SillyTavern can live with; no device restriction on the Postgres user unit; default zone `drop`), with SillyTavern facts verified from the 1.19.1 source by a Hermes read-only audit and checked by the elephant. Rev 4.5 (2026-12-20): round 3 of that review (GET prefixes listed one by one; the settings write path recorded and checked; re-locking after new accounts; the `Forwarded` header); the owner accepted it without a fourth round. Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (Claude, 2026-12-19, `docs/audits/plan_E7a_review1_claude.md`): passes with changes, one blocking
+Status: **two D6 reviews complete. The owner hands the build to antigravity (Gemini) as builder, with this repo's Claude chat as the elephant, 2026-12-20.** Build brief: `docs/plans/07_plan_E7a_build_brief.md`. Rev 4.3 (2026-12-20): Gemini's spec edits from rev 4.2 got their own D6 review (Claude); its fixes are in the specs and here: GPU devices are open to every account, so each unit's device rules decide; `stfront` matches raw paths exactly and forwards what it matched; key delivery; the embedding check; SPM's secret-file mode as a deviation. Rev 4.4 (2026-12-20): that review's round 2 (front filter rules that SillyTavern can live with; no device restriction on the Postgres user unit; default zone `drop`), with SillyTavern facts verified from the 1.19.1 source by a Hermes read-only audit and checked by the elephant. Rev 4.5 (2026-12-20): round 3 of that review (GET prefixes listed one by one; the settings write path recorded and checked; re-locking after new accounts; the `Forwarded` header); the owner accepted it without a fourth round. Rev 4.6 (2026-12-20): names the goldfish tools for the reading rule and for version lookups (E-D4, P0, P4, P6). Their Claude review (`docs/audits/goldfish_v0.3_review_claude.md`) found the quarantine reader not ready (F1, F2), so it may be used only once those two are fixed and checked; until then E-D4 works as in rev 4.5. Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (Claude, 2026-12-19, `docs/audits/plan_E7a_review1_claude.md`): passes with changes, one blocking
 finding. Rev 4 folds in that finding and the eight others with the owner's answers (section
 "Review of rev 3"). Rev 4.1 (owner, 2026-12-19): users can't upload or import into
 SillyTavern; new content comes only through aiserver (P4). Rev 4.2 (2026-12-19): folds in the outside D6 review (Gemini, `docs/audits/plan_E7a_review2_gemini.md`: LGTM with changes, zero blocking findings, seven should-fix and one wording item; section "Review 2 of rev 4.1").
@@ -74,7 +74,7 @@ its API, the input and return points, never its engine, database or admin routes
 | ID | Decision |
 |---|---|
 | E-D3 (amended 2026-12-19) | Internal use of SPM, by the household and the invited testers (SillyTavern, SPM and the model), moves from aiserver to AMDServer while the box is still on the home LAN. This lowers risk overall: tester data now sits on the box that gets wiped, not on the owner's dev machine. Users are developers, the household and invited testers, who know their data may be deleted, read and used for development. There are no live users, and no new testers are invited in this step. |
-| E-D4 (amended 2026-12-19) | Agents keep passwordless `sudo` on AMDServer during the test phase. AMDServer's chats, cards and SPM logs may be read for logging and build improvements, **but only in a session without shell, file-writing or network tools**: a plain chat, or a tool-free Claude session given the text, or through SPM's validating digest. This is because the reader runs on aiserver, which is not wiped: text from the internet read by a tool-using agent there could act on aiserver and the owner's accounts. Copies of this data onto aiserver go into a quarantine folder (`~/quarantine/amdserver/`) that no tool-using agent opens. Tool-using agents on aiserver may run commands on AMDServer that touch this data (copying, counting, checking sizes and hashes, restarting services) as long as its content doesn't come back into their context. The exception ends at the step 9a wipe, or as soon as anyone outside the household gets access, whichever comes first. On aiserver the AGENTS.md rule applies in full, including to its household SillyTavern and SPM logs. |
+| E-D4 (amended 2026-12-19) | Agents keep passwordless `sudo` on AMDServer during the test phase. AMDServer's chats, cards and SPM logs may be read for logging and build improvements, **but only in a session without shell, file-writing or network tools**: a plain chat, or a tool-free Claude session given the text, or through SPM's validating digest. When an agent needs facts from this data, the approved tool is `goldfish-research --profile quarantine` (rev 4.6; `~/Desktop/Playbooks/agent_goldfish_playbook.md`), **once findings F1 and F2 of `docs/audits/goldfish_v0.3_review_claude.md` are fixed and checked** (until then, no agent reads this data at all): a script, not the agent, opens one file from `~/quarantine/amdserver/` and passes it to the local model with no tools and no network; the calling agent gets back only numbers and fixed status words (`--strict-metrics`, the default, with a caller-written `--schema` once it exists), discards the tool's error output, and treats key names as data. Prose summaries (`--prose-report`) go to `~/quarantine/reports/` for the owner alone; no tool-using agent opens them. This is because the reader runs on aiserver, which is not wiped: text from the internet read by a tool-using agent there could act on aiserver and the owner's accounts. Copies of this data onto aiserver go into a quarantine folder (`~/quarantine/amdserver/`) that no tool-using agent opens. Tool-using agents on aiserver may run commands on AMDServer that touch this data (copying, counting, checking sizes and hashes, restarting services) as long as its content doesn't come back into their context. The exception ends at the step 9a wipe, or as soon as anyone outside the household gets access, whichever comes first. On aiserver the AGENTS.md rule applies in full, including to its household SillyTavern and SPM logs. |
 | E-D7 (new) | Each piece added to AMDServer is a script in this repo (`amdserver/e7/`) and an entry in `~/AGENT.md`. The scripts are the first draft of the rebuild recipe (E-D5). |
 | E-D8 (new, 2026-12-19) | **AMDServer does not reach the internet. Its path for new software, models and content is aiserver.** Things are fetched on aiserver, inspected there (publisher hashes, signatures, a look at what is being installed) and copied to AMDServer over the LAN by SSH. AMDServer downloads nothing itself, including cards: SillyTavern on AMDServer can't fetch from the internet. New content for the shared stack is inspected on aiserver, under the E-D4 reading rule (by the owner, or in a tool-free session), then exported to AMDServer. Interim exceptions: Fedora's signed OS and kernel updates through `dnf`, run by hand from the admin account; Tailscale's own coordination and relay traffic (P5). The follow-up F1 below decides the lasting model. |
 
@@ -130,6 +130,10 @@ repo, then copied over by `scp`/`rsync` as `amdserveradmin`:
 - **Tailscale:** its RPM is downloaded on aiserver from Tailscale's repository and its signature
   checked against Tailscale's published key, then installed on AMDServer from the file.
 - **Node.js:** from Fedora through `dnf`, under the interim exception.
+- **Finding versions (rev 4.6):** which release is newest and stable, and what its notes say, may
+  be looked up with `goldfish-research --profile web` (questions carry no host, project or personal details). Its answer is a lead, not evidence: the
+  pinned version, URL and hash in `staged_hashes.txt` come from the publisher's own listing,
+  checked by the builder.
 
 Staging files carry no secrets and go nowhere but AMDServer.
 
@@ -294,7 +298,9 @@ tok/s):
   extensions, from their devices or from a URL. Typing and pasting text into a chat stays: that
   is the service itself.
   - **New content goes only through aiserver (E-D8).** A user asks; the file is inspected on
-    aiserver under the E-D4 reading rule (by the owner, or in a tool-free session); then the admin
+    aiserver under the E-D4 reading rule (by the owner, or in a tool-free session; an agent's check
+    uses `goldfish-research --profile quarantine`, numbers and status words only, and the owner
+    decides); then the admin
     account copies it into that user's SillyTavern data folder on AMDServer and restarts
     SillyTavern if needed. A script, `amdserver/e7/st_add_content.sh <user> <file>`, does the
     copy, sets ownership (`amdserveradmin:st`, read-only to `st`), and logs the file name, size and SHA-256.
@@ -406,7 +412,10 @@ tok/s):
 - The owner's own test flow and test cards, run against SPM on both machines from aiserver: SPM on
   AMDServer through an SSH port forward, and SPM on aiserver locally.
 - Recorded per turn: time to first token, generation speed, SPM's own processing time, GPU power.
-- Results in `amdserver/results/E7_spm_compare_<date>.md` (numbers only).
+- Results in `amdserver/results/E7_spm_compare_<date>.md` (numbers only). Numbers taken from
+  AMDServer's SPM logs come from commands that print only numbers, or from
+  `goldfish-research --profile quarantine` with `--strict-metrics`; no log line enters an agent's
+  context (E-D4).
 
 ### P7. Cutover: aiserver becomes the admin and dev machine
 
