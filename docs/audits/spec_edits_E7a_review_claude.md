@@ -58,3 +58,31 @@ blocking.
 4. **SHOULD-FIX, S5-C5.** The default-deny in R9 needs a check: an unbound interface accepts no
    inbound connection.
 5. **WORDING, S5-R9.** It holds three MUSTs. Moving the default-deny to S5-R21 is optional.
+
+**Applied (2026-12-20):**
+- All five findings, including the optional S5-R21 split.
+- Plan rev 4.4: the front filter has separate rules for GET and other requests, and forwards
+  query strings unchanged; the Postgres container gets no devices; the default zone is `drop`.
+- S5: R21 and a line in C5.
+
+The SillyTavern facts behind them (the `_uploads` staging folder, the JSON and base64 writers,
+`/User%20Avatars/`, `/thumbnail` writing to its cache on GET, `enableForwardedWhitelist` on in the
+shipped config, `start.sh` running `npm install`) were verified from the SillyTavern 1.19.1
+source. A Hermes read-only audit found them; the elephant spot-checked each against the source.
+
+## Round 3
+
+Recorded below once it is run.
+
+## Round 3 (2026-12-20)
+
+**Verdict:** LGTM with changes. All round-2 fixes are correct, and the specs are ready to commit
+as they are. Four plan items remained:
+1. GET prefixes are listed one by one, never `/`.
+2. `/api/settings/save` writes the request body as-is. Verified by the elephant in 1.19.1. It is
+   recorded as an accepted v0.1 risk with a STOP 3 check.
+3. Re-lock after any new account.
+4. Strip the `Forwarded` header too; account passwords are the only gate between users.
+
+**Outcome:** the owner chose to apply them in plan rev 4.5 and commit without a fourth round
+(2026-12-20).

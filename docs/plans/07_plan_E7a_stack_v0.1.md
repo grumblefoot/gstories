@@ -1,6 +1,6 @@
-# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.3, 2026-12-20)
+# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.5, 2026-12-20)
 
-Status: **two D6 reviews complete. The owner hands the build to antigravity (Gemini) as builder, with this repo's Claude chat as the elephant, 2026-12-20.** Build brief: `docs/plans/07_plan_E7a_build_brief.md`. Rev 4.3 (2026-12-20): Gemini's spec edits from rev 4.2 got their own D6 review (Claude); its fixes are in the specs and here: GPU devices are open to every account, so each unit's device rules decide; `stfront` matches raw paths exactly and forwards what it matched; key delivery; the embedding check; SPM's secret-file mode as a deviation. Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (Claude, 2026-12-19, `docs/audits/plan_E7a_review1_claude.md`): passes with changes, one blocking
+Status: **two D6 reviews complete. The owner hands the build to antigravity (Gemini) as builder, with this repo's Claude chat as the elephant, 2026-12-20.** Build brief: `docs/plans/07_plan_E7a_build_brief.md`. Rev 4.3 (2026-12-20): Gemini's spec edits from rev 4.2 got their own D6 review (Claude); its fixes are in the specs and here: GPU devices are open to every account, so each unit's device rules decide; `stfront` matches raw paths exactly and forwards what it matched; key delivery; the embedding check; SPM's secret-file mode as a deviation. Rev 4.4 (2026-12-20): that review's round 2 (front filter rules that SillyTavern can live with; no device restriction on the Postgres user unit; default zone `drop`), with SillyTavern facts verified from the 1.19.1 source by a Hermes read-only audit and checked by the elephant. Rev 4.5 (2026-12-20): round 3 of that review (GET prefixes listed one by one; the settings write path recorded and checked; re-locking after new accounts; the `Forwarded` header); the owner accepted it without a fourth round. Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (Claude, 2026-12-19, `docs/audits/plan_E7a_review1_claude.md`): passes with changes, one blocking
 finding. Rev 4 folds in that finding and the eight others with the owner's answers (section
 "Review of rev 3"). Rev 4.1 (owner, 2026-12-19): users can't upload or import into
 SillyTavern; new content comes only through aiserver (P4). Rev 4.2 (2026-12-19): folds in the outside D6 review (Gemini, `docs/audits/plan_E7a_review2_gemini.md`: LGTM with changes, zero blocking findings, seven should-fix and one wording item; section "Review 2 of rev 4.1").
@@ -30,6 +30,20 @@ where internal users test SPM and the server pieces.
 | v2.0 | AMDServer opened to outside testers: rebuilt from the recipe, isolated network, tunnel and allowlist (plan E step 9). | Invited outside testers. |
 
 Each version's use informs the next. v0.1's logs and install notes feed the v1.0 specs.
+
+**AMDServer as a set of cells (owner, 2026-12-20).** AMDServer is planned as a collection of
+higher- and lower-order agentic cells. In its current configuration there are four:
+
+| Cell | Specs | In v0.1 |
+|---|---|---|
+| Gateway | S9 (user access gateway), S3 (key service) | Only an early form: `stfront`, the front filter (P4) |
+| SPM | S1 | SPM's proxy, engine and Postgres (P3) |
+| Resource manager | S12 (scheduler gate) | Not present: SPM calls the model directly |
+| LLM engine | S2 | `llama-server` with the `hauhau` profile (P2) |
+
+The host (S5) is the body they live in. SillyTavern is a test-phase frontend, not one of the
+cells. Which cell owns instance lifecycle (S10) is open. Grouping the specs by cell is a
+follow-up for the spec set.
 
 ## How AMDServer is treated in this phase (owner, 2026-12-19)
 
@@ -129,6 +143,9 @@ matched on AMDServer after the copy.
   is open to the whole LAN in the `FedoraServer` zone, and `ssh` is open to the whole LAN.
 - New firewalld zone `tailnet` for `tailscale0`, allowing only 8000/tcp (SillyTavern). No ssh and
   no cockpit in it.
+- **Default zone `drop` (S5-R9, S5-R21).** Bind the LAN interface permanently to `FedoraServer` and
+  confirm it with a fresh SSH session. Then set the default zone to `drop`, keeping one session
+  open as STOP 2 says. An interface with no zone binding then accepts nothing.
 - **Service accounts** `llm`, `spm`, `st` and `stfront` (the front filter, P4):
   - no login shell, not in `wheel`, no sudo;
   - SSH allows only `amdserveradmin` (`AllowUsers`), with `PasswordAuthentication no`, `KbdInteractiveAuthentication no` and `PermitRootLogin no` explicitly set and checked;
@@ -155,13 +172,18 @@ matched on AMDServer after the copy.
     loaded, the services and rootless containers don't start (fail closed, S5-R8).
 - **No GPU access for services that don't need it (S5-R6).** The GPU devices are open to every
   account on Fedora. So every unit except `llm-chat@` sets `PrivateDevices=yes`: the embedding
-  server, SPM's proxy and engine, Postgres's user unit, SillyTavern and `stfront`.
+  server, SPM's proxy and engine, SillyTavern and `stfront`. The rootless Postgres container gets
+  no `--device` and no `--privileged`, so its `/dev` has no GPU nodes. A private `/dev` on its user
+  unit would likely remove `/dev/net/tun`, which rootless networking (pasta, verified as Podman's
+  rootless network on AMDServer) needs.
 
 **Check:**
 - `ss -tlnp` shows nothing new outside loopback, apart from 8000.
 - Run inside each service's unit (as `st`, `stfront`, `spm` and the embedding server), opening
   `/dev/kfd` fails. Run inside `llm-chat@hauhau`, opening it works. This is re-run at STOP 3,
-  once the units exist.
+  once the units exist. Inside the Postgres container (`podman exec`), opening `/dev/kfd` fails.
+- `firewall-cmd --get-default-zone` is `drop`, and the LAN interface is bound to `FedoraServer`
+  permanently. With `tailscale0` unbound (tested in P5), nothing on it answers.
 - `firewall-cmd --list-all` per zone matches the lists above (LAN SSH and Cockpit limited to aiserver's IP only), and `sshd -T` confirms password, keyboard-interactive and root logins are off.
 - A connection test as each account shows the allowed port open and the refused destinations
   closed: aiserver's LAN address, an internet address, and for `st` ports 5050, 4005, 5432, the model
@@ -251,13 +273,19 @@ tok/s):
 
 - SillyTavern, the current release, staged on aiserver (P0), plus the SPM extension copied in.
   Install gaps go in the same notes file.
-- Under `st`, as a systemd unit that runs `node server.js` directly. The stock start script runs
-  `npm install` on every start, which would try to reach the internet.
+- Under `st`, as a systemd unit that runs `node server.js` directly with `NODE_ENV=production`.
+  The stock `start.sh` runs `npm install` on every start, which would try to reach the internet,
+  and sets nothing else that matters (verified in SillyTavern 1.19.1's source, 2026-12-20).
 - SillyTavern listens on 127.0.0.1:8001 only. The front filter (below), in its own account
   `stfront`, listens on `127.0.0.1:8000` (for P4's SSH-forward check before Tailscale is installed) and on `<tailnet-ip>:8000` (using `IP_FREEBIND` / `FreeBind=yes` so boot order against `tailscaled` can't fail the bind), and is the only thing the tailnet reaches. SillyTavern's whitelist:
   127.0.0.1 only, since every request now arrives from the filter. The forwarded-address whitelist
-  is off (`enableForwardedWhitelist: false`), and `stfront` strips incoming `X-Forwarded-For`, so a header can't get round the
-  whitelist.
+  is off (`enableForwardedWhitelist: false`; SillyTavern's shipped config has it on and also
+  trusts `X-Real-IP`). `stfront` strips incoming `X-Forwarded-For`, `X-Real-IP` and `Forwarded`,
+  so nothing behind it acts on an address a client made up. Every request reaches SillyTavern from
+  127.0.0.1, so its address whitelist tells no one apart: account passwords are the only gate
+  between users. In v0.1 accounts have none, by the owner's decision (supervised household access,
+  as on aiserver today). Passwords, or v1.0's user gate, come before access stops being
+  supervised.
 - User accounts on: an admin account (the password made fresh) and one account per household
   member and tester, without passwords as now. Each account's context is set (P2).
 - Its API connection points at `stfront`'s local SPM filter on `127.0.0.1:5051`, which forwards only `POST /v1/chat/completions` and `GET /v1/models` to SPM on `127.0.0.1:5050` (keeping SPM's `/admin/*`, `/v1/memories/*`, `/v1/imports*` and `/openapi.json` unreachable from `st`).
@@ -271,11 +299,57 @@ tok/s):
     SillyTavern if needed. A script, `amdserver/e7/st_add_content.sh <user> <file>`, does the
     copy, sets ownership (`amdserveradmin:st`, read-only to `st`), and logs the file name, size and SHA-256.
   - **Layer 1, a front filter.** A small reverse proxy listens on `127.0.0.1:8000` and `<tailnet-ip>:8000` and
-    forwards to SillyTavern on `127.0.0.1:8001` (with response buffering disabled and streaming timeouts sized for long generations). It matches the **raw** request path exactly (S3-R13's rule, applied here). Any path with percent-escapes, backslashes, dot-segments, repeated or trailing slashes, or a case different from the allowlisted form gets a generic not-found, and the path it forwards is exactly the one it matched. It never decodes, lowercases or rewrites a path before forwarding: matching one form and forwarding another is a known bypass. It answers only an allowlist of exact `(METHOD, path)` pairs that chatting needs, and refuses everything else, including every upload, JSON/base64 content-write and import
+    forwards to SillyTavern on `127.0.0.1:8001` (with response buffering disabled and streaming timeouts sized for long generations). Its matching rules (verified against SillyTavern 1.19.1's routes):
+    - **Every non-GET request** matches the raw path exactly against an allowlist of
+      `(METHOD, path)` pairs (S3-R13's rule). Any percent-escape, backslash, dot-segment,
+      repeated or trailing slash, or case difference gets a generic not-found.
+    - **GET requests** are allowed on exact paths plus fixed static prefixes recorded at build
+      time. The prefixes are the top-level entries of `public/`, listed one by one (never `/`
+      itself), plus the exact root path `/`. The prefixes cover SillyTavern's `public/` tree and the per-user asset routes it needs for chatting
+      (for example `/characters/`, `/backgrounds/`, `/User%20Avatars/`, `/thumbnail`). Percent-escapes
+      are allowed in GET paths only if they decode to no `/`, `\`, dot-segment, NUL or control
+      character. SillyTavern itself requests `/User%20Avatars/...`, and file names may contain
+      spaces.
+    - **Query strings** are never used for matching and are forwarded unchanged (for example
+      `/thumbnail?type=…&file=…`).
+    - The path forwarded is always exactly the one matched. It never decodes, lowercases or
+      rewrites before forwarding: matching one form and forwarding another is a known bypass.
+    It answers only an allowlist of exact `(METHOD, path)` pairs that chatting needs, and refuses everything else, including every upload, JSON/base64 content-write and import
     route and any multipart body. Allowlist, not denylist, so a new import route in a later
     SillyTavern release is refused by default. The allowlist is built at build time from
     SillyTavern's routes and recorded in `amdserver/e7/`.
-  - **Layer 2, inside SillyTavern.** Both SillyTavern's multipart upload staging folder AND all non-chat content folders (`characters/`, `worlds/`, `backgrounds/`, `User Avatars/`, `assets/`, `sprites/`, `extensions/` per user, plus global `public/scripts/extensions/`) are owned by `amdserveradmin:st` and read-only to `st` (leaving only `chats/`, `thumbnails/` and `settings.json` writable by `st`, verified at build), so both multipart uploads and JSON/base64 file-write routes (`/api/worldinfo/edit`, `/api/images/upload`, file-less `/api/characters/create`) still fail if they ever got past the filter. The household and tester
+  - **Layer 2, inside SillyTavern.** After the first start, which seeds each user's default
+    content, every folder SillyTavern doesn't need for chatting is owned by `amdserveradmin:st`
+    and read-only to `st`. This covers both multipart uploads and the JSON/base64 routes that
+    write files. Facts verified in SillyTavern 1.19.1's source:
+    - **Multipart uploads** land first in `<dataRoot>/_uploads` (multer). That folder is
+      read-only, so every multipart upload fails.
+    - **JSON/base64 writers** and the folders they write:
+      - `/api/files/upload` → `user/files`;
+      - `/api/images/upload` → `user/images`;
+      - world info import and edit → `worlds/`;
+      - character create and edit → `characters/`;
+      - also groups, quick replies, themes, presets, sprites, backgrounds and avatars.
+
+      All of these folders are read-only.
+    - **Writable, because chatting needs them:**
+      - `chats/` and its backups;
+      - `settings.json`, `stats.json`, `thumbnails/` (the `GET /thumbnail` route writes its
+        cache there);
+      - the settings `backups/` made at each start;
+      - `content.log`;
+      - the data root's `_storage`, `access.log` and cookie secret.
+
+    - **Settings are a write path:** `/api/settings/save` stores the request body as-is (verified,
+      `src/endpoints/settings.js:206-209` in 1.19.1). A user can set any field in their own
+      `settings.json`, including a backend URL that SillyTavern's server will call. The `st`
+      egress rule (P1) is the only layer against that; accepted for v0.1. Settings and chats are
+      attacker-written text under E-D4.
+    - **Accounts created later:** creating an account seeds its folders too. After any new
+      account, re-run the lock script, then check that its folders are read-only to `st`.
+
+    The exact list is confirmed at build (build brief, item 3).
+    The household and tester
     accounts aren't SillyTavern admins, so they can't install extensions or change server
     settings.
   - Whatever can't be blocked cleanly at the build (a route chatting really needs that also
@@ -288,6 +362,8 @@ tok/s):
 - From aiserver over the LAN, port 8000 is refused.
 - Over SSH forward to `127.0.0.1:8000`, SillyTavern loads through `stfront` and a user account can stream a chat reply through `127.0.0.1:5051` → SPM, with the extension
   active.
+- After saving settings that name an outside backend URL (and one on the LAN), a chat turn fails
+  and nothing leaves the host (checked at STOP 3).
 - Setting a SillyTavern account's API address to `http://127.0.0.1:4005` or `http://127.0.0.1:5050` fails; calling `/admin` or `/v1/memories/stats` through `127.0.0.1:5051` is refused.
 - From a tablet (in P5, and over SSH forward to `127.0.0.1:8000` in P4), signed in as a household account, each of these fails (including mixed-case and `%xx`-encoded path variants): importing a card, a
   lorebook and a chat; saving a lorebook or base64 image via JSON; uploading an image, an avatar and a background; importing from a URL.
@@ -316,7 +392,7 @@ tok/s):
 **Check:**
 - `tailscale status` on AMDServer shows the tag.
 - Both after a reboot and after `systemctl restart tailscaled`, `firewall-cmd --get-zone-of-interface=tailscale0` says `tailnet` and the `egress` nftables table is still loaded. (An unassigned
-  interface would fall into `FedoraServer`, losing the `tailnet` zone's port-8000 rule and exposing the default zone.)
+  interface would fall into the `drop` default zone (P1), breaking port 8000 but exposing nothing.)
 - From a tablet, SillyTavern on AMDServer loads.
 - From AMDServer, a TCP connection to aiserver's and the phone's tailnet addresses (port 22, and
   8000 on aiserver) fails. Not `tailscale ping`, which ignores the policy.

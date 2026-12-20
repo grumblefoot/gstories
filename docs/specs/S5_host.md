@@ -54,11 +54,11 @@ Least privilege
 - **S5-R9** Firewall changes by one component MUST NOT wipe another's rules. When a virtual
   network interface (such as an admin-network or tunnel interface) is destroyed and recreated on a
   daemon restart, its firewall zone and rules MUST re-bind automatically without falling back to a
-  permissive default zone. Traffic on an interface with no zone binding MUST be dropped (the
-  default zone denies all inbound).
-
+  permissive default zone.
 - **S5-R20** Where user file uploads are forbidden, every content directory of the service except
   required runtime state MUST be read-only to the service's identity.
+- **S5-R21** Traffic on an interface with no zone binding MUST be dropped: the default zone
+  denies all inbound.
 
 Admin rights
 - **S5-R10** Administrator rights MUST need the owner's password plus a hardware key touch. No
@@ -95,7 +95,7 @@ Monitoring
 | S5-C2 | R3 | From each identity, connections to private, link-local and unique-local addresses fail except DHCP, DNS and neighbour discovery to the router; drops are logged. |
 | S5-C3 | R4, R5 | Each identity reaches only its listed destinations; the tunnel client can't reach admin access, the model server or any instance directly. |
 | S5-C4 | R6, R7, R20 | Each service's identity, rights, binary paths, writable paths and devices match its spec (writing to static content directories fails; opening an unlisted device, including one the OS leaves world-accessible, fails); MAC is enforcing; the exposure score per service is recorded. |
-| S5-C5 | R8, R9 | With each firewall table or confinement forced to fail or removed in turn, every protected service — including per-user managers and rootless containers — refuses to start; restarting one firewall component or virtual-interface daemon leaves every other component's rules and virtual-interface zone bindings intact. |
+| S5-C5 | R8, R9, R21 | With each firewall table or confinement forced to fail or removed in turn, every protected service — including per-user managers and rootless containers — refuses to start; restarting one firewall component or virtual-interface daemon leaves every other component's rules and virtual-interface zone bindings intact. An interface with no zone binding accepts no inbound connection. |
 | S5-C6 | R10, R11 | Administrator rights without the key touch fail; password remote login fails. |
 | S5-C7 | R12 | Automatic updates are enabled and a test update installs. |
 | S5-C8 | R13 | Secure Boot reports enabled; the disk is encrypted and unlocks only on this host's TPM. |
@@ -120,6 +120,6 @@ Monitoring
   coverage for per-user managers and rootless containers (R8, C5); virtual-interface zone
   re-binding across daemon restarts (R9, C5) from E7a D6 review 2.
 - 0.3 (2026-12-20): R6 denies unlisted devices, including world-accessible ones; the read-only
-  content rule moved to its own R20 (C4 remapped); R9 adds a default-deny for unbound interfaces;
+  content rule moved to its own R20 (C4 remapped); R21 (new) drops traffic on unbound interfaces, with a line in C5;
   from the Claude D6 review of 0.2.
 - 0.1 (2026-12-18): first draft from plan E rev 3, step 8, and its D6 review.
