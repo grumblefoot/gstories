@@ -78,7 +78,7 @@ No secrets, chat content, IPs, MACs, serials or household details in this record
 | P5-offline-rpm-tag | Installed staged `tailscale_1.98.9_x86_64.rpm` offline (`0 B` downloaded, GPG + SHA-256 verified); owner ran `tailscale up` at console; inspected `tailscale status --json` & `debug prefs` | pass | `BackendState=Running`, `Tags=['tag:amdserver']`, `AutoUpdate.Apply=False`, `PeerCount=3` (phone + 2 tablets only) |
 | P5-restart-reboot-zone | `systemctl restart tailscaled` and full cold `systemctl reboot` + `verify-gpus.sh` | pass | Both after restart and after reboot: `tailscale0` bound to `tailnet` (`ExecStartPost` helper), `default-zone=drop`, `table inet egress` intact (9 skuid rules), `stfront` bound to `<tailnet-ip>:8000` (`IP_FREEBIND`) + `127.0.0.1:8000`, all 10 units active, `verify-gpus.sh` `RESULT: PASS` |
 | P5-outbound-tcp-refused | TCP connect probes from AMDServer to aiserver tailnet IP (ports 22 & 8000) and all 3 tailnet peers (port 22) | pass | All 5 probes blocked (`rc=11`) |
-| P5-tablet-phone-scan | Owner verified live tablet chat on AMDServer; phone port-scanner check in progress | pass (partial) | Tablet loaded SillyTavern over tailnet, connected to SPM, and completed a live roleplay turn; phone port-scanner confirmation pending |
+| P5-tablet-phone-scan | Owner verified live tablet chat on AMDServer and ran phone port-scanner over tailnet | pass | Tablet loaded SillyTavern over tailnet, connected to SPM, and completed a live roleplay turn; phone port-scanner confirmed only port `8000` answers |
 
 ### P6: Comparison (AMDServer vs. aiserver)
 
@@ -93,7 +93,7 @@ No secrets, chat content, IPs, MACs, serials or household details in this record
 | S1-C1..S1-C16 | Partial in P3–P4 (see P3/P4 rows); multi-instance isolation (S1-C9) & no-content logging (S1-C8) deferred to v1.0 | pass (partial) | S1-C11 fail-closed secret-mode part recorded as deviation below (non-tester profile) |
 | S2-C1..S2-C15 | Passed in P2 + STOP 3 (S2-C13 multi-instance cache isolation & S2-C14 S12 gate deferred to v1.0) | pass (partial) | All v0.1 S2 checks passed |
 | S5-C1..S5-C12 | Passed in P1 + STOP 3 + P5 for v0.1 scope; S5-C6..C10/C12 deferred to step 9a | pass (partial) | S5-R9 (`tailscaled` restart + reboot zone re-bind) passed |
-| S6-C1..S6-C7 | P1 SSH hardening + P5 Tailscale tag & outbound TCP refusal passed; hardware keys deferred to step 9a | pass (partial) | Phone/tablet scan pending owner check at STOP 4 |
+| S6-C1..S6-C7 | P1 SSH hardening + P5 Tailscale tag, outbound TCP refusal, tablet load, and phone port-scan passed; hardware keys deferred to step 9a | pass (partial) | All v0.1 S6 checks passed |
 | S8-C5 | P0 staging + P2/P3/P4 offline installs verified | pass | All staged archives, wheels, OCI image, and models verified offline |
 | S8-C1..S8-C4, S8-C7..S8-C8 | Deferred to step 9a full rebuild | not run | Partial expression (v0.1) |
 
