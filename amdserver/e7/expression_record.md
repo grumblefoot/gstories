@@ -11,7 +11,7 @@ No secrets, chat content, IPs, MACs, serials or household details in this record
 | Environment and version | `environments/amdserver.md` 0.3; Fedora Linux 45 (Server Edition), kernel `7.3.9-300.fc45.x86_64` (patched `amdgpu` VFCT in `updates/`), `python3.14` (3.14.10), `nodejs26` (`v26.12.1`) |
 | Pinned components | SPM `6586fa94735f3649463eb731d346b53d6728919e` (tag `v0.6.0`, archive `5008fedc...`); Python 3.14 lock `6e91c553...` (24 wheels, `--require-hashes`); Postgres `docker.io/pgvector/pgvector:pg16@sha256:1d533553fefe4f12e5d80c7b80622ba0c382abb5758856f52983d8789179f0fb` (image ID `5fa1d4c74299c466a1a051ed66ce7a44b69cf27b66444a202f7e5592963ed596` verified on both hosts); SillyTavern `1.20.1` (upstream tarball `1b017901...`, Node 26 built archive `a32d30dc...` incl. `SPM-Chat-ID` v0.5.0); HauhauCS Gemma 4 26B Q4_K_M (`3c131334...`); Qwen3-Embedding-0.6B-Q8_0 (`06507c7b...`); `llama.cpp` E5 ROCm build `1579b02545274244eb159d204218d8dfab37baf0` (`v1.1.1-dev`); Tailscale `1.98.9-1` RPM (`8e25a1f8...`, GPG key `2596A99EAAB33821893C0A79458CA832957F5868`); Node.js `nodejs26` (`1:26.12.1-2.fc45`, Fedora `dnf` interim exception) |
 | Builder | Antigravity (Gemini); 2026-12-20 |
-| Owner's go | P0 started 2026-12-20; P1 go 2026-12-20 (console confirmed); P2–P4 go 2026-12-20; P5 go 2026-12-20 (owner applied tailnet grants & console `tailscale up`); STOP 4 pending tablet/phone confirmation & go for P6 |
+| Owner's go | P0 started 2026-12-20; P1 go 2026-12-20 (console confirmed); P2–P4 go 2026-12-20; P5 go 2026-12-20 (owner applied tailnet grants & console `tailscale up`, tablet chat verified); P6 go 2026-12-20; STOP 5 awaiting household session & separate owner go for P7 |
 
 ## Checks
 
@@ -78,7 +78,13 @@ No secrets, chat content, IPs, MACs, serials or household details in this record
 | P5-offline-rpm-tag | Installed staged `tailscale_1.98.9_x86_64.rpm` offline (`0 B` downloaded, GPG + SHA-256 verified); owner ran `tailscale up` at console; inspected `tailscale status --json` & `debug prefs` | pass | `BackendState=Running`, `Tags=['tag:amdserver']`, `AutoUpdate.Apply=False`, `PeerCount=3` (phone + 2 tablets only) |
 | P5-restart-reboot-zone | `systemctl restart tailscaled` and full cold `systemctl reboot` + `verify-gpus.sh` | pass | Both after restart and after reboot: `tailscale0` bound to `tailnet` (`ExecStartPost` helper), `default-zone=drop`, `table inet egress` intact (9 skuid rules), `stfront` bound to `<tailnet-ip>:8000` (`IP_FREEBIND`) + `127.0.0.1:8000`, all 10 units active, `verify-gpus.sh` `RESULT: PASS` |
 | P5-outbound-tcp-refused | TCP connect probes from AMDServer to aiserver tailnet IP (ports 22 & 8000) and all 3 tailnet peers (port 22) | pass | All 5 probes blocked (`rc=11`) |
-| P5-tablet-phone-scan | Owner verification from tablet (load SillyTavern) and phone port-scanner (only port 8000 answers) | not run | Pending owner confirmation at STOP 4 |
+| P5-tablet-phone-scan | Owner verified live tablet chat on AMDServer; phone port-scanner check in progress | pass (partial) | Tablet loaded SillyTavern over tailnet, connected to SPM, and completed a live roleplay turn; phone port-scanner confirmation pending |
+
+### P6: Comparison (AMDServer vs. aiserver)
+
+| Check | Method used | Result (pass, fail, not run) | Evidence summary |
+|---|---|---|---|
+| P6-spm-compare | Ran identical 3-turn synthetic roleplay (`amdserver/e7/p6_compare.py`, HauhauCS Q4_K_M, 262,144 ctx, q8_0 KV, SPM v0.6.0) on AMDServer (SSH `-L`) and aiserver (isolated throwaway Postgres) | pass | Numbers-only report saved in `amdserver/results/E7_spm_compare_2026-12-20.md`: AMDServer Turn 1–2 mean 4.66 s (stream 1.29 s, peak 161 W across 2 cards) vs. aiserver 4.15 s (stream 1.79 s, peak 99.6 W) |
 
 ### P6 & Remaining Spec Checks
 
