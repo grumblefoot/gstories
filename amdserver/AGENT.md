@@ -1,0 +1,128 @@
+# amdserver: hardware and kernel notes (agent hand-off)
+
+Live copy: `~/AGENT.md` on amdserver. Mirror: gstories repo `amdserver/amdgpu-vfct/AGENT.md`
+(full write-up and logs: `amdserver/amdgpu-vfct/README.md` there). Update the status block below
+before you hand over.
+
+## Hand-off rules
+
+- One agent works on amdserver at a time. Write a status entry before stopping.
+- Don't send, file or post anything upstream (mailing lists, GitLab, Bugzilla). The owner does
+  that from their own accounts. Agents never add `Signed-off-by` (kernel policy for AI tools).
+- Don't edit the stock module in `/lib/modules/KVER/kernel/...`. Patched modules go only in
+  `/lib/modules/KVER/updates/`.
+- Keep services on 127.0.0.1, and open no ports. This is a test box that will be wiped before it
+  moves to its own network.
+- The owner approves kernel updates. Kernel packages are version-locked.
+- Leave the USB wifi adapter unconnected: no wifi profiles, no saved passwords. It is for the
+  isolated network later (plan E, step 2) and the owner sets it up.
+
+## Status (latest first)
+
+- **2026-12-20, Antigravity/Gemini (builder, plan E7a P0)**: staged all P0 artifacts from aiserver into `~/staging-e7a/` (SPM `6586fa94735f` v0.6.0, 24 Python 3.14 wheels + hashed lock, `pgvector:pg16` OCI archive, `Qwen3-Embedding-0.6B-Q8_0.gguf`, `SillyTavern 1.20.1` built for Node 26 with `SPM-Chat-ID` v0.5.0, Tailscale `1.98.9` RPM + GPG key) and verified every SHA-256 plus `/srv/models/gguf/Gemma4-26B-A4B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf` against publisher hashes. Confirmed `llama-server` (`1579b025...`) flags (`--fit`, `--no-webui`, `--api-key-file`, `-fa`, `--parallel`). Stopped at STOP 1 awaiting elephant/owner go for P1.
+- **2026-12-18, Claude Code (from aiserver)**: image and video tests done
+  (`amdserver/results/E5_imagegen_2026-12-17.md` in the gstories repo). Removed `~/comfyui`,
+  `/srv/models/comfy` and the pip cache; `python3.14` (dnf) is still installed. `gpu-tune` restored
+  (2100 MHz, 239 W, reference fan 50%). Owner added a USB wifi adapter (2026-12-17): detected and
+  scans both bands, deliberately not connected.
+- **2026-12-17, Claude Code (from aiserver)**: model cleanup after benchmarking. Removed
+  flash-next, Qwen3.8-27B and the unused Gemma 4 quants and tunes. Kept: `qwen4/`, Gembrain 31B,
+  HauhauCS 26B, stock Gemma 26B QAT, and the two MTP files. `/srv/models` 146 GiB used of 700.
+  Noted the 128.9 GiB of unallocated VG space under "System" (owner: keep it free for now).
+- **2026-12-16, Claude Code (from aiserver)**:
+  - The upstream fix is found, built and tested. amdserver runs it now (see "Current state").
+  - The stock bug was reproduced on the final x8/x8 layout (T1).
+  - Two-card load test passed (T5).
+  - Next: the owner reviews the report drafts in the repo (`submission/`). After that, two-card
+    benchmarks.
+- **2026-12-16, antigravity**: diagnosed the VFCT bug and wrote the first workaround (reject any
+  bus mismatch). It worked, and it is kept as a known-good backup.
+
+## System
+
+- **Board:** ASUS ROG Crosshair VII Hero (X470), BIOS 6102. Ryzen 9 3950X, 64 GB. Fedora 45
+  Server.
+- **GPUs:** two RX 6800 XT, both `1002:73bf` rev `c1`, but **different boards**:
+  - slot 1, root port `00:03.1`, bus `0c`: PowerColor, subsystem `148c:2406`, VBIOS
+    `113-001-X01`;
+  - slot 2, root port `00:03.2`, bus `0f`: AMD reference, subsystem `1002:0e3a`, VBIOS
+    `113-D4120500-101`.
+- **PCIe:** keep the NVMe in **M.2_1 (lower)**. In M.2_2 it takes CPU lanes, and slot 2 drops
+  to x4. Expected link: Gen3 x8 on both root ports. Read the root ports, not the GPU: the GPU's
+  own link shows its internal switch (16 GT/s x16).
+- **Bus numbers** depend on the PCIe layout: 11/14 with the NVMe in M.2_2, 12/15 now.
+- **Storage:** 1 TB NVMe (931.5 GiB), LVM volume group `fedora` on `nvme0n1p3`:
+  - `fedora-root` 100 GiB XFS on `/`;
+  - `fedora-models` 700 GiB XFS on `/srv/models` (GGUF files in `/srv/models/gguf/`);
+  - **128.9 GiB unallocated in the VG, kept on purpose as expansion space** for either models or
+    future Linux services (not decided yet). Grow a volume online with
+    `lvextend -r -L +SIZE fedora/LV` (XFS can grow, never shrink), or create a new LV for a
+    service. Owner decides before it is used.
+- **Network:** wired `enp6s0` on the home LAN (test phase). USB wifi adapter TP-Link Archer T2U
+  (MT7610U, `148f:761a`, in-kernel driver `mt76x0u`), interface `wlp2s0f0u4`, 2.4 and 5 GHz,
+  added 2026-12-17. Not connected and no wifi profile saved. It is for the isolated network
+  (plan E, step 2): at that move the box joins an isolated guest network on the main router over
+  wifi and the LAN cable is unplugged.
+
+## The bug (fixed upstream; short version)
+
+- **Bug:** commit `11c141672045` ("Fix VFCT bus number matching with soft filter", 7.3-rc1, also
+  in Fedora's 7.2.11). The VFCT match accepts an entry with a different bus number if vendor,
+  device, slot and function match. With two identical-ID cards, card 2 takes entry 1 (the other
+  board's VBIOS), then fails: `ring kiq_0.2.1.0 test failed (-110)`, `probe ... -110`.
+- **Fix:** commit `678d0b30f930` ("Match VFCT using initial PCI bus number", v7.4-rc5). It
+  depends on `c5f687cb47` (already in 7.3.9). Queued for stable 7.3.10.
+- **Signs to look for:**
+  - broken: `VFCT bus number mismatch ... matching by device identity`;
+  - workaround: `... rejecting VFCT so card reads its own ROM` (that message is inaccurate: the
+    card still loads its own VFCT entry);
+  - upstream fix: no mismatch message at all.
+
+## Current state
+
+- **Running module:** 7.3.9-300.fc45 with the upstream stable patch, in
+  `/lib/modules/7.3.9-300.fc45.x86_64/updates/amdgpu.ko.xz` (sha256 `656e2ad9…cb19a`). It is
+  unsigned and taints the kernel. Secure Boot is off.
+- **Build folder:** `~/amdgpu-build/7.3.9-300.fc45.x86_64-upstream-fix/`.
+- **Backups:** `/root/amdgpu-known-good/` holds `stock-*.ko.xz` (identical to the rpm),
+  `workaround-*.ko.xz`, and the workaround initramfs, with `SHA256SUMS`.
+- **Kernel updates:** `dnf versionlock` on the kernel packages, and `UPDATEDEFAULT=no` in
+  `/etc/sysconfig/kernel`.
+- **Tools** (in `~/vfct-work/`):
+  - `verify-gpus.sh`: run after each boot. Must print `RESULT: PASS`.
+  - `use-module.sh stock|workaround|FILE`: switch modules, then reboot.
+  - `rebuild-amdgpu.sh KVER PATCH LABEL [--install]`: build for another kernel.
+  - The stable patch: `~/vfct-work/drm-amdgpu-match-vfct-using-initial-pci-bus-number.patch`.
+- **Upstream trees** (read-only reference): `~/kernel-upstream/` holds torvalds, agd5f and
+  stable-queue.
+
+## Rollback
+
+| Goal | Command |
+|---|---|
+| Back to the antigravity workaround | `bash ~/vfct-work/use-module.sh workaround && sudo systemctl reboot` |
+| Back to stock (card 2 will fail) | `bash ~/vfct-work/use-module.sh stock && sudo systemctl reboot` |
+
+## Kernel updates (owner approves)
+
+1. `sudo dnf versionlock delete kernel kernel-core kernel-modules kernel-modules-core
+   kernel-modules-extra kernel-devel`, then `sudo dnf upgrade --refresh`.
+2. Look for the fix in the new kernel's changelog: `rpm -q --changelog kernel-core | grep -i vfct`,
+   or the stable release notes (7.3.10 or later).
+3. Boot it once: `sudo grub2-reboot <entry>`, then reboot, then run `verify-gpus.sh`.
+   - **PASS with the stock module:** the fix is in. Nothing else is needed (an old
+     `updates/amdgpu.ko.xz` belongs to the old kernel only).
+   - **FAIL:** run `bash ~/vfct-work/rebuild-amdgpu.sh NEW_KVER ~/vfct-work/drm-amdgpu-match-vfct-using-initial-pci-bus-number.patch upstream-fix --install`,
+     reboot and verify. Exit code 3 means the patch is already in that kernel.
+4. Once it passes: `sudo grubby --set-default /boot/vmlinuz-NEW_KVER`, and lock the versions
+   again.
+
+## Build notes (from antigravity's recipe)
+
+- The source comes from Fedora's kernel source rpm: the `linux-*.tar.xz` inside it. Fedora's own
+  patch doesn't touch `drivers/gpu/drm/amd` (check with `grep`).
+- Name the extracted folder `src-*`, not `linux-*`: GCC's predefined `linux` macro corrupts
+  `TRACE_INCLUDE_PATH`. Also rewrite the relative include path in `amdgpu_trace.h`.
+- Compress with `xz --check=crc32`, which the in-kernel decompressor requires.
+- `make -C /lib/modules/KVER/build M=<src>/drivers/gpu/drm/amd/amdgpu modules` takes about 70 s on
+  32 threads. The only warning, `pahole version differs`, is harmless.
