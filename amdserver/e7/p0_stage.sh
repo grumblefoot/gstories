@@ -98,7 +98,8 @@ if [[ "$COPY_ONLY" -eq 0 ]]; then
     exit 1
   fi
   if [[ ! -f "$STAGE_DIR/pgvector-pg16.oci.tar" ]]; then
-    podman save --format oci-archive -o "$STAGE_DIR/pgvector-pg16.oci.tar" "$PG_IMAGE"
+    podman tag "$PG_IMAGE_ID" localhost/pgvector-pg16:e7a
+    podman save --format oci-archive -o "$STAGE_DIR/pgvector-pg16.oci.tar" localhost/pgvector-pg16:e7a
   fi
 
   echo "[P0] 4/6 Embedding model (Qwen3-Embedding-0.6B-Q8_0.gguf)"
@@ -198,3 +199,4 @@ if [[ -n "${AMDSERVER_HOST:-}" ]]; then
 else
   echo "[P0] AMDSERVER_HOST not set; skipping remote copy/verify."
 fi
+
