@@ -1,5 +1,5 @@
 {
-  "_comment": "Plan E step 7a — stfront route allowlist (built from SillyTavern 1.20.1 source).",
+  "_comment": "Plan E step 7a — stfront route allowlist (built from SillyTavern 1.20.1 source). /worlds/ GET prefix removed in fix1 (matches no 1.20.1 route).",
   "sillytavern": {
     "non_get_exact": [
       ["POST", "/api/ping"],
@@ -88,7 +88,6 @@
       "/backgrounds/",
       "/User%20Avatars/",
       "/assets/",
-      "/worlds/",
       "/user/images/",
       "/user/files/"
     ]
