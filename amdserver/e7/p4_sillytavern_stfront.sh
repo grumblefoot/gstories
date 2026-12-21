@@ -96,59 +96,119 @@ fi
 
 cat > /usr/local/sbin/st-lock-content.sh <<'EOF'
 #!/usr/bin/env bash
-# Plan E7a P4 Layer 2: lock every non-chat SillyTavern content directory read-only to `st`.
+# Plan E7a P4 Layer 2 (fix1): lock every read-only SillyTavern 1.20.1 USER_DIRECTORY_TEMPLATE
+# folder read-only to `st`, enforce sticky 1770 parents, and refuse symlinks.
 # Re-run after creating any new SillyTavern user account.
 set -euo pipefail
 DATA_ROOT="/var/lib/st/data"
 
-# Block multipart upload staging directory (multer)
-install -d -o amdserveradmin -g st -m 0550 "${DATA_ROOT}/_uploads"
-chown -R amdserveradmin:st "${DATA_ROOT}/_uploads"
-chmod -R u=rX,g=rX,o= "${DATA_ROOT}/_uploads"
+assert_real_dir() {
+  local p="$1"
+  if [[ -L "${p}" || ! -d "${p}" ]]; then
+    echo "ERROR: refusing non-directory or symlink: ${p}" >&2
+    exit 1
+  fi
+  if [[ "$(realpath -- "${p}")" != "${p}" ]]; then
+    echo "ERROR: realpath mismatch (symlink in path): ${p}" >&2
+    exit 1
+  fi
+}
 
+assert_not_symlink() {
+  local p="$1"
+  if [[ -L "${p}" ]]; then
+    echo "ERROR: refusing symlink: ${p}" >&2
+    exit 1
+  fi
+}
+
+lock_tree_ro() {
+  local target="$1"
+  local dir_mode="$2"
+  local file_mode="$3"
+  assert_real_dir "${target}"
+  # Refuse any symlink anywhere inside target before modifying ownership/mode
+  local bad_link
+  bad_link=$(find -P "${target}" -type l -print -quit)
+  if [[ -n "${bad_link}" ]]; then
+    echo "ERROR: refusing symlink inside locked tree: ${bad_link}" >&2
+    exit 1
+  fi
+  find -P "${target}" -type d -exec chown -h amdserveradmin:st -- {} + -exec chmod "${dir_mode}" -- {} +
+  find -P "${target}" -type f -exec chown -h amdserveradmin:st -- {} + -exec chmod "${file_mode}" -- {} +
+}
+
+assert_real_dir "${DATA_ROOT}"
+# Sticky, no setgid: st cannot rename locked folders aside, but can manage its own entries
+chown -h amdserveradmin:st -- "${DATA_ROOT}"
+chmod 1770 -- "${DATA_ROOT}"
+
+# Block multipart upload staging directory (multer)
+UPLOADS_DIR="${DATA_ROOT}/_uploads"
+assert_not_symlink "${UPLOADS_DIR}"
+if [[ ! -d "${UPLOADS_DIR}" ]]; then
+  install -d -o amdserveradmin -g st -m 0550 -- "${UPLOADS_DIR}"
+fi
+lock_tree_ro "${UPLOADS_DIR}" 0550 0440
+
+# Every folder in SillyTavern 1.20.1 USER_DIRECTORY_TEMPLATE (src/constants.js)
+# minus the explicit writable set:
+#   chats, group chats, backups,
+#   thumbnails, thumbnails/bg, thumbnails/avatar, thumbnails/persona
+# (`vectors` stays read-only: SPM handles memory, not ST vectors.)
 RO_SUBDIRS=(
-  "characters"
   "worlds"
-  "backgrounds"
   "User Avatars"
-  "assets"
-  "sprites"
-  "extensions"
   "groups"
-  "QuickReplies"
-  "themes"
-  "presets"
+  "characters"
+  "backgrounds"
+  "NovelAI Settings"
+  "KoboldAI Settings"
   "OpenAI Settings"
   "TextGen Settings"
-  "KoboldAI Settings"
-  "NovelAI Settings"
-  "Instruct"
-  "Context"
-  "SysPrompt"
-  "MovingUI"
+  "themes"
+  "movingUI"
+  "extensions"
+  "instruct"
+  "context"
+  "QuickReplies"
+  "assets"
+  "vectors"
+  "sysprompt"
+  "reasoning"
+  "user"
   "user/files"
   "user/images"
+  "user/workflows"
 )
 
-for user_dir in "${DATA_ROOT}"/*/; do
-  [[ -d "${user_dir}" ]] || continue
-  base=$(basename "${user_dir}")
+shopt -s nullglob
+for entry in "${DATA_ROOT}"/*; do
+  base=$(basename -- "${entry}")
+  # Skip all system/underscore entries (_uploads, _storage, _cache, _webpack, _errors, _css, ...) and backups
   case "${base}" in
-    _uploads|_storage|_webpack|backups) continue ;;
+    _*|backups) continue ;;
   esac
+  assert_not_symlink "${entry}"
+  [[ -d "${entry}" ]] || continue
+  assert_real_dir "${entry}"
+
+  # Sticky 1770 user root (no setgid): st cannot rename locked subdirs, can still atomically replace settings.json
+  chown -h amdserveradmin:st -- "${entry}"
+  chmod 1770 -- "${entry}"
+
   for sub in "${RO_SUBDIRS[@]}"; do
-    target="${user_dir}${sub}"
-    mkdir -p "${target}"
-    chown -R amdserveradmin:st "${target}"
-    chmod -R u=rwX,g=rX,o= "${target}"
+    target="${entry}/${sub}"
+    parent=$(dirname -- "${target}")
+    assert_real_dir "${parent}"
+    assert_not_symlink "${target}"
+    if [[ ! -e "${target}" ]]; then
+      install -d -o amdserveradmin -g st -m 0750 -- "${target}"
+    fi
+    lock_tree_ro "${target}" 0750 0640
   done
-  # Keep user/ directory itself non-writable to st so st cannot rename/recreate user/files or user/images
-  if [[ -d "${user_dir}user" ]]; then
-    chown amdserveradmin:st "${user_dir}user"
-    chmod 0750 "${user_dir}user"
-  fi
 done
-echo "[st-lock-content] Locked _uploads and all per-user content folders read-only to st."
+echo "[st-lock-content] Locked data root (1770), _uploads (0550), and all per-user template RO folders."
 EOF
 chmod 0755 /usr/local/sbin/st-lock-content.sh
 

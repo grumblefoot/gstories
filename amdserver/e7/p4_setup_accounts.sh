@@ -126,12 +126,53 @@ for name in user_names:
     created_handles.append(name.lower())
 
 print(f"Provisioned {len(created_handles)} accounts (1 admin + {len(user_names)} non-admin); default-user disabled.")
+PYEOF
 
-# Configure settings.json for every provisioned account (262k context, 127.0.0.1:5051/v1, 8 X-SPM-* headers)
-for handle in created_handles:
-    s_path = f"/var/lib/st/data/{handle}/settings.json"
+# Configure settings.json strictly as `st` (never as root; refuses symlinks; never copies user_dir owner)
+ALL_HANDLES=("${ADMIN_HANDLE,,}")
+for u in "${USERS[@]}"; do
+  ALL_HANDLES+=("${u,,}")
+done
+
+runuser -u st -- python3 - "${CTX_SIZE}" "${MAX_TOKENS}" "${SPM_URL}" "${ALL_HANDLES[@]}" <<'PYEOF'
+import json, os, re, sys, tempfile
+
+ctx_size = int(sys.argv[1])
+max_tokens = int(sys.argv[2])
+spm_url = sys.argv[3]
+handles = sys.argv[4:]
+
+SPM_HEADERS = "\n".join([
+    'X-SPM-Chat-ID: "{{spmChatId}}"',
+    'X-SPM-Parent-Chat: "{{spmParentChat}}"',
+    'X-SPM-Gen-Type: "{{spmGenType}}"',
+    'X-SPM-User-Turns: "{{spmUserTurns}}"',
+    'X-SPM-Char: "{{spmChar}}"',
+    'X-SPM-Shadow: "{{spmShadow}}"',
+    'X-SPM-User: "{{spmUser}}"',
+    'X-SPM-Card: "{{spmCard}}"',
+])
+
+data_root = "/var/lib/st/data"
+if os.path.islink(data_root) or os.path.realpath(data_root) != data_root:
+    raise SystemExit("ERROR: data root is a symlink")
+
+for handle in handles:
+    if not re.fullmatch(r"[a-z0-9-]{1,32}", handle):
+        raise SystemExit(f"ERROR: invalid handle format")
+    user_dir = os.path.join(data_root, handle)
+    if os.path.islink(user_dir) or not os.path.isdir(user_dir) or os.path.realpath(user_dir) != user_dir:
+        raise SystemExit("ERROR: user directory missing or symlink")
+    s_path = os.path.join(user_dir, "settings.json")
+    if os.path.islink(s_path):
+        raise SystemExit("ERROR: settings.json is a symlink")
     if os.path.exists(s_path):
-        cfg = json.loads(open(s_path, "r", encoding="utf-8").read())
+        fd = os.open(s_path, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            with os.fdopen(fd, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+        except Exception:
+            raise
     else:
         cfg = {}
     cfg["main_api"] = "openai"
@@ -143,12 +184,22 @@ for handle in created_handles:
     oai["openai_max_tokens"] = max_tokens
     oai["stream_openai"] = True
     oai["custom_include_headers"] = SPM_HEADERS
-    with open(s_path, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=4)
-    st_stat = os.stat(f"/var/lib/st/data/{handle}")
-    os.chown(s_path, st_stat.st_uid, st_stat.st_gid)
-    os.chmod(s_path, 0o640)
-print(f"Configured SPM settings (ctx={ctx_size}, max_tokens={max_tokens}, url={spm_url}) on {len(created_handles)} accounts.")
+
+    # Atomic write as `st`: stays owned by st:st 0640, compatible with 1770 sticky parent
+    fd_tmp, tmp_path = tempfile.mkstemp(prefix=".settings.", suffix=".tmp", dir=user_dir)
+    try:
+        with os.fdopen(fd_tmp, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=4)
+        os.chmod(tmp_path, 0o640)
+        os.replace(tmp_path, s_path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+print(f"Configured SPM settings as st (ctx={ctx_size}, max_tokens={max_tokens}, url={spm_url}) on {len(handles)} accounts.")
 PYEOF
 
 # Re-lock all non-chat content folders across all accounts (including newly created ones)
