@@ -84,6 +84,19 @@ quarantine copies, and those go into `~/quarantine/amdserver/`, which you never 
 - Don't push.
 - Show the elephant the diff before each commit of plan or spec text. Scripts and records can be
   committed as you go.
+- Commit only the paths you name (`jj commit <paths> -m ...`), never the whole working copy:
+  other agents work in this repo too, and `.vscode/settings.json` sits uncommitted on purpose.
+
+**Goldfish tools (2026-12-20; `~/Desktop/Playbooks/agent_goldfish_playbook.md`):**
+- **Version lookups in P0:** `goldfish-research --profile web` may help find the newest stable
+  release and its notes, with no host, project or personal details in the question. Its answer
+  is a lead: pin the version, URL and hash from the publisher's own listing. Fetch no URL it
+  suggests without the owner's OK.
+- **Reading AMDServer data:** you don't need to in this build. If a check ever needs facts from
+  chats, cards or logs, stop and ask the elephant; it runs the quarantine reader.
+- **`goldfish-build`** works only in an offline copy of this repo: it can't stage, SSH or touch
+  AMDServer. Don't use it for this build unless the elephant asks (its local Hermes cell is
+  untested since v0.3.2).
 
 **When the plan doesn't fit reality:**
 - If a MUST in the plan or a spec can't be met, stop and report.
