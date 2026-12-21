@@ -31,11 +31,13 @@ tunnel and allowlist. Each is refined before it is built.
 | RAM | 64 GB DDR4-3200 (4x16) |
 | Board | ASUS ROG Crosshair VII Hero (X470) |
 | Storage | 1 TB NVMe, top M.2 slot |
-| PSU | Corsair 1050 W Gold |
+| PSU | 1200 W (since 2026-12-27; was Corsair 1050 W Gold) |
 
-Power cabling: three PCIe cables for four 8-pin sockets. Each card has one cable of its own, and
-one cable with two plugs feeds both cards. Cabling is the owner's hardware matter, outside this
-plan (owner, 2026-12-15). Both cards are still power-capped (E5) before any long full-load run.
+Power cabling (owner, 2026-12-27): the 1200 W PSU came with two PCIe cables, each with two 8-pin
+plugs. Each cable's first plug goes to the bottom card and its second to the top card, so every
+cable carries power for both cards. The owner is buying two more cables, so each card gets two
+cables of its own. Until then the cards stay capped at 239 W (E5's tuning, `gpu-tune`) and the
+caps aren't raised. Cabling is the owner's hardware matter, outside this plan (owner, 2026-12-15).
 
 ## 3. Decisions
 

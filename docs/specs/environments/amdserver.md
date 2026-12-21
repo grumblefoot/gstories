@@ -1,6 +1,6 @@
 # Environment: AMDServer
 
-Version 0.4 (draft), 2026-12-20. Facts, capabilities and limits of this machine. Specs don't
+Version 0.5 (draft), 2026-12-27. Facts, capabilities and limits of this machine. Specs don't
 change for it; builders use it to choose how to meet them.
 
 ## Hardware
@@ -11,6 +11,7 @@ change for it; builders use it to choose how to meet them.
 | GPU | 2x RX 6800 XT, 16 GB each (RDNA2, gfx1030): two different boards with the same device ID |
 | RAM | 64 GB DDR4-3200 |
 | Storage | 1 TB NVMe |
+| Power | 1200 W PSU (2026-12-27). Until two more PCIe cables arrive, two cables each feed one plug on both cards; GPU power caps stay at 239 W |
 | Network | onboard wired; USB wifi (MT7610U, 2.4 and 5 GHz, WPA3) for the isolated network |
 | Security hardware | TPM (for disk encryption); Secure Boot capable |
 
