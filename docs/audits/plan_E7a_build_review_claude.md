@@ -59,3 +59,25 @@ Checked and fine against 1.20.1:
 3. Finding 6, and plan P4's text (7).
 
 The builder makes the fixes; the elephant re-checks them, with live probes for 1, 3 and 5.
+
+## Fix verification (fix brief 1, 2026-12-20)
+
+The builder carried out `docs/plans/07_plan_E7a_fix1_brief.md` in commits 711d125..037793b,
+stopping at each stop. The elephant checked each stop itself.
+
+| Stop | Elephant's own check | Result |
+|---|---|---|
+| A | Read the `stfront.py` and `st_add_content.sh` diffs. Ran `test_stfront.py`: 18/18 pass, and every refusal sends zero bytes upstream. Ran the canary in print-only mode: the name never reaches the remote command, and the canary never fired. | pass |
+| C | The live `stfront.py` and allowlist hash-match the repo, and `.pre-fix1` rollback copies sit beside them. Independent raw-socket probes on 127.0.0.1:8000: all 18 attack shapes got stfront's own generic 404 (smuggling, `TE: identity`, duplicate CL/CT/Host, `+5`/`-5`/`5_0`/`5 0`, `Expect`, space before the colon, obs-fold, bare LF, extra bytes, GET with body, `%252e%252e`, multipart, absolute-form); the controls reach SillyTavern. The tailnet listener is up; 5051 serves `/v1/models` and still hides `/admin`. The builder's record shows a streamed chat (HTTP 200). | pass |
+| D | Live writability table for all 5 accounts, as `st`: every template folder read-only except the writable set; nothing writable inside locked trees; no symlinks; stale folders removed; data root and user roots `amdserveradmin:st 1770`; `settings.json` owned by `st`. SillyTavern's EACCES errors all come from the builder's direct-write tests at one instant (`user/files`, `user/images`, `worlds`, `_uploads`). | pass |
+
+**Finding status**
+- Findings 1-5: **fixed and verified**.
+- Finding 6: fixed, except a slow-reading client during a streamed reply has no time limit. That is a nuisance only, bounded by the connection cap.
+- Finding 7: fixed in plan rev 4.8.
+- Findings 8 and 9: recorded.
+- The timing gap noted at STOP A (between `st_add_content.sh`'s symlink check and its install) is closed by STOP D's admin-owned folders under sticky parents.
+
+**Notes**
+- One account's `settings.json` is `0644`, likely rewritten by SillyTavern. The `1770` parents give others no access, so it doesn't matter.
+- **P4 is now ready.** P7 (cutover) still needs a household session and the owner's separate go.
