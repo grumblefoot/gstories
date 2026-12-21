@@ -45,3 +45,4 @@ Numbers-only benchmark report (no chat text, prompts, or private addresses).
 | Stream decode window (Turn 1, s) | 1.294 | 1.794 | AMDServer streamed ~28% faster once tokens started (`~170` vs `~123` burst est. tok/s) |
 | Mean GPU power (W) | 144.3 | 81.8 | Sum of 2x RX 6800 XT vs. single Strix Halo APU package |
 | Peak GPU power (W) | 161.0 | 99.6 | Well within AMDServer's 239 W/card `gpu-tune` cap |
+

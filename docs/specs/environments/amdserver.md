@@ -1,6 +1,6 @@
 # Environment: AMDServer
 
-Version 0.3 (draft), 2026-12-20. Facts, capabilities and limits of this machine. Specs don't
+Version 0.4 (draft), 2026-12-20. Facts, capabilities and limits of this machine. Specs don't
 change for it; builders use it to choose how to meet them.
 
 ## Hardware
@@ -29,28 +29,41 @@ Platform mechanics that expressions on this host must account for:
   - GPU units set `DevicePolicy=closed` with `DeviceAllow=` for exactly `/dev/kfd` and their own
     `/dev/dri/renderD*`.
   - Binaries and libraries go under `/usr/local/`, never a `0700` admin home directory.
-- **ROCm `llama-server` flags and spill detection (S2-R2, S2-R18, S2-R19, S2-R20):** `llama.cpp`
-  v1.1.1 defaults to `--fit on`, which silently offloads to host RAM. Verified from the E5
-  results. It also enables a built-in WebUI. Units pass `--fit off -fa on --no-webui` and
-  `--api-key-file`; `--no-webui` and `--api-key-file` are belief, to be confirmed against the
-  build's `--help`. Units depend on `gpu-tune.service` (S5-R18), and check `/sys/bus/pci/devices/0000:{0c,0f}:00.0/mem_info_gtt_used` alongside VRAM so
-  ROCm GTT spill to system RAM is caught.
-- **Lingered rootless Podman and egress fail-closed (S5-R8):** lingering starts `user@<uid>.service`
-  independently of system units; a system drop-in on `user@<uid>.service` is needed so rootless
-  containers require and start after the host's egress nftables unit.
-- **Unmanaged `tailscale0` and firewalld (S5-R9):** `tailscale0` is a TUN device outside
-  NetworkManager; restarting `tailscaled` recreates it and can drop its firewalld zone unless
-  `tailscaled.service` re-applies the zone on start (or the zone binds the tailnet source prefixes).
-  **Belief, to be confirmed by a restart test:** a permanent firewalld binding by interface name
-  may survive the device being recreated, and only a runtime-only binding is lost.
-- **Off-host Python staging (S8-R6):** pin the target's ABI whatever the staging machine's Python
-  is: `--python-version 3.14` (`cp314`, `manylinux_2_28_x86_64`, `--only-binary=:all:`).
-  aiserver also runs Python 3.14 today, but the pins keep that from mattering.
-- **SPM secret files (S1-R14, S1-C11). Verified in SPM's `proxy/core/secret_files.py`:** SPM
-  always refuses a secret file with the wrong owner. But it refuses a group- or other-readable one
-  only with `SPM_PROFILE=tester`; otherwise it only warns. Without that profile, S1-C11's
-  fail-closed part fails. Either run with the tester profile, or record the deviation and hand
-  the fix to SPM.
+- **ROCm `llama-server` flags and spill detection (S2-R2, S2-R18, S2-R19, S2-R20). Verified 2026-12-20:**
+  `llama.cpp` v1.1.1-dev (`1579b025...`) defaults to `--fit on` (silently offloading to host RAM)
+  and enables a built-in WebUI. Confirmed in `--help` that `--fit off`, `-fa on`, `--parallel 1`,
+  `--no-webui`, and `--api-key-file` all exist. Verified HauhauCS 26B Q4_K_M loads at full
+  `262,144` context (`-ctk q8_0 -ctv q8_0`) with zero GTT spill (`12–18 MiB` GTT vs. `~13 MiB`
+  idle). Units depend on `gpu-tune.service` (S5-R18) and check
+  `/sys/bus/pci/devices/0000:{0c,0f}:00.0/mem_info_gtt_used` alongside VRAM.
+- **NetworkManager + firewalld `drop` default zone (S5-R9, S5-R21). Verified 2026-12-20:**
+  `enp6s0` is managed by NetworkManager; setting firewalld's default zone to `drop` requires
+  pinning `connection.zone FedoraServer` in NetworkManager (`nmcli con mod ... connection.zone FedoraServer`)
+  *in addition to* `firewall-cmd --permanent --zone=FedoraServer --change-interface=enp6s0`, or NM
+  moves `enp6s0` into `drop` on reboot and locks out SSH.
+- **Lingered rootless Podman, egress fail-closed, and Podman 5 `oci-archive` (S5-R8, S8-R6). Verified 2026-12-20:**
+  Lingering starts `user@<uid>.service` independently of system units; a system drop-in on
+  `user@<uid>.service` (`Requires=`/`After=egress-rules.service`) ensures rootless containers fail
+  closed. For offline OCI transfer, `podman save --format oci-archive` on a digest-pinned
+  multi-arch ref fails `podman load` in Podman 5; tag the digest-pulled image locally (e.g.
+  `localhost/pgvector-pg16:e7a`) before saving, and verify the exact image ID on both hosts.
+- **Unmanaged `tailscale0`, firewalld, and Tailscale `grants` (S5-R9, S6). Verified 2026-12-20:**
+  `tailscale0` is a TUN device outside NetworkManager. A `tailscaled.service` `ExecStartPost=`
+  helper that waits for `tailscale0` and runs `firewall-cmd --zone=tailnet --change-interface=tailscale0`
+  preserves the `tailnet` zone and `table inet egress` across both `systemctl restart tailscaled`
+  and cold reboot. Tailscale deprecated legacy `"acls"` in favor of `"grants"` (`"dst": ["tag:amdserver"], "ip": ["tcp:8000"]`).
+- **Off-host Python 3.14 staging (S8-R6). Verified 2026-12-20:** pin the target's ABI whatever the
+  staging machine's Python is (`--python-version 3.14`, `--implementation cp`, `--only-binary=:all:`).
+  `pip download` requires `--platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64`
+  alongside `--platform manylinux_2_28_x86_64` (for `pydantic-core` and `watchfiles`).
+- **SillyTavern `1.20.1` `_webpack` cache (S5-R20). Verified 2026-12-20:** `data/_webpack` is a
+  startup-only internal bundle cache (`public/lib.js`) with no user-writable HTTP routes; exclude
+  it from Layer-2 read-only folder locks so `pruneWebpackCache()` does not hit `EACCES`.
+- **SPM secret files & systemd `LoadCredential=` (S1-R14, S1-C11). Verified 2026-12-20:** SPM
+  always refuses a secret file with the wrong owner, and refuses group/other-readable files only
+  with `SPM_PROFILE=tester` (otherwise warns). Systemd `LoadCredential=` mounts credential files as
+  `root:<service_group> 0440`, which warns in non-tester profile and would fail closed in `tester`
+  profile (tracked as an F2 item for SPM).
 
 ## Capabilities (findings)
 
