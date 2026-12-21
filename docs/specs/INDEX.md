@@ -16,9 +16,9 @@ Checks: S2-C1, S2-C2, S2-C3, S2-C4, S2-C5, S2-C6, S2-C7, S2-C8, S2-C9, S2-C10, S
 
 ## [S3_key_service.md](S3_key_service.md)
 
-Requirements: S3-R1, S3-R2, S3-R3, S3-R4, S3-R5, S3-R6, S3-R7, S3-R8, S3-R9, S3-R10, S3-R11, S3-R12, S3-R13, S3-R14, S3-R15, S3-R16, S3-R17, S3-R18, S3-R19
+Requirements: S3-R1, S3-R2, S3-R3, S3-R4, S3-R5, S3-R6, S3-R7, S3-R8, S3-R9, S3-R10, S3-R11, S3-R12, S3-R13, S3-R14, S3-R15, S3-R16, S3-R17, S3-R18, S3-R19, S3-R20
 
-Checks: S3-C1, S3-C2, S3-C3, S3-C4, S3-C5, S3-C6, S3-C7, S3-C8, S3-C9, S3-C10, S3-C11, S3-C12, S3-C13
+Checks: S3-C1, S3-C2, S3-C3, S3-C4, S3-C5, S3-C6, S3-C7, S3-C8, S3-C9, S3-C10, S3-C11, S3-C12, S3-C13, S3-C14
 
 ## [S4_isolated_network.md](S4_isolated_network.md)
 

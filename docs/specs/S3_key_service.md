@@ -1,6 +1,6 @@
 # S3: Key service (host gateway)
 
-Version 0.4 (draft), 2026-12-20.
+Version 0.5 (draft), 2026-12-20.
 
 ## 1. Purpose and boundary
 
@@ -81,6 +81,13 @@ Routes, replies, logs
   case from the allowlisted form MUST get the generic not-found. The path forwarded MUST be the one
   matched.
 - **S3-R19** MUST forward streamed replies incrementally, without buffering them whole.
+- **S3-R20** MUST pass on exactly one unambiguously framed request per connection. A request MUST
+  get the generic refusal if it carries any `Transfer-Encoding`, more than one `Content-Length`,
+  `Content-Type` or `Host`, a `Content-Length` that isn't plain digits or is over the size limit,
+  a body on GET or HEAD, an `Expect` header, folded or malformed header lines, control characters
+  in the request line or header values, or bytes beyond its declared body.
+  Exactly the declared body is forwarded, never more. Head and body reads have time limits, and
+  concurrent connections are capped.
 - **S3-R14** MUST strip headers and fields that could address internal services or identities.
 - **S3-R15** MUST return generic errors: no stack traces, versions, internal names, paths or
   addresses, no server banners.
@@ -111,6 +118,7 @@ Reach
 | S3-C10 | R12 | A request to a stopped instance wakes it and is answered within the start bound; many simultaneous wakes are capped. |
 | S3-C11 | R13, R14, R15, R19 | Every route outside the allowlist — including mixed-case, percent-encoded, dot-segment and trailing-slash variants — returns the generic not-found; streaming replies arrive incrementally without buffering stalls; internal-addressing headers don't reach the instance; errors carry none of the forbidden details. |
 | S3-C12 | R16 | Logs contain only the enumerated fields; a canary key, path and header are absent. |
+| S3-C14 | R20 | A chunked request with a second request hidden after its last chunk, duplicate `Content-Length`/`Content-Type`/`Host`, `Content-Length` values like `+5`, `5_0` or `5 0`, an oversized `Content-Length`, an `Expect` header, folded or malformed header lines, a GET with a body, and a POST with bytes after its body are each refused, and the service behind receives no bytes; a valid POST reaches it as exactly one request with exactly the declared body; idle connections past the cap are refused, and slow heads and stalled bodies time out. |
 | S3-C13 | R17, R18 | Connections from anywhere but the tunnel client fail; the key service can reach only its listed destinations; with records missing, all requests are refused. |
 
 ## 6. Interfaces
@@ -127,6 +135,8 @@ Reach
 
 ## 8. Changelog
 
+- 0.5 (2026-12-20): R20 and C14, request framing (one unambiguous request per connection), from
+  the elephant's review of the step 7a front filter, where chunked smuggling got past R13.
 - 0.4 (2026-12-20): R13 matches the raw path exactly, refuses any non-canonical form and forwards
   the path it matched (canonicalize-then-forward-raw is a bypass); streaming moved to its own
   R19; from the Claude D6 review of 0.3.

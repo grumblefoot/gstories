@@ -1,6 +1,6 @@
-# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.7, 2026-12-20)
+# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.8, 2026-12-20)
 
-Status: **two D6 reviews complete. The owner hands the build to antigravity (Gemini) as builder, with this repo's Claude chat as the elephant, 2026-12-20.** Build brief: `docs/plans/07_plan_E7a_build_brief.md`. Rev 4.3 (2026-12-20): Gemini's spec edits from rev 4.2 got their own D6 review (Claude); its fixes are in the specs and here: GPU devices are open to every account, so each unit's device rules decide; `stfront` matches raw paths exactly and forwards what it matched; key delivery; the embedding check; SPM's secret-file mode as a deviation. Rev 4.4 (2026-12-20): that review's round 2 (front filter rules that SillyTavern can live with; no device restriction on the Postgres user unit; default zone `drop`), with SillyTavern facts verified from the 1.19.1 source by a Hermes read-only audit and checked by the elephant. Rev 4.5 (2026-12-20): round 3 of that review (GET prefixes listed one by one; the settings write path recorded and checked; re-locking after new accounts; the `Forwarded` header); the owner accepted it without a fourth round. Rev 4.6 (2026-12-20): names the goldfish tools for the reading rule and for version lookups (E-D4, P0, P4, P6). Their Claude review (`docs/audits/goldfish_v0.3_review_claude.md`) found the quarantine reader not ready (F1, F2), so it may be used only once those two are fixed and checked; until then E-D4 works as in rev 4.5. Rev 4.7 (2026-12-20): goldfish v0.3.2 fixes F1 and F2, a Claude re-audit (`docs/audits/goldfish_v0.3.1_review_claude.md`) marks the quarantine reader ready, and the elephant checked the fixes with hostile inputs, so the condition is met. One end-to-end run on a harmless file is still due before the first real use, as is G7 (the web profile doesn't block LAN or tailnet traffic). Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (Claude, 2026-12-19, `docs/audits/plan_E7a_review1_claude.md`): passes with changes, one blocking
+Status: **two D6 reviews complete. The owner hands the build to antigravity (Gemini) as builder, with this repo's Claude chat as the elephant, 2026-12-20.** Build brief: `docs/plans/07_plan_E7a_build_brief.md`. Rev 4.3 (2026-12-20): Gemini's spec edits from rev 4.2 got their own D6 review (Claude); its fixes are in the specs and here: GPU devices are open to every account, so each unit's device rules decide; `stfront` matches raw paths exactly and forwards what it matched; key delivery; the embedding check; SPM's secret-file mode as a deviation. Rev 4.4 (2026-12-20): that review's round 2 (front filter rules that SillyTavern can live with; no device restriction on the Postgres user unit; default zone `drop`), with SillyTavern facts verified from the 1.19.1 source by a Hermes read-only audit and checked by the elephant. Rev 4.5 (2026-12-20): round 3 of that review (GET prefixes listed one by one; the settings write path recorded and checked; re-locking after new accounts; the `Forwarded` header); the owner accepted it without a fourth round. Rev 4.6 (2026-12-20): names the goldfish tools for the reading rule and for version lookups (E-D4, P0, P4, P6). Their Claude review (`docs/audits/goldfish_v0.3_review_claude.md`) found the quarantine reader not ready (F1, F2), so it may be used only once those two are fixed and checked; until then E-D4 works as in rev 4.5. Rev 4.7 (2026-12-20): goldfish v0.3.2 fixes F1 and F2, a Claude re-audit (`docs/audits/goldfish_v0.3.1_review_claude.md`) marks the quarantine reader ready, and the elephant checked the fixes with hostile inputs, so the condition is met. One end-to-end run on a harmless file is still due before the first real use, as is G7 (the web profile doesn't block LAN or tailnet traffic). Rev 4.8 (2026-12-20): the elephant's after-the-fact review of the build (`docs/audits/plan_E7a_build_review_claude.md`) found request smuggling in `stfront` and a command injection in `st_add_content.sh`; P4 now has a framing rule (S3-R20, S3 0.5), a Layer 2 list taken from SillyTavern 1.20.1's folders, symlink rules and new checks. Fix brief: `docs/plans/07_plan_E7a_fix1_brief.md`. Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (Claude, 2026-12-19, `docs/audits/plan_E7a_review1_claude.md`): passes with changes, one blocking
 finding. Rev 4 folds in that finding and the eight others with the owner's answers (section
 "Review of rev 3"). Rev 4.1 (owner, 2026-12-19): users can't upload or import into
 SillyTavern; new content comes only through aiserver (P4). Rev 4.2 (2026-12-19): folds in the outside D6 review (Gemini, `docs/audits/plan_E7a_review2_gemini.md`: LGTM with changes, zero blocking findings, seven should-fix and one wording item; section "Review 2 of rev 4.1").
@@ -320,6 +320,11 @@ tok/s):
       `/thumbnail?type=…&file=…`).
     - The path forwarded is always exactly the one matched. It never decodes, lowercases or
       rewrites before forwarding: matching one form and forwarding another is a known bypass.
+    - **One unambiguous request per connection (S3-R20, rev 4.8):** no `Transfer-Encoding` at
+      all, exactly one digits-only `Content-Length` under a size cap, no duplicate
+      `Content-Length`, `Content-Type` or `Host`, no body on GET, no `Expect` header, no control
+      characters or malformed header lines, no bytes after the body, no `%25` in GET paths; time limits on head and body, and a connection cap. Without this rule a
+      chunked request hid a second request behind the filter's back (review, finding 1).
     It answers only an allowlist of exact `(METHOD, path)` pairs that chatting needs, and refuses everything else, including every upload, JSON/base64 content-write and import
     route and any multipart body. Allowlist, not denylist, so a new import route in a later
     SillyTavern release is refused by default. The allowlist is built at build time from
@@ -327,7 +332,12 @@ tok/s):
   - **Layer 2, inside SillyTavern.** After the first start, which seeds each user's default
     content, every folder SillyTavern doesn't need for chatting is owned by `amdserveradmin:st`
     and read-only to `st`. This covers both multipart uploads and the JSON/base64 routes that
-    write files. Facts verified in SillyTavern 1.19.1's source:
+    write files. **The read-only list is every folder in the deployed release's
+    `USER_DIRECTORY_TEMPLATE` (`src/constants.js`) minus the writable set below** (rev 4.8: a
+    hand-typed list had wrong names). Root scripts refuse symlinks, and the data root and user
+    roots are `amdserveradmin:st 1770`, so `st` can't move a locked folder aside. Facts verified in
+    SillyTavern 1.19.1's source (1.20.1 is deployed; its multer runs for every route and still
+    stages in `_uploads`):
     - **Multipart uploads** land first in `<dataRoot>/_uploads` (multer). That folder is
       read-only, so every multipart upload fails.
     - **JSON/base64 writers** and the folders they write:
@@ -339,12 +349,14 @@ tok/s):
 
       All of these folders are read-only.
     - **Writable, because chatting needs them:**
-      - `chats/` and its backups;
+      - `chats/`, `group chats/` and their backups;
       - `settings.json`, `stats.json`, `thumbnails/` (the `GET /thumbnail` route writes its
         cache there);
       - the settings `backups/` made at each start;
       - `content.log`;
-      - the data root's `_storage`, `access.log` and cookie secret.
+      - the data root's `_storage`, `_cache`, `_webpack`, `access.log` and cookie secret
+        (`_errors` and `_css` are read at start). The lock skips every `_` entry at the data root
+        except `_uploads`, which it locks.
 
     - **Settings are a write path:** `/api/settings/save` stores the request body as-is (verified,
       `src/endpoints/settings.js:206-209` in 1.19.1). A user can set any field in their own
@@ -355,9 +367,10 @@ tok/s):
       account, re-run the lock script, then check that its folders are read-only to `st`.
 
     The exact list is confirmed at build (build brief, item 3).
-    The household and tester
-    accounts aren't SillyTavern admins, so they can't install extensions or change server
-    settings.
+    The household and tester accounts aren't SillyTavern admins, so they can't change server
+    settings or install extensions for everyone. In 1.20.1 a non-admin can install an extension
+    for their own account (`src/endpoints/extensions.js`); the `st` egress rule (no internet) and
+    the read-only `extensions/` folder are the layers against that (rev 4.8).
   - Whatever can't be blocked cleanly at the build (a route chatting really needs that also
     takes a file, or a folder SillyTavern refuses to run without writing) is listed in the install notes and brought to the owner before go.
 - Downloads SillyTavern tries at runtime (for example Transformers.js models) fail closed. Each
@@ -366,6 +379,11 @@ tok/s):
 
 **Check:**
 - From aiserver over the LAN, port 8000 is refused.
+- Framing probes on `127.0.0.1:8000` (S3-C14): a hidden request after a chunked body, duplicate
+  `Content-Length`/`Content-Type`/`Host`, `Content-Length: +5` or `5_0`, an `Expect` header,
+  extra bytes after the body and `%252e%252e` are each refused; an offline test shows the service behind receives no bytes.
+- For every user, `sudo -u st test -w` on every folder of the template, the user root,
+  `settings.json` and `_uploads` matches the expected read-only or writable state.
 - Over SSH forward to `127.0.0.1:8000`, SillyTavern loads through `stfront` and a user account can stream a chat reply through `127.0.0.1:5051` → SPM, with the extension
   active.
 - After saving settings that name an outside backend URL (and one on the LAN), a chat turn fails
