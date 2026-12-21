@@ -134,7 +134,7 @@ for user_dir in "${DATA_ROOT}"/*/; do
   [[ -d "${user_dir}" ]] || continue
   base=$(basename "${user_dir}")
   case "${base}" in
-    _uploads|_storage|backups) continue ;;
+    _uploads|_storage|_webpack|backups) continue ;;
   esac
   for sub in "${RO_SUBDIRS[@]}"; do
     target="${user_dir}${sub}"

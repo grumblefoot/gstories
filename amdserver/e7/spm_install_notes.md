@@ -68,8 +68,10 @@ the clean offline build on AMDServer, for hand-off to the SPM repo (plan E7a fol
 
 ## P4 (SillyTavern)
 
-7. **SillyTavern `_webpack/user` cache directory under Layer-2 lock.**
-   - *What was needed:* `st-lock-content.sh` initially locked `/var/lib/st/data/_webpack/user`
-     alongside per-user folders, causing one non-fatal startup log warning (`EACCES` removing
-     webpack cache directory). SillyTavern still boots and serves chats; awaiting elephant OK
-     before excluding `_webpack` from `st-lock-content.sh`.
+7. **SillyTavern `_webpack` cache directory under Layer-2 lock (resolved).**
+   - *What was needed:* `st-lock-content.sh` initially looped over `/var/lib/st/data/*/` without
+     excluding `_webpack`, creating read-only user subdirs inside `_webpack/` and causing a
+     non-fatal startup `EACCES` in `pruneWebpackCache()`. Verified in SillyTavern 1.20.1 source
+     (`webpack.config.js`, `src/middleware/webpack-serve.js`) and via `goldfish-research --profile web`
+     that `_webpack` is a startup-only internal bundle cache with no user-writable routes; excluded
+     `_webpack` from `st-lock-content.sh` with owner approval and confirmed zero startup `EACCES`.
