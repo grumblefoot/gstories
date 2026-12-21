@@ -11,7 +11,7 @@ No secrets, chat content, IPs, MACs, serials or household details in this record
 | Environment and version | `environments/amdserver.md` 0.3; Fedora Linux 45 (Server Edition), kernel `7.3.9-300.fc45.x86_64` (patched `amdgpu` VFCT in `updates/`), `python3.14` (3.14.10), `nodejs26` (`v26.12.1`) |
 | Pinned components | SPM `6586fa94735f3649463eb731d346b53d6728919e` (tag `v0.6.0`, archive `5008fedc...`); Python 3.14 lock `6e91c553...` (24 wheels, `--require-hashes`); Postgres `docker.io/pgvector/pgvector:pg16@sha256:1d533553fefe4f12e5d80c7b80622ba0c382abb5758856f52983d8789179f0fb` (image ID `5fa1d4c74299c466a1a051ed66ce7a44b69cf27b66444a202f7e5592963ed596` verified on both hosts); SillyTavern `1.20.1` (upstream tarball `1b017901...`, Node 26 built archive `a32d30dc...` incl. `SPM-Chat-ID` v0.5.0); HauhauCS Gemma 4 26B Q4_K_M (`3c131334...`); Qwen3-Embedding-0.6B-Q8_0 (`06507c7b...`); `llama.cpp` E5 ROCm build `1579b02545274244eb159d204218d8dfab37baf0` (`v1.1.1-dev`); Tailscale `1.98.9-1` RPM (`8e25a1f8...`, GPG key `2596A99EAAB33821893C0A79458CA832957F5868`); Node.js `nodejs26` (`1:26.12.1-2.fc45`, Fedora `dnf` interim exception) |
 | Builder | Antigravity (Gemini); 2026-12-20 |
-| Owner's go | P0 started 2026-12-20; P1 go 2026-12-20 (console confirmed); P2–P4 go 2026-12-20; STOP 3 pending elephant/owner go for P5 |
+| Owner's go | P0 started 2026-12-20; P1 go 2026-12-20 (console confirmed); P2–P4 go 2026-12-20; P5 go 2026-12-20 (owner applied tailnet grants & console `tailscale up`); STOP 4 pending tablet/phone confirmation & go for P6 |
 
 ## Checks
 
@@ -71,14 +71,23 @@ No secrets, chat content, IPs, MACs, serials or household details in this record
 | P4-st-add-content | Copied synthetic JSON via `st_add_content.sh default-user worlds ...`, checked mode & write test as `st`, then removed | pass | Installed `amdserveradmin:st 0640`, SHA-256 verified, `sudo -u st test -w` denied |
 | P4-exposure | `systemd-analyze security` | pass | `sillytavern.service`: `4.0 OK`; `stfront.service`: `4.0 OK` |
 
-### P5–P6 & Remaining Spec Checks
+### P5: Tailscale (S5-R9, S6)
+
+| Check | Method used | Result (pass, fail, not run) | Evidence summary |
+|---|---|---|---|
+| P5-offline-rpm-tag | Installed staged `tailscale_1.98.9_x86_64.rpm` offline (`0 B` downloaded, GPG + SHA-256 verified); owner ran `tailscale up` at console; inspected `tailscale status --json` & `debug prefs` | pass | `BackendState=Running`, `Tags=['tag:amdserver']`, `AutoUpdate.Apply=False`, `PeerCount=3` (phone + 2 tablets only) |
+| P5-restart-reboot-zone | `systemctl restart tailscaled` and full cold `systemctl reboot` + `verify-gpus.sh` | pass | Both after restart and after reboot: `tailscale0` bound to `tailnet` (`ExecStartPost` helper), `default-zone=drop`, `table inet egress` intact (9 skuid rules), `stfront` bound to `<tailnet-ip>:8000` (`IP_FREEBIND`) + `127.0.0.1:8000`, all 10 units active, `verify-gpus.sh` `RESULT: PASS` |
+| P5-outbound-tcp-refused | TCP connect probes from AMDServer to aiserver tailnet IP (ports 22 & 8000) and all 3 tailnet peers (port 22) | pass | All 5 probes blocked (`rc=11`) |
+| P5-tablet-phone-scan | Owner verification from tablet (load SillyTavern) and phone port-scanner (only port 8000 answers) | not run | Pending owner confirmation at STOP 4 |
+
+### P6 & Remaining Spec Checks
 
 | Check | Method used | Result (pass, fail, not run) | Evidence summary |
 |---|---|---|---|
 | S1-C1..S1-C16 | Partial in P3–P4 (see P3/P4 rows); multi-instance isolation (S1-C9) & no-content logging (S1-C8) deferred to v1.0 | pass (partial) | S1-C11 fail-closed secret-mode part recorded as deviation below (non-tester profile) |
 | S2-C1..S2-C15 | Passed in P2 + STOP 3 (S2-C13 multi-instance cache isolation & S2-C14 S12 gate deferred to v1.0) | pass (partial) | All v0.1 S2 checks passed |
-| S5-C1..S5-C12 | Passed in P1 + STOP 3 for v0.1 scope; `tailscaled` restart check in P5; S5-C6..C10/C12 deferred to step 9a | pass (partial) | All P1–P4 S5 checks passed |
-| S6-C1..S6-C7 | P1 SSH hardening passed; Tailscale ACL/policy checks pending P5; hardware keys deferred to step 9a | pass (partial) | Tailscale install & checks in P5 |
+| S5-C1..S5-C12 | Passed in P1 + STOP 3 + P5 for v0.1 scope; S5-C6..C10/C12 deferred to step 9a | pass (partial) | S5-R9 (`tailscaled` restart + reboot zone re-bind) passed |
+| S6-C1..S6-C7 | P1 SSH hardening + P5 Tailscale tag & outbound TCP refusal passed; hardware keys deferred to step 9a | pass (partial) | Phone/tablet scan pending owner check at STOP 4 |
 | S8-C5 | P0 staging + P2/P3/P4 offline installs verified | pass | All staged archives, wheels, OCI image, and models verified offline |
 | S8-C1..S8-C4, S8-C7..S8-C8 | Deferred to step 9a full rebuild | not run | Partial expression (v0.1) |
 
@@ -97,6 +106,7 @@ No secrets, chat content, IPs, MACs, serials or household details in this record
 - **SillyTavern `_webpack` cache folder (build brief item 3 — resolved):** On initial startup, `sillytavern.service` logged one non-fatal `EACCES` on `/var/lib/st/data/_webpack/user` because `st-lock-content.sh` treated `_webpack` as a user folder. Verified via `goldfish-research --profile web` and SillyTavern 1.20.1 source (`webpack.config.js`, `src/middleware/webpack-serve.js`) that `_webpack` is a startup-only internal bundle cache with no user-writable HTTP routes. With owner approval, excluded `_webpack` from `st-lock-content.sh`, cleaned stray subfolders, and verified zero startup `EACCES` errors.
 - **SillyTavern accounts & v0.1 content parity (owner approved 2026-12-20):** Provisioned 1 password-protected admin account (fresh password in `/etc/gstories/secrets/st_admin.password`, `default-user` disabled) and 3 non-admin passwordless test accounts via generic `p4_setup_accounts.sh` (zero account names committed), each configured with `127.0.0.1:5051/v1`, `262,144` context, and 8 `X-SPM-*` headers. Blind-copied vetted `characters/` and `worlds/` from aiserver for v0.1 parity (counts & SHA-256 verified only; zero content read into agent context) and re-locked all content folders read-only to `st`.
 - **Follow-up for v2 roadmap (owner, 2026-12-20):** Design an improved content import flow as part of the path to AMDServer v2 (v0.1 establishes parity with aiserver's vetted cards and lore).
+- **P5 Tailscale version & policy syntax note:** Installed `1.98.9-1` (newest RPM in `pkgs.tailscale.com/stable/fedora/x86_64/` on 2026-12-20; admin console flagged an update available; auto-update stays disabled per P5 and bumps follow S8-R9). Tailscale deprecated legacy `"acls"` in favor of `"grants"` (`"dst": ["tag:amdserver"], "ip": ["tcp:8000"]`); owner applied the equivalent `"grants"` policy.
 - **Podman 5 `oci-archive` digest-ref quirk:** `podman save --format oci-archive` of a multi-arch digest ref failed `podman load` in Podman 5 (`Digest of source image's manifest would not match destination reference`); resolved by tagging the verified digest-pulled image locally (`localhost/pgvector-pg16:e7a`) before `podman save` while verifying the exact image ID (`5fa1d4c7...`) on both hosts.
 - **P0 wheel download `--platform` tags:** Added `--platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64` alongside `--platform manylinux_2_28_x86_64` for `pydantic-core` and `watchfiles`.
 - **P0 Node.js major version:** Installed Fedora 45 `nodejs26` (`v26.12.1`) to match aiserver's Node `v26.0.0`.
