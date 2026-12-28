@@ -1,3 +1,4 @@
+<!-- What the gate must do: gatehouse/SPEC.md, which governs. This plan covers bringing it up on AMDServer. -->
 # Plan E, step 7b: sign-in gate, user home and personal instances (stack v1.0 alpha)
 
 DRAFT rev 0.4, 2026-12-27 (0.4 folds in the D6 review, section 7; 0.3 settles that keys don't own data; 0.2 adds measured memory, containers per user, Google's
@@ -94,9 +95,8 @@ the field may be missing. So:
 
 - **Alpha:** 2-Step Verification is a condition of the invite. The owner confirms it with each user
   before adding them. The tailnet stays the second, independent layer.
-- **gstories.org:** the tailnet layer is gone. Either verify the app with Google and read `amr`
-  where present, or require a second factor of our own at the edge, such as a passkey. Only the
-  second guarantees it. Decided before outside users.
+- **Passkey:** required from the MVP on (owner, 2026-12-27; Gatehouse R30, R31). It stays when the
+  tailnet layer is gone at gstories.org.
 
 ### 3.2 Browser separation
 
@@ -182,11 +182,9 @@ S9 0.2, S10 0.2, S11 0.2, with S1, S3 and the context following. An expired key 
 the user issues a new one and finds their data there. Deleting data is a separate request to the
 owner in the alpha.
 
-**Relaxation in the alpha (S10-R4).** The specs now want each key command to carry proof of the
-user's sign-in that the portal can't make, so a taken-over portal can't issue itself keys to
-people's stories. A passkey signature fits, and would also be the second factor 3.1 asks for. In the alpha `home` does the Google check itself and `front` trusts it, so a
-taken-over `home`, working with a device on the tailnet, could reach every user's stories. Accepted while `home` answers only on the
-tailnet, to internal users. It ends before gstories.org opens.
+**Passkey (owner, 2026-12-27).** Each sign-in and each key created, renewed or replaced also needs
+the person's passkey, checked by `front` (Gatehouse R30, R31). This meets S10-R4 for key actions, so
+a taken-over `home` can't issue itself keys.
 
 ### 3.5 Home page
 
@@ -196,7 +194,7 @@ tailnet, to internal users. It ends before gstories.org opens.
 ├──────────────────────────────────────────────────────────┤
 │ SillyTavern                      Personal Agent           │
 │ Your own chats and characters    Private documents        │
-│ ● Running            [ Open ]    Asks for your passphrase │
+│                      [ Open ]    Asks for your passphrase │
 │                                               [ Open ]    │
 ├──────────────────────────────────────────────────────────┤
 │ SPM key                                                   │

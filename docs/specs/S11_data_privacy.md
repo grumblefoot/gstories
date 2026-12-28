@@ -1,6 +1,6 @@
 # S11: Data and privacy
 
-Version 0.2 (draft), 2026-12-27. Applies to every piece.
+Version 0.3 (draft), 2026-12-27. Applies to every piece.
 
 ## 1. Purpose and boundary
 
@@ -31,6 +31,7 @@ Anything not in this table MUST NOT be collected.
 | Which user owns which instance | access (S10-R4) | edge and host | the instance is deleted, or the owner removes the user |
 | What a user's proof is checked against (for example a passkey public key) | key and delete commands (S10-R4) | host | the owner removes the user |
 | Key hash, expiry, revoked state | access (S3, S10-R13) | edge and host | the key is replaced, revoked or expired, plus default 30 days |
+| Devices a person's sessions and key were used from (network address) | spotting a stolen session or key (Gatehouse R24, R25) | host | the session ends; for a key, with the key record |
 | Usage counters per key | fair sharing and safety limits (S3) | host, shown on dashboard | end of the period plus a short margin (default 7 days) |
 | Concurrent-use flags | misuse review (S3-R7) | host | default 30 days |
 | Security logs (sign-ins, refusals, lifecycle and admin events, firewall drops, admin logins): enumerated ids, times, outcomes, no content | defence and incident response | edge and host | default 30 days |
@@ -146,6 +147,7 @@ first.
 
 ## 8. Changelog
 
+- 0.3 (2026-12-27): adds the devices sessions and keys were used from.
 - 0.2 (2026-12-27): instance data follows the user, not the key (owner; S10 0.2). R15's grace period
   after key expiry becomes a retention period, whose length is open.
 - 0.1 (2026-12-18): first draft from the owner's privacy policy (collect only what's needed, never
