@@ -1,6 +1,6 @@
-# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.8, 2026-12-20)
+# Plan E, step 7a: internal SPM testing moves to AMDServer, stack v0.1 (rev 4.9, 2026-12-20)
 
-Status: **two D6 reviews complete. The owner hands the build to antigravity (Gemini) as builder, with this repo's Claude chat as the elephant, 2026-12-20.** Build brief: `docs/plans/07_plan_E7a_build_brief.md`. Rev 4.3 (2026-12-20): Gemini's spec edits from rev 4.2 got their own D6 review (Claude); its fixes are in the specs and here: GPU devices are open to every account, so each unit's device rules decide; `stfront` matches raw paths exactly and forwards what it matched; key delivery; the embedding check; SPM's secret-file mode as a deviation. Rev 4.4 (2026-12-20): that review's round 2 (front filter rules that SillyTavern can live with; no device restriction on the Postgres user unit; default zone `drop`), with SillyTavern facts verified from the 1.19.1 source by a Hermes read-only audit and checked by the elephant. Rev 4.5 (2026-12-20): round 3 of that review (GET prefixes listed one by one; the settings write path recorded and checked; re-locking after new accounts; the `Forwarded` header); the owner accepted it without a fourth round. Rev 4.6 (2026-12-20): names the goldfish tools for the reading rule and for version lookups (E-D4, P0, P4, P6). Their Claude review (`docs/audits/goldfish_v0.3_review_claude.md`) found the quarantine reader not ready (F1, F2), so it may be used only once those two are fixed and checked; until then E-D4 works as in rev 4.5. Rev 4.7 (2026-12-20): goldfish v0.3.2 fixes F1 and F2, a Claude re-audit (`docs/audits/goldfish_v0.3.1_review_claude.md`) marks the quarantine reader ready, and the elephant checked the fixes with hostile inputs, so the condition is met. One end-to-end run on a harmless file is still due before the first real use, as is G7 (the web profile doesn't block LAN or tailnet traffic). Rev 4.8 (2026-12-20): the elephant's after-the-fact review of the build (`docs/audits/plan_E7a_build_review_claude.md`) found request smuggling in `stfront` and a command injection in `st_add_content.sh`; P4 now has a framing rule (S3-R20, S3 0.5), a Layer 2 list taken from SillyTavern 1.20.1's folders, symlink rules and new checks. Fix brief: `docs/plans/07_plan_E7a_fix1_brief.md`. Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (Claude, 2026-12-19, `docs/audits/plan_E7a_review1_claude.md`): passes with changes, one blocking
+Status: **two D6 reviews complete. The owner hands the build to antigravity (Gemini) as builder, with this repo's Claude chat as the elephant, 2026-12-20.** Build brief: `docs/plans/07_plan_E7a_build_brief.md`. Rev 4.3 (2026-12-20): Gemini's spec edits from rev 4.2 got their own D6 review (Claude); its fixes are in the specs and here: GPU devices are open to every account, so each unit's device rules decide; `stfront` matches raw paths exactly and forwards what it matched; key delivery; the embedding check; SPM's secret-file mode as a deviation. Rev 4.4 (2026-12-20): that review's round 2 (front filter rules that SillyTavern can live with; no device restriction on the Postgres user unit; default zone `drop`), with SillyTavern facts verified from the 1.19.1 source by a Hermes read-only audit and checked by the elephant. Rev 4.5 (2026-12-20): round 3 of that review (GET prefixes listed one by one; the settings write path recorded and checked; re-locking after new accounts; the `Forwarded` header); the owner accepted it without a fourth round. Rev 4.6 (2026-12-20): names the goldfish tools for the reading rule and for version lookups (E-D4, P0, P4, P6). Their Claude review (`docs/audits/goldfish_v0.3_review_claude.md`) found the quarantine reader not ready (F1, F2), so it may be used only once those two are fixed and checked; until then E-D4 works as in rev 4.5. Rev 4.7 (2026-12-20): goldfish v0.3.2 fixes F1 and F2, a Claude re-audit (`docs/audits/goldfish_v0.3.1_review_claude.md`) marks the quarantine reader ready, and the elephant checked the fixes with hostile inputs, so the condition is met. One end-to-end run on a harmless file is still due before the first real use, as is G7 (the web profile doesn't block LAN or tailnet traffic). Rev 4.8 (2026-12-20): the elephant's after-the-fact review of the build (`docs/audits/plan_E7a_build_review_claude.md`) found request smuggling in `stfront` and a command injection in `st_add_content.sh`; P4 now has a framing rule (S3-R20, S3 0.5), a Layer 2 list taken from SillyTavern 1.20.1's folders, symlink rules and new checks. Fix brief: `docs/plans/07_plan_E7a_fix1_brief.md` (fixes verified, `docs/audits/plan_E7a_build_review_claude.md`). Rev 4.9 (2026-12-20): P7 written out with the owner's decisions (old chats stay on aiserver; final dump, then the old SPM leftovers stop; AMDServer backups are follow-up F4), two scripts and a rollback; P7 waits for a household session. Review brief: `docs/audits/plan_E7a_review_brief.md`. Rev 3 had one D6 review (Claude, 2026-12-19, `docs/audits/plan_E7a_review1_claude.md`): passes with changes, one blocking
 finding. Rev 4 folds in that finding and the eight others with the owner's answers (section
 "Review of rev 3"). Rev 4.1 (owner, 2026-12-19): users can't upload or import into
 SillyTavern; new content comes only through aiserver (P4). Rev 4.2 (2026-12-19): folds in the outside D6 review (Gemini, `docs/audits/plan_E7a_review2_gemini.md`: LGTM with changes, zero blocking findings, seven should-fix and one wording item; section "Review 2 of rev 4.1").
@@ -437,22 +437,52 @@ tok/s):
 
 ### P7. Cutover: aiserver becomes the admin and dev machine
 
-Once the household and testers have used AMDServer for a session without problems:
-- In the tailnet policy, the phone and tablets lose access to aiserver:8000 (the owner edits it
-  from the phone).
-- On aiserver:
-  - SillyTavern on 8000 is no longer reachable over the tailnet, and its firewall opening is
-    closed. SillyTavern stays installed for the owner's own dev use on localhost;
-  - SPM and Lemonade stop running all the time and become dev tools started on demand;
-  - nothing is deleted. The household's old chats and cards stay on aiserver under the existing
-    rule (no agent reads them).
-- PLAYBOOK "Network security" is updated: internal users reach AMDServer on 8000; aiserver
-  answers only SSH on the tailnet. This change is shown as a draft first.
+**Gate (owner):** the household and testers have used AMDServer for a session without problems.
+Not met on 2026-12-20; everything below is prepared but not run.
+
+**State on 2026-12-20 (elephant, read-only):** on aiserver SillyTavern isn't running (nothing on
+8000), SPM's proxy and engine are down, and `lemond.service` is disabled. The `tailnet` zone
+still opens ssh **and 8000/tcp**. `spm-postgres` (the household's aiserver SPM database) runs on
+loopback, started by hand (`restart=no`, no enabled unit). Three cron jobs: nightly DB backup
+(`spm_backup_live.sh`, keeps 14), daily `spm digest`, and logrotate.
+
+**Owner decisions (2026-12-20):**
+- the household's old chats and SPM memories **stay on aiserver**: nothing moves, nothing is
+  deleted, no agent reads them. The household starts fresh chats on AMDServer;
+- aiserver's old SPM leftovers: **one final dump, then stop** (container, nightly backup, digest);
+- backups of AMDServer's household data are a **follow-up (F4)**. Until then, new chats and
+  memories exist only on AMDServer and end at the 9a wipe; the household knows.
+
+**Steps (after the gate):**
+
+| # | Who | What |
+|---|---|---|
+| 1 | elephant | `amdserver/e7/p7_aiserver_retire_spm.sh`: a final manual dump of the aiserver SPM database (`*_p7final.dump`, never pruned, checked with `pg_restore --list`, hashed, never read); stop `spm-postgres`; comment out the nightly backup and digest cron lines (crontab saved first). Logrotate stays. |
+| 2 | owner, from the phone | Tailnet policy: the tablets and phone keep `tag:amdserver` `tcp:8000` and lose all access to aiserver; the owner's own devices keep SSH to aiserver. Template below; no device names or addresses go into git. |
+| 3 | owner (root) | `konsole --noclose -e bash amdserver/e7/p7_aiserver_firewall.sh`: saves the zone file, removes 8000/tcp from `tailnet`, reloads, and passes only if the zone lists `ssh` alone on `tailscale0`. SillyTavern's own config on aiserver isn't touched (that checkout is off limits); it stays installed for localhost dev use. |
+| 4 | owner + elephant | Checks below. |
+| 5 | elephant, draft first | PLAYBOOK "Network security": aiserver answers only SSH on the tailnet; AMDServer serves 8000 through `stfront` under the `tag:amdserver` grant; out-of-date lines removed (no ACLs; LM Studio on the old AMD box). Committed in the playbooks repo after the owner's go. |
+| 6 | elephant | P8 records. |
+
+Policy template (grants syntax; the owner fills in the sources from the console):
+
+```
+{"src": ["<tablets and phone>"], "dst": ["tag:amdserver"], "ip": ["tcp:8000"]},
+{"src": ["<owner's own devices>"], "dst": ["<aiserver>"], "ip": ["tcp:22"]}
+```
+
+and no other grant whose destination is aiserver. Tailscale SSH rules, if used, stay as they are.
 
 **Check:**
-- From a tablet, aiserver:8000 no longer loads.
-- AMDServer:8000 loads.
-- aiserver's firewall `tailnet` zone lists only SSH.
+- From a tablet, aiserver:8000 no longer loads, and AMDServer:8000 loads and streams a chat.
+- aiserver's `tailnet` zone lists only ssh (the firewall script's own check).
+- The phone's port scan of aiserver shows nothing (or SSH only, for the owner's devices).
+- `spm-postgres` is stopped; `crontab -l` has no active backup or digest line; the final dump
+  exists with its hash in the script log.
+
+**Rollback:** `p7_aiserver_firewall.sh --rollback` re-opens 8000; `p7_aiserver_retire_spm.sh
+--rollback` restores the crontab and starts `spm-postgres`; the owner restores the policy grant
+and starts SillyTavern and SPM on aiserver by hand. Nothing was deleted.
 
 ### P8. Records
 
@@ -491,6 +521,10 @@ Once the household and testers have used AMDServer for a session without problem
   or act for anyone, it takes a request and returns a reply. The "neighbours only" rule above is
   the S1 requirement "the endpoint is the only door". Worth stating plainly in S1 when v1.0 is
   specced.
+- **F4. Backups of AMDServer's household data (owner, 2026-12-20: follow-up).** After P7, the
+  household's chats and SPM memories exist only on AMDServer. Candidate: a nightly job copying
+  SillyTavern's chat folders and an SPM `pg_dump` to aiserver's `~/quarantine/amdserver/backups/`
+  (copied, hashed and rotated; never read, E-D4), plus a restore test.
 
 ## What this step defers (by design, until the cell matures)
 
