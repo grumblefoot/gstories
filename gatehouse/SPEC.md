@@ -1,6 +1,6 @@
 # Gatehouse spec
 
-Version 0.5, 2026-12-28. Final for slice 0; reviewed, see the changelog. Format and wording rules: `../docs/specs/README.md`.
+Version 0.6, 2026-12-28. Final for slice 0; 0.5 reviewed, see the changelog. Format and wording rules: `../docs/specs/README.md`.
 
 ## 1. Purpose and boundary
 
@@ -50,8 +50,8 @@ Sign-in
 - **GH-R3** Only people on the whitelist get in. The first sign-in matches by email and records
   Google's account id (`sub`); every later sign-in matches by that id. `home` keeps these ids in a
   record of its own, apart from the whitelist. It may only add an id for a person who has none; the machine, not `home`'s own code, MUST stop it
-  changing or removing one. Only the owner can clear one. An address Google doesn't vouch for (neither `@gmail.com` nor a Workspace
-  account) MUST be refused.
+  changing or removing one. Only the owner can clear one. Only `@gmail.com` addresses are accepted; every other address MUST be refused, Google Workspace
+  included.
 - **GH-R4** A refusal MUST NOT say why. A whitelist that is missing, unsafe or unreadable refuses
   everyone.
 - **GH-R5** The owner MUST confirm that a person has Google 2-Step Verification on before adding
@@ -161,7 +161,7 @@ Running
 | ID | Proves | What must be observed |
 |---|---|---|
 | GH-C1 | R1, R2 | The request to Google carries state, nonce, S256 and only the three scopes. Forged, expired, reused, wrong-audience and unsigned tokens, replayed or mixed-up attempts, and attempts older than 10 minutes are refused. Keys are fetched again when Google's time limit passes. Memory stays bounded under a flood of started attempts, and another person's attempt still completes. |
-| GH-C2 | R3, R4 | A listed person gets in. An unlisted one, an address Google doesn't vouch for, and a different Google account with a listed person's old address get the same refusal. `home`'s account can't change or remove a recorded id. A damaged whitelist refuses everyone. |
+| GH-C2 | R3, R4 | A listed person gets in. An unlisted one, an address that isn't `@gmail.com`, and a different Google account with a listed person's old address get the same refusal. `home`'s account can't change or remove a recorded id. A damaged whitelist refuses everyone. |
 | GH-C3 | R5, R6 | Every entry has a 2-Step Verification date. No web request can read or change the whitelist. |
 | GH-C4 | R7, R25 | Cookies carry the flags. Sign-out, 2 hours idle, 12 hours, and removal from the whitelist each end access. A session cookie copied to another device is refused and raises an alert. Switching Google accounts in one browser never shows the first person's page. |
 | GH-C5 | R8, R9 | From a script running in a real SillyTavern page: no key action, no hidden sign-in, no read of the home page. The service never receives a Gatehouse cookie, and its attempt to set one is dropped. |
@@ -226,6 +226,14 @@ Decided (owner, 2026-12-27)
    Accepted costs: a one-time setup with the owner, one extra tap per sign-in and key action, and a
    new setup when the address becomes gstories.org.
 4. aiserver, the admin machine, collects the watcher's alerts and log copy from AMDServer (R24).
+5. (2026-12-28) Gmail accounts only (R3).
+6. (2026-12-28) Kinds of user. They are names for what the owner puts in a whitelist entry, not something
+   the code knows. No kind has any power over Gatehouse through the website (R6).
+
+   | Kind | Services |
+   |---|---|
+   | Owner, privileged user | SillyTavern, SPM key, Personal Agent |
+   | Standard user (testers) | SillyTavern, SPM key |
 
 Open
 1. How alerts reach the owner from aiserver, for example on the phone. Needed before slice 7.
@@ -250,6 +258,8 @@ C13 (nothing private in logs) runs with every slice.
 
 ## 10. Changelog
 
+- 0.6 (2026-12-28): owner's decisions: Gmail only (R3, C2), kinds of user (section 8). Neither changes the
+  slice 0 brief.
 - 0.5 (2026-12-28): `front` holds the sessions, not `home`. With them in `home`, a taken-over `home`
   could start one, which GH-R30 and GH-C19 forbid. For the same reason `front` serves the passkey and
   key pages itself, on a separate origin (R9, R30, R31, C19). The alpha notice is

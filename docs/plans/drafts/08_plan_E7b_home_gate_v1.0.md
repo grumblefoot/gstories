@@ -84,7 +84,7 @@ no counterpart here.
 | Google says | What we do |
 |---|---|
 | Identify users by `sub`, never by email | Email is matched once, at the first sign-in; `sub` from then on |
-| Google vouches for an email only if it ends in `@gmail.com`, or `hd` is set (Workspace) | Any other address is refused at first sign-in. Personal Agent doesn't check this |
+| Google vouches for an email only if it ends in `@gmail.com`, or `hd` is set (Workspace) | Only `@gmail.com` is accepted (owner, 2026-12-28). Personal Agent doesn't check this |
 | Don't put the client secret in code or git | Made for this app only, stored root-owned, handed to `home` by systemd |
 | Exact HTTPS redirect address, no wildcards | One fixed address |
 | Ask for the fewest scopes | `openid email profile` only |
@@ -218,7 +218,7 @@ a taken-over `home` can't issue itself keys.
 
 | Change | Where |
 |---|---|
-| Open 443, 8444, 8445 and 8446 on the tailnet only; close 8000 at the end | AMDServer firewall and tailnet policy |
+| Open 443, 8444, 8445 and 8446 on the tailnet only, each in the step that first needs it (443 and 8446 in G1, 8444 in G2, 8445 in G3); close 8000 at the end | AMDServer firewall and tailnet policy |
 | Let only the `home` account reach the internet, TCP 443; home LAN, tailnet and the machine's own loopback stay blocked, except the local DNS resolver. Outbound only: nothing on the internet can connect in | egress rules; amends E-D8 (owner agreed 2026-12-27) |
 | HTTPS certificate from Tailscale, renewed by a root timer | AMDServer. The machine's tailnet name becomes public in certificate logs |
 | Keep tablets' and phone's access to aiserver on 8443 | tailnet policy and 7a's P7 |
@@ -264,14 +264,26 @@ first.
 
 **Answered 2026-12-27**
 - `home` may reach the internet for Google sign-in, following Google's best practices.
-- First whitelist: 3 users (as read from the owner's reply; to confirm).
 - A personal container set per user, if memory allows. It does (3.3).
 
 - Replacing or revoking a key keeps the user's stories and memories (3.4). Storage tiers (about 30
   days free, longer for premium) come later and are out of scope.
 
-**Open**
-1. Which users get Personal Agent? Set per user at the console, not in this file.
+**Answered 2026-12-28**
+- First whitelist: two people, the owner and one privileged user, both with every service. Testers
+  follow as standard users, without Personal Agent. All users are adults. Names and emails are entered
+  at the console, never in git.
+- Gmail accounts only; anyone else is refused.
+- The Google sign-in client goes in the owner's existing Google Cloud account. Firebase isn't used: its sign-in
+  would add another service between Google and `home` that keeps accounts of its own.
+- Personal Agent will move to AMDServer later, as its own task
+  (`../../../../../WifeAI/PersonalAgent/docs/HANDOFF_AMDSERVER.md`). Until then it stays on aiserver:8443.
+- Ports may be opened as each step needs them, as few and as narrow as possible. Each change is
+  recorded the same day where the next agent will look: AMDServer's in `amdserver/AGENT.md`
+  ("Services" and a status entry), aiserver's in the playbook's "Network security". The step 9a rebuild
+  works from those records.
+
+**Open:** none for G1.
 
 ## 7. Review (D6, 2026-12-27)
 

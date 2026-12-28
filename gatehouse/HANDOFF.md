@@ -4,8 +4,9 @@ For the next elephant chat. Nothing is built. **The owner has not yet given the 
 
 ## Where things stand
 
-- [SPEC.md](SPEC.md) 0.5 and the first build brief, [briefs/00_contract.md](briefs/00_contract.md), are
-  final. Gemini and Hermes both gave LGTM on the same text in round 8.
+- [SPEC.md](SPEC.md) 0.6 and the first build brief, [briefs/00_contract.md](briefs/00_contract.md), are
+  final. Gemini and Hermes both gave LGTM on the brief and spec 0.5 in round 8. Spec 0.6 adds two owner
+  decisions, Gmail only and kinds of user; the brief is unchanged.
 - The home page [mock-up](mockup/index.html) is agreed. In the real thing the SPM key steps open as
   separate confirm pages served by `front`, not as pop-ups on the home page.
 
@@ -23,8 +24,15 @@ its own web origin (port 8446 in plan E7b). Rounds 1 and 2 of the review explain
 3. Run the brief with `goldfish-build`, giving it the notes below as well, or check them in its result.
 4. One reviewer checks `CONTRACT.md` (plan D, D6). The owner freezes it. Then write the brief for slice 1.
 
-Before anything goes onto AMDServer: correct step 7a's P7, get the owner's OK for the ports in plan
-E7b 3.6, and decide how alerts reach the owner (before slice 7).
+Before anything goes onto AMDServer:
+
+- P7 is corrected (2026-12-28): aiserver keeps SSH and 8443. The owner still has to run its firewall script and
+  set the tailnet policy.
+- Ports open one step at a time (plan E7b 3.6) and every change is recorded the same day (plan E7b 6).
+- The owner makes a sign-in client for Gatehouse in their Google Cloud account.
+- Decide how alerts reach the owner (before slice 7).
+
+Moving Personal Agent is a separate task with its own hand-off, in the Personal Agent repo.
 
 ## Reviewers' notes for `CONTRACT.md` (round 8, none blocking)
 

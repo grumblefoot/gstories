@@ -4,7 +4,7 @@ The sign-in gate and home page for gstories users. It keeps attackers out (autom
 spies included), verifies that people are who they claim to be, and gives each verified person their
 own services and nothing else.
 
-**Status (2026-12-28): spec 0.5 and the first build brief are final. Nothing is built.** Start with
+**Status (2026-12-28): spec 0.6 and the first build brief are final. Nothing is built.** Start with
 [HANDOFF.md](HANDOFF.md). Name and folder approved
 by the owner.
 
@@ -49,4 +49,4 @@ Build briefs, code and expression records are added here when building starts.
 1. Done 2026-12-27: the spec was reviewed (ready with changes, changes made) and the owner's
    decisions are in SPEC.md, section 8.
 2. Done 2026-12-28: the home page mock-up is agreed with the owner.
-3. Step 7a's P7 is corrected: as written it cuts the tablets off from Personal Agent.
+3. Done 2026-12-28: step 7a's P7 is corrected, so the tablets keep Personal Agent.

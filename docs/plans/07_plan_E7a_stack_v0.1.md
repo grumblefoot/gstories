@@ -440,6 +440,12 @@ tok/s):
 **Gate (owner):** the household and testers have used AMDServer for a session without problems.
 Not met on 2026-12-20; everything below is prepared but not run.
 
+**Changed 2026-12-28 (owner):** aiserver stays reachable for Personal Agent, on port 8443 only, until
+that service moves to AMDServer (`../../../../WifeAI/PersonalAgent/docs/HANDOFF_AMDSERVER.md`). Steps 2, 3 and 5 and the checks
+below say so. **State that day (read-only):** the backup and digest cron lines are commented out;
+`spm-postgres` is stopped; the `tailnet` zone opens ssh, 8000 and 8443; nothing listens on 8000. The
+final dump in step 1 was not checked. The tailnet policy can't be read from here.
+
 **State on 2026-12-20 (elephant, read-only):** on aiserver SillyTavern isn't running (nothing on
 8000), SPM's proxy and engine are down, and `lemond.service` is disabled. The `tailnet` zone
 still opens ssh **and 8000/tcp**. `spm-postgres` (the household's aiserver SPM database) runs on
@@ -458,25 +464,27 @@ loopback, started by hand (`restart=no`, no enabled unit). Three cron jobs: nigh
 | # | Who | What |
 |---|---|---|
 | 1 | elephant | `amdserver/e7/p7_aiserver_retire_spm.sh`: a final manual dump of the aiserver SPM database (`*_p7final.dump`, never pruned, checked with `pg_restore --list`, hashed, never read); stop `spm-postgres`; comment out the nightly backup and digest cron lines (crontab saved first). Logrotate stays. |
-| 2 | owner, from the phone | Tailnet policy: the tablets and phone keep `tag:amdserver` `tcp:8000` and lose all access to aiserver; the owner's own devices keep SSH to aiserver. Template below; no device names or addresses go into git. |
-| 3 | owner (root) | `konsole --noclose -e bash amdserver/e7/p7_aiserver_firewall.sh`: saves the zone file, removes 8000/tcp from `tailnet`, reloads, and passes only if the zone lists `ssh` alone on `tailscale0`. SillyTavern's own config on aiserver isn't touched (that checkout is off limits); it stays installed for localhost dev use. |
+| 2 | owner, from the phone | Tailnet policy: the tablets and phone keep `tag:amdserver` `tcp:8000`, and on aiserver reach `tcp:8443` (Personal Agent) and nothing else; the owner's own devices keep SSH to aiserver too. Template below; no device names or addresses go into git. |
+| 3 | owner (root) | `konsole --noclose -e bash amdserver/e7/p7_aiserver_firewall.sh`: saves the zone file, removes 8000/tcp from `tailnet`, reloads, and passes only if the zone lists `ssh` and 8443/tcp, nothing else, on `tailscale0`. SillyTavern's own config on aiserver isn't touched (that checkout is off limits); it stays installed for localhost dev use. |
 | 4 | owner + elephant | Checks below. |
-| 5 | elephant, draft first | PLAYBOOK "Network security": aiserver answers only SSH on the tailnet; AMDServer serves 8000 through `stfront` under the `tag:amdserver` grant; out-of-date lines removed (no ACLs; LM Studio on the old AMD box). Committed in the playbooks repo after the owner's go. |
+| 5 | elephant, draft first | PLAYBOOK "Network security": aiserver answers only SSH and Personal Agent (8443) on the tailnet; AMDServer serves 8000 through `stfront` under the `tag:amdserver` grant; out-of-date lines removed (no ACLs; LM Studio on the old AMD box). Committed in the playbooks repo after the owner's go. |
 | 6 | elephant | P8 records. |
 
 Policy template (grants syntax; the owner fills in the sources from the console):
 
 ```
 {"src": ["<tablets and phone>"], "dst": ["tag:amdserver"], "ip": ["tcp:8000"]},
-{"src": ["<owner's own devices>"], "dst": ["<aiserver>"], "ip": ["tcp:22"]}
+{"src": ["<tablets and phone>"], "dst": ["<aiserver>"], "ip": ["tcp:8443"]},
+{"src": ["<owner's own devices>"], "dst": ["<aiserver>"], "ip": ["tcp:22", "tcp:8443"]}
 ```
 
 and no other grant whose destination is aiserver. Tailscale SSH rules, if used, stay as they are.
 
 **Check:**
 - From a tablet, aiserver:8000 no longer loads, and AMDServer:8000 loads and streams a chat.
-- aiserver's `tailnet` zone lists only ssh (the firewall script's own check).
-- The phone's port scan of aiserver shows nothing (or SSH only, for the owner's devices).
+- From a tablet, Personal Agent on aiserver:8443 still loads.
+- aiserver's `tailnet` zone lists only ssh and 8443/tcp (the firewall script's own check).
+- The phone's port scan of aiserver shows 8443 only (and SSH, for the owner's devices).
 - `spm-postgres` is stopped; `crontab -l` has no active backup or digest line; the final dump
   exists with its hash in the script log.
 

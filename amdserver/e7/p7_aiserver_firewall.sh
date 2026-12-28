@@ -5,7 +5,8 @@
 #   konsole --noclose -e bash amdserver/e7/p7_aiserver_firewall.sh            # cut over
 #   konsole --noclose -e bash amdserver/e7/p7_aiserver_firewall.sh --rollback # re-open 8000
 #
-# Changes only the firewalld `tailnet` zone (tailscale0): removes 8000/tcp, keeps ssh.
+# Changes only the firewalld `tailnet` zone (tailscale0): removes 8000/tcp, keeps ssh and
+# 8443/tcp (Personal Agent, until it moves to AMDServer; owner, 2026-12-28).
 # Saves the zone file first. Logs to ~/.cache/p7_aiserver_firewall.log. Holds no addresses.
 
 set -euo pipefail
@@ -52,9 +53,9 @@ echo "  ports:      ${PORTS:-<none>}"
 if [[ "${1:-}" == "--rollback" ]]; then
   [[ " ${PORTS} " == *" 8000/tcp "* ]] && echo "CHECK: PASS (8000/tcp re-opened)" || { echo "CHECK: FAIL"; exit 1; }
 else
-  if [[ "${SERVICES}" == "ssh" && -z "${PORTS}" && " ${IFACES} " == *" tailscale0 "* ]]; then
-    echo "CHECK: PASS (tailnet zone on tailscale0 lists only ssh)"
+  if [[ "${SERVICES}" == "ssh" && "${PORTS}" == "8443/tcp" && " ${IFACES} " == *" tailscale0 "* ]]; then
+    echo "CHECK: PASS (tailnet zone on tailscale0 lists only ssh and 8443/tcp)"
   else
-    echo "CHECK: FAIL (expected services=ssh, no ports, interface tailscale0)"; exit 1
+    echo "CHECK: FAIL (expected services=ssh, ports=8443/tcp, interface tailscale0)"; exit 1
   fi
 fi
