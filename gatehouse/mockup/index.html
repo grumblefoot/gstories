@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Gatehouse home mock-up</title>
+<meta name="claude:search" content="Clickable mock-up of Gatehouse, a sign-in gate and home page. Walk through signing in, confirming with a passkey, opening services shown as arched doors, and creating, renewing, replacing or revoking an API key. Teal and lantern yellow, with a drawn gatehouse. A portal, launcher or login prototype; nothing in it is real.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1f22);--ink:light-dark(#11292c,#eaf3f2);--soft:light-dark(#4a6265,#a9c0c0);--line:light-dark(#c9d6d6,#2f4a4d);--panel:light-dark(#e8f1f0,#15312f);--teal:#0f4c52;--lamp:#ffc93c;--act:light-dark(#0f4c52,#ffc93c);--acttext:light-dark(#fff,#11292c);--bad:light-dark(#a3271c,#ff9d8f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.05;margin:0 0 14px;letter-spacing:-.02em;font-weight:750;text-wrap:balance}
+h2{font-size:23px;line-height:1.2;margin:0 0 6px;font-weight:700}p{margin:0 0 14px;max-width:62ch}
+button,.go{font:inherit;font-weight:650;min-height:46px;padding:9px 18px;border-radius:9px;border:2px solid var(--act);background:var(--act);color:var(--acttext);cursor:pointer}
+button.alt{background:transparent;color:var(--ink);border-color:var(--line)}button.alt:hover{border-color:var(--ink)}
+button.bad{background:transparent;color:var(--bad);border-color:var(--bad)}
+:focus-visible{outline:3px solid var(--lamp);outline-offset:3px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.soft{color:var(--soft)}
+[hidden]{display:none!important}
+/* mock-up controls */
+#mock{background:var(--lamp);color:#11292c;padding:9px max(16px,4vw);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:14px}
+#mock b{margin-right:auto}#mock select{font:inherit;font-size:16px;min-height:44px;border:2px solid #11292c;border-radius:8px;background:#fff;color:#11292c;padding:4px 8px;max-width:100%}
+/* gate */
+#gate{flex:1;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+#gate>svg{width:100%;height:100%;min-height:300px;display:block;background:#17626a}
+#panel{align-self:center;padding:36px clamp(20px,5vw,72px);max-width:620px}
+.code{font:700 34px/1.2 ui-monospace,Consolas,monospace;letter-spacing:.08em;margin:4px 0 16px}
+/* home */
+header{background:var(--teal);color:#fff;padding:18px max(16px,5vw)}
+header .row{max-width:1100px;margin:auto}header strong{font-size:19px;margin-right:auto}
+header button.alt{color:#fff;border-color:#6fa0a3}header button.alt:hover{border-color:#fff}
+#doors{background:var(--teal);color:#fff;padding:22px max(16px,5vw) 40px}
+#doors>div{max-width:1100px;margin:auto}#doors h1{margin-bottom:26px}
+#list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:26px}
+.door{display:grid;grid-template-columns:132px minmax(0,1fr);gap:20px;align-items:center;text-align:left;background:none;border:0;color:#fff;padding:0;font-weight:400;border-radius:14px}
+.door svg{width:132px;display:block}.door .leaf{transition:transform .25s;transform-origin:22px 0}.door:hover .leaf,.door:focus-visible .leaf{transform:scaleX(.62)}
+.door b{display:block;font-size:23px;line-height:1.2;margin-bottom:4px}.door i{font-style:normal;font-weight:650;color:var(--lamp);display:block;margin-top:8px}
+main{width:100%;padding:36px max(16px,5vw) 48px;flex:1}main>*{max-width:1100px;margin-inline:auto}main>p{max-width:1100px}
+#key{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px 32px;align-items:end;border-bottom:1px solid var(--line);padding-bottom:28px;margin-bottom:24px}
+#key .name{font:600 19px ui-monospace,Consolas,monospace}details{grid-column:1/-1}summary{cursor:pointer;font-weight:650;min-height:44px;display:flex;align-items:center}summary::before{content:"+";width:1.2em}details[open] summary::before{content:"\2212"}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;margin:0 0 8px}dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere;font-family:ui-monospace,Consolas,monospace}
+dialog{border:0;border-radius:16px;padding:28px;width:min(480px,calc(100vw - 32px));background:var(--bg);color:var(--ink);box-shadow:0 20px 60px #0008}dialog::backdrop{background:#06191bcc}
+#secret{background:var(--panel);border-radius:9px;padding:14px;font:600 16px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;margin-bottom:14px}
+#say{position:fixed;left:50%;bottom:22px;translate:-50% 0;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:9px;width:max-content;max-width:calc(100vw - 32px)}#say:empty{display:none}
+@media(max-width:760px){#gate{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}#gate>svg{height:270px;min-height:0}#panel{align-self:start}#key{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){header strong{flex:1 0 100%}.door{grid-template-columns:96px minmax(0,1fr);gap:14px}.door svg{width:96px}}
+@media(prefers-reduced-motion:reduce){.door .leaf{transition:none}}
+</style></head><body>
+<div id="mock"><b>Mock-up: nothing here is real</b><label for="who">Try it as</label>
+<select id="who"><option value="alex">Alex, all services</option><option value="sam">Sam, SillyTavern only</option><option value="new">Kim, first visit</option><option value="out">Someone not on the list</option></select></div>
+
+<section id="gate">
+<svg viewBox="0 0 600 700" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A stone gatehouse at dusk with a lit archway">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#0f4c52"/><stop offset="1" stop-color="#4b9a97"/></linearGradient><linearGradient id="in" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffdd7d"/><stop offset="1" stop-color="#ffb52e"/></linearGradient></defs>
+<path fill="url(#sky)" d="M0 0h600v700H0z"/><circle cx="478" cy="112" r="34" fill="#f3f7ea"/><circle cx="492" cy="103" r="30" fill="#1b5b61"/>
+<path fill="#3a8583" d="M0 470q90-70 190-30t200-20 210 10v270H0z"/><path fill="#266c6d" d="M0 540q120-50 260-20t340-30v210H0z"/>
+<path fill="#dfe8e2" d="M96 250h110v330H96zM394 250h110v330H394zM206 320h188v260H206z"/>
+<path fill="#b8c9c4" d="M176 250h30v330h-30zM474 250h30v330h-30zM206 320h188v22H206z"/>
+<path fill="#dfe8e2" d="M88 222h22v28H88zm34 0h22v28h-22zm34 0h22v28h-22zm34 0h24v28h-24zM386 222h22v28h-22zm34 0h22v28h-22zm34 0h22v28h-22zm34 0h24v28h-24zM214 298h22v24h-22zm50 0h22v24h-22zm50 0h22v24h-22zm50 0h22v24h-22z"/>
+<path fill="#9fb4af" d="M234 580V446a66 66 0 0 1 132 0v134z"/><path fill="url(#in)" d="M246 580V448a54 54 0 0 1 108 0v132z"/>
+<path fill="#0f4c52" d="M139 310a12 12 0 0 1 24 0v44h-24zM437 310a12 12 0 0 1 24 0v44h-24z"/><path fill="#ffc93c" d="M143 314a8 8 0 0 1 16 0v36h-16z"/>
+<path fill="#1b5256" d="M0 580h600v120H0z"/><path fill="#ffd566" d="M246 580h108l92 120H154z"/><path fill="#e9b13c" d="M326 580h28l92 120h-72z"/>
+<path fill="#b8c9c4" d="M120 420h26v10h-26zm20 60h28v10h-28zM420 400h26v10h-26zm12 90h28v10h-28z"/>
+<path fill="#0f3a3e" d="M214 430h16v6h-6v8h-10zM370 430h16v14h-10v-8h-6z"/><path fill="#ffc93c" d="M210 444h18l-3 24h-12zM372 444h18l-3 24h-12z"/></svg>
+<div id="panel" aria-live="polite" tabindex="-1"></div></section>
+
+<div id="home" hidden>
+<header><div class="row"><strong>Gatehouse</strong><button class="alt" id="all">End all my sessions</button><button class="alt" id="out">Sign out</button></div></header>
+<section id="doors"><div><h1 id="hello" tabindex="-1"></h1><div id="list"></div></div></section>
+<main><section id="key" aria-label="SPM key"></section><p class="soft">Gatehouse is an alpha. Chats are logged, may be read to improve the service, and may be wiped at any time.</p></main></div>
+
+<dialog id="dlg" aria-labelledby="dt"></dialog><div id="say" role="status"></div>
+<script>{
+const $=i=>document.getElementById(i),day=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.toLocaleDateString('en-GB',{day:'numeric',month:'long'})};
+const people={alex:{n:'Alex',s:['st','pa'],k:{end:'7f2c',exp:12,used:'Last used today'}},sam:{n:'Sam',s:['st'],k:null},new:{n:'Kim',s:['st'],k:null},out:{}};
+const svc={st:{n:'SillyTavern',d:'Your own characters and chats.',go:'Open SillyTavern',c:'#b4532f',art:'<path fill="#fff" d="M36 74h50a8 8 0 0 1 8 8v24a8 8 0 0 1-8 8H58l-14 13v-13h-8a8 8 0 0 1-8-8V82a8 8 0 0 1 8-8z"/><path stroke="#b4532f" stroke-width="5" stroke-linecap="round" d="M42 88h38M42 100h24"/>'},
+pa:{n:'Personal Agent',d:'Your private documents. It asks you to sign in again and enter your passphrase.',go:'Open Personal Agent',c:'#2b6f8f',art:'<path fill="#fff" d="M38 66h34l16 16v48H38z"/><path fill="#bcd5df" d="M72 66l16 16H72z"/><rect x="52" y="98" width="24" height="19" rx="3" fill="#2b6f8f"/><path fill="none" stroke="#2b6f8f" stroke-width="5" d="M57 99v-6a7 7 0 0 1 14 0v6"/>'}};
+let who='alex',key=null,approved=false,timer;
+const say=t=>{$('say').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('say').textContent='',5000)};
+const panel=(h,acts={})=>{$('home').hidden=true;$('gate').hidden=false;$('panel').innerHTML=h;for(const i in acts)$(i).onclick=acts[i];$('panel').focus({preventScroll:true})};
+const start=()=>panel('<h1>Gatehouse</h1><p>By invitation only. Sign in with the Google account you were invited with.</p><button id="g">Sign in with Google</button>',{g:google});
+const google=()=>panel('<h1>Google takes over here</h1><p>Google shows its own page and checks your password and 2-Step Verification. Gatehouse never sees either.</p><div class="row"><button id="n">Continue as if signed in</button><button class="alt" id="b">Cancel</button></div>',{n:()=>who=='out'?refuse():who=='new'&&!approved?setup():confirm1(),b:start});
+const refuse=()=>panel('<h1>We couldn’t sign you in</h1><p>If you were invited, contact the person who invited you.</p><button class="alt" id="b">Back to sign-in</button>',{b:start});
+const confirm1=()=>panel('<h1>Confirm it’s you</h1><p>Use the passkey on this device: your fingerprint, face or PIN.</p><div class="row"><button id="n">Use my passkey</button><button class="alt" id="b">Cancel</button></div><p class="soft" style="margin-top:20px">Lost your device? Contact the person who invited you.</p>',{n:home,b:start});
+const setup=()=>panel('<h1>Set up your passkey</h1><p>From now on you’ll confirm each sign-in with your fingerprint, face or device PIN. It stays on your device.</p><button id="n">Create my passkey</button>',{n:wait});
+const wait=()=>panel('<h1>One last check</h1><p>Call the person who invited you, or speak to them face to face, and read them this code:</p><p class="code">482 916</p><p>They approve your passkey, then you can sign in. You only do this once per device.</p><button id="n">Pretend it was approved</button>',{n:()=>{approved=true;start();say('Passkey approved. Sign in again to continue.')}});
+const home=()=>{const p=people[who];$('gate').hidden=true;$('home').hidden=false;$('hello').textContent='Hello, '+p.n;
+$('list').innerHTML=p.s.map(i=>{const s=svc[i];return `<button class="door" data-s="${i}"><svg viewBox="0 0 122 160" aria-hidden="true"><path fill="#dfe8e2" d="M0 160V61a61 61 0 0 1 122 0v99z"/><path fill="#ffc93c" d="M12 160V61a49 49 0 0 1 98 0v99z"/><g class="leaf"><path fill="${s.c}" d="M12 160V61a49 49 0 0 1 98 0v99z"/>${s.art}<circle cx="99" cy="136" r="4" fill="#ffc93c"/></g></svg><span><b>${s.n}</b>${s.d}<i>${s.go}</i></span></button>`}).join('');
+document.querySelectorAll('.door').forEach(d=>d.onclick=()=>say(svc[d.dataset.s].n+' would open here.'));drawKey();$('hello').focus({preventScroll:true})};
+const drawKey=()=>{$('key').innerHTML=key?`<div><h2>SPM key</h2><p class="soft">Lets one other app use your SPM.</p><span class="name">gst_…${key.end}</span><br><span>Works until ${day(key.exp)}. ${key.used}.</span></div><div class="row"><button id="ren">Renew</button><button class="alt" id="rep">Replace</button><button class="bad" id="rev">Revoke</button></div><details><summary>Connect another app</summary><dl><dt>Type</dt><dd>OpenAI-compatible</dd><dt>Address</dt><dd>https://gatehouse.example:8445/v1</dd><dt>Key</dt><dd>the one you saved</dd></dl><p class="soft">One request at a time. Lost the key? Replace it.</p></details>`:`<div><h2>SPM key</h2><p class="soft" style="margin:0">Lets one other app, such as SillyTavern on your own computer, use your SPM. You don’t need one for the SillyTavern above.</p></div><button id="new">Create a key</button>`;
+if(key){$('ren').onclick=()=>pass('Renew your key?','It keeps working for 30 more days. Nothing changes in your apps.','Renew with passkey',()=>{key.exp=30;drawKey();say('Key renewed until '+day(30)+'.')});
+$('rep').onclick=()=>pass('Replace your key?','The old key stops working at once. Your stories and memories stay.','Replace with passkey',make);
+$('rev').onclick=()=>pass('Revoke your key?','Apps using it stop working at once. Your stories and memories stay, and you can create a new key later.','Revoke key',()=>{key=null;drawKey();say('Key revoked.')},'bad')}
+else $('new').onclick=()=>pass('Create an SPM key?','Anyone who has the key can use your SPM and reach your stories. Keep it private.</p><p>This is an alpha: chats are logged, may be read for development, and may be wiped at any time.','Create with passkey',make)};
+const pass=(t,d,b,f,c='')=>{$('dlg').innerHTML=`<h2 id="dt">${t}</h2><p>${d}</p><div class="row"><button id="y" class="${c}">${b}</button><button id="no" class="alt">Cancel</button></div>`;$('y').onclick=()=>{$('dlg').close();f()};$('no').onclick=()=>$('dlg').close();$('dlg').showModal()};
+const make=()=>{const k='gst_sample_not_a_real_key_'+Math.random().toString(36).slice(2,10).padEnd(8,'0');key={end:k.slice(-4),exp:30,used:'Not used yet'};drawKey();
+$('dlg').innerHTML=`<h2 id="dt">Save your key now</h2><p>This is the only time it’s shown.</p><div id="secret">${k}</div><div class="row"><button id="cp">Copy key</button><button id="ok" class="alt">I’ve saved it</button></div>`;
+$('cp').onclick=async()=>{try{await navigator.clipboard.writeText(k);$('cp').textContent='Copied'}catch{$('cp').textContent='Select the key and copy it'}};$('ok').onclick=()=>{$('dlg').close();$('secret').textContent=''};$('dlg').showModal()};
+const pick=()=>{who=$('who').value;approved=false;key=people[who].k?{...people[who].k}:null;if($('dlg').open)$('dlg').close();start()};
+$('who').onchange=pick;$('out').onclick=()=>{start();say('You’re signed out.')};
+$('all').onclick=()=>pass('End all your sessions?','You’ll be signed out here and on every other device. Your SPM key keeps working; revoke it separately.','End all sessions',()=>{start();say('All sessions ended.')});
+pick();if(location.hash=='#home')home();
+}</script></body></html>

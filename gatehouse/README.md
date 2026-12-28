@@ -28,6 +28,7 @@ by the owner.
 | File | What it holds |
 |---|---|
 | [SPEC.md](SPEC.md) | What Gatehouse must do and how that is checked. Names no machine |
+| [mockup/index.html](mockup/index.html) | Clickable mock-up of sign-in and the home page. Sample data only, not code to build on |
 | [../docs/plans/drafts/08_plan_E7b_home_gate_v1.0.md](../docs/plans/drafts/08_plan_E7b_home_gate_v1.0.md) | Bringing it up on AMDServer: network changes, order, moving users. Reviewed 2026-12-27 |
 | [../docs/specs/](../docs/specs/README.md) | The gstories service specs Gatehouse implements: S9 (gateway) and the key check from S3 |
 
@@ -45,5 +46,5 @@ Build briefs, code and expression records are added here when building starts.
 
 1. Done 2026-12-27: the spec was reviewed (ready with changes, changes made) and the owner's
    decisions are in SPEC.md, section 8.
-2. The home page mock-up is agreed with the owner.
+2. Done 2026-12-28: the home page mock-up is agreed with the owner.
 3. Step 7a's P7 is corrected: as written it cuts the tablets off from Personal Agent.
