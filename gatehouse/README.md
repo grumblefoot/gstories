@@ -4,7 +4,8 @@ The sign-in gate and home page for gstories users. It keeps attackers out (autom
 spies included), verifies that people are who they claim to be, and gives each verified person their
 own services and nothing else.
 
-**Status (2026-12-27): specs only. Nothing is built.** First design pass. Name and folder approved
+**Status (2026-12-28): spec 0.5 and the first build brief are final. Nothing is built.** Start with
+[HANDOFF.md](HANDOFF.md). Name and folder approved
 by the owner.
 
 | Stage | Who | How they reach it |
@@ -28,6 +29,7 @@ by the owner.
 | File | What it holds |
 |---|---|
 | [SPEC.md](SPEC.md) | What Gatehouse must do and how that is checked. Names no machine |
+| [briefs/](briefs/00_contract.md) | Build briefs for the goldfish agents, one per slice |
 | [mockup/index.html](mockup/index.html) | Clickable mock-up of sign-in and the home page. Sample data only, not code to build on |
 | [../docs/plans/drafts/08_plan_E7b_home_gate_v1.0.md](../docs/plans/drafts/08_plan_E7b_home_gate_v1.0.md) | Bringing it up on AMDServer: network changes, order, moving users. Reviewed 2026-12-27 |
 | [../docs/specs/](../docs/specs/README.md) | The gstories service specs Gatehouse implements: S9 (gateway) and the key check from S3 |

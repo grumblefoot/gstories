@@ -1,6 +1,6 @@
 # Gatehouse spec
 
-Version 0.4 (draft), 2026-12-27. Reviewed twice, see the changelog. Format and wording rules: `../docs/specs/README.md`.
+Version 0.5, 2026-12-28. Final for slice 0; reviewed, see the changelog. Format and wording rules: `../docs/specs/README.md`.
 
 ## 1. Purpose and boundary
 
@@ -11,8 +11,8 @@ everything:
 
 | Part | Job | Sees chats | Internet |
 |---|---|---|---|
-| **home** | Sign-in, whitelist, sessions, home page, key actions | never | Google only |
-| **front** | The only door from the network. Encryption, session check, key check, sending requests to the right place | passes them through, never stores them | none |
+| **home** | Sign-in with Google, whitelist, home page | never | Google only |
+| **front** | The only door from the network. Encryption, sessions, passkeys, SPM keys and their confirm pages, sending requests to the right place | passes them through, never stores them | none |
 
 **Not its job:** creating or deleting users' instances (S10), the chats (S1), sharing the model or
 showing how busy it is (S12), Personal Agent's own access control. The home page is only a way to
@@ -63,12 +63,13 @@ Sign-in
 Passkey (owner, 2026-12-27: required from the MVP on)
 - **GH-R30** After Google, a person MUST confirm with a passkey that checks it is them (fingerprint,
   face or device PIN), at each sign-in and again for each key created, renewed or replaced. Each
-  confirmation is for one person and one action and works once. `front`, not `home`, makes the
-  challenge and checks the answer, so neither a
+  confirmation is for one person and one action and works once. `front`, not `home`, serves
+  the pages for this on a web origin of their own, says there what is being confirmed, makes the
+  challenge and checks the answer and its origin. `home` never handles a passkey or an SPM key, so neither a
   stolen Google session, nor an agent driving the person's browser, nor a taken-over `home` can act
   without the person there.
 - **GH-R31** A new passkey MUST be approved by the owner on the machine, after comparing a short code
-  with the person directly. A lost device follows the same path, with the old passkey removed. There
+  with the person directly and seeing that it came from that person's device. A lost device follows the same path, with the old passkey removed. There
   is no recovery by email, by Google alone or by the website. Neither `home` nor `front` can add an
   approved passkey.
 
@@ -76,9 +77,10 @@ Sessions and pages
 - **GH-R7** A session MUST last 12 hours at most and 2 hours without use, live in a `__Host-`, secure, HTTP-only,
   same-site cookie, and end at sign-out. The whitelist is checked on every request, so removing a
   person ends their access at once.
-- **GH-R8** Every action that changes something MUST check the page it came from (Origin) and a
+- **GH-R8** Every action on Gatehouse's own pages that changes something MUST check the page it came from (Origin) and a
   per-session token. Create, renew and replace of a key also need GH-R30's passkey approval.
-- **GH-R9** The home page and each proxied service MUST have separate web origins. `front` MUST
+  Requests to a proxied service that change something have their Origin checked too; a keyed API relies on the key.
+- **GH-R9** The home page, the confirm pages (R30) and each proxied service MUST have separate web origins. `front` MUST
   remove Gatehouse's cookies before passing a request to a service, and MUST block a service from
   setting them. A page from another origin can't start a hidden sign-in.
 - **GH-R10** Pages MUST load nothing from outside, can't be framed, and send the protective headers
@@ -94,7 +96,7 @@ Home page
   | proxied | `front` sends the signed-in user to their own instance | SillyTavern |
   | keyed API | `front` sends a request with a valid key to that user's instance | SPM |
 
-- **GH-R12** The page MUST say, before the first key, that this is an alpha, that chats are logged
+- **GH-R12** The page MUST always say, so also before the first chat or key, that this is an alpha, that chats are logged
   and may be read for development, and that they may be wiped.
 - **GH-R13** The page MUST work on a phone, a tablet and a desktop, with keyboard and screen reader.
 
@@ -116,7 +118,7 @@ SPM keys
 - **GH-R18** Issue makes a key. Renew extends it. Replace makes a new one and stops the old one.
   Revoke stops it. **None of them changes the person's stories or memories.** A stopped key fails
   within one minute, including a reply in progress.
-- **GH-R19** One request in progress per key; a second gets "busy".
+- **GH-R19** One chat request in progress per key; a second gets "busy". The model list doesn't count (S3-R6).
 
 Against agents and spies
 - **GH-R23** Sign-in attempts, refused sessions and refused keys MUST be limited per source. `front`
@@ -148,7 +150,8 @@ Running
   rights. `home` can reach Google and `front`'s private channel; `front` can reach the users'
   instances and `home`; the watcher starts no connections. Nothing else on the machine or the home
   network is reachable, and no other account can open the channel between `home` and `front`.
-- **GH-R21** Logs MUST hold only fixed event names, internal ids, times and outcomes. No emails,
+- **GH-R21** Logs MUST hold only fixed event names, internal ids (a stand-in id for a device
+  included), times and outcomes. No emails,
   keys, tokens, addresses visited or chat text.
 - **GH-R22** The sign-in provider MUST be replaceable without changing internal ids, so that
   Cloudflare can take over sign-in later (S9-R1).
@@ -163,7 +166,7 @@ Running
 | GH-C4 | R7, R25 | Cookies carry the flags. Sign-out, 2 hours idle, 12 hours, and removal from the whitelist each end access. A session cookie copied to another device is refused and raises an alert. Switching Google accounts in one browser never shows the first person's page. |
 | GH-C5 | R8, R9 | From a script running in a real SillyTavern page: no key action, no hidden sign-in, no read of the home page. The service never receives a Gatehouse cookie, and its attempt to set one is dropped. |
 | GH-C6 | R10, R13 | The page makes no outside request, can't be framed and sends the S9-R14 headers. It works at phone, tablet and desktop size and passes an automated accessibility check. |
-| GH-C7 | R11, R12 | Two people with different entries see different services. The link carries no identity. The notice appears before the first key. |
+| GH-C7 | R11, R12 | Two people with different entries see different services. The link carries no identity. The notice is on the page for a person without a key too. |
 | GH-C8 | R14 | Signed in as B, or with B's key, no header, cookie, path or chat id reaches A's instance. |
 | GH-C9 | R15 | S3-C14 (framing) passes for every service. S3-C11 (exact paths) passes for SPM and for SillyTavern's changing requests. For SillyTavern's page files, unlisted folders and escapes that decode to a slash, backslash, control character or parent folder are refused, and normal pages load. |
 | GH-C10 | R16 | With `home` stopped, or the key records missing, every request is refused. |
@@ -176,7 +179,7 @@ Running
 | GH-C16 | R24, R25 | Each listed event raises its alert, also in the middle of a flood of refusals. Changing the whitelist, configuration or code with `home` stopped still raises one. Stopping the watcher raises one from the off-machine side. The off-machine copy can't be changed from Gatehouse's machine. The person and the owner can each end all sessions, and open replies end within a minute. |
 | GH-C17 | R26, R27 | A read of the deployed code finds no bypass, test account or AI call. From Gatehouse's own accounts, writing to its code, configuration or whitelist fails. |
 | GH-C18 | R28, R29 | Script and control characters planted in every input are shown as text or refused. A scan from another device finds only Gatehouse's encrypted ports. |
-| GH-C19 | R30, R31 | With a valid Google sign-in but no passkey, nobody gets in. A confirmation that is old, reused, or made for another action or person is refused. With `home` replaced by a hostile version, no session starts and no key is created without the person's tap. An unapproved passkey doesn't work, and no web request can approve one. |
+| GH-C19 | R30, R31 | With a valid Google sign-in but no passkey, nobody gets in. A confirmation that is old, reused, or made for another action or person is refused. With `home` replaced by a hostile version, no session starts and no key is created without the person's tap; it can't pass a tap on to another device, put its own passkey in place of the person's, or read a new key. A passkey answer made on any origin but the confirm pages' is refused. An unapproved passkey doesn't work, and no web request can approve one. |
 
 ## 6. How the MVP differs from the full specs
 
@@ -190,7 +193,7 @@ Running
 | S10-R4 deleting data with the user's proof | Key actions meet it (R30). Deletion goes through the owner | gstories.org |
 | S9-R10 commands pulled from the edge | `home` and `front` share one machine and a private channel | gstories.org |
 | S3-R7 misuse flags, S3-R9 usage ceilings, S3-R12 waking instances | Not in the MVP | S12, S10 work |
-| R25 session tied to a device | Uses the Tailscale address, which has no equivalent on the internet; needs a key held by the browser or device instead | gstories.org |
+| R25 session tied to a device | Uses the Tailscale address, which has no equivalent on the internet; needs a key held by the browser or device instead. The same goes for R31's check of the person's device | gstories.org |
 | Separate host names per service | Ports on one host name share cookies, so a hostile page can sign a person out (plan E7b, 3.2) | gstories.org |
 | S11 storage rules (encryption, retention, legal holds, no viewing) | They concern the instances, not Gatehouse; plan E7b records them | step 9a |
 | GH-R27 no agent changes the whitelist | The owner's agents have admin rights on AMDServer during testing (E-D4), so there it is a rule, not a wall. R24's alert is the check on it | the step 9a rebuild |
@@ -235,10 +238,10 @@ Each is small enough for one goldfish brief, and each is tested without real acc
 |---|---|---|
 | 0 | The contract between `home` and `front`: messages, refusals, event names. Text only, frozen first | reviewed |
 | 1 | Sign-in, adapted from Personal Agent's `google_oidc.py`, and the whitelist | C1, C2, C14 |
-| 2 | Sessions, page and action protections | C3, C4 (without the device part) |
+| 2 | Sessions in `front`, page and action protections | C3, C4 (without the device part) |
 | 3 | `front`: extend `../amdserver/e7/stfront.py` with encryption, per-user routing, limits, sessions tied to a device | C4, C8 to C10, C15 (each without keys) |
-| 4 | Passkeys: approval on the machine, checking in `front` | C19 |
-| 5 | SPM keys: records and checks in `front`, then actions in `home` (two briefs) | C11, and the key parts of C8, C10, C15 |
+| 4 | Passkeys: the confirm pages and checking in `front`, approval on the machine | C19 |
+| 5 | SPM keys: records and checks in `front`, then the key pages on the confirm site (two briefs) | C11, and the key parts of C8, C10, C15 |
 | 6 | The home page | C6, C7 |
 | 7 | The watcher | C16 |
 | 8 | On the machine: accounts, rules, and a full run with a real browser | C5, C12, C17, C18, then all |
@@ -247,6 +250,11 @@ C13 (nothing private in logs) runs with every slice.
 
 ## 10. Changelog
 
+- 0.5 (2026-12-28): `front` holds the sessions, not `home`. With them in `home`, a taken-over `home`
+  could start one, which GH-R30 and GH-C19 forbid. For the same reason `front` serves the passkey and
+  key pages itself, on a separate origin (R9, R30, R31, C19). The alpha notice is
+  always shown (R12); wording in R8, R19 and R21. Reviewed with the slice 0 brief: LGTM from Gemini and
+  Hermes in round 8 (`HANDOFF.md`).
 - 0.4 (2026-12-27): owner's decisions: passkey required, aiserver collects the log.
 - 0.3 (2026-12-27): fixes from two parallel reviews (`../docs/audits/gatehouse_spec_review_gemini_*.md`)
   and their recheck (`gatehouse_spec_recheck_gemini.md`, "ready with changes"; its new points are

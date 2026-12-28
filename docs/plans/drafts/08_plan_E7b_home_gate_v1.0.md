@@ -35,7 +35,8 @@ self-service sign-up, moving Personal Agent to AMDServer, card uploads (still ba
 ## 3. Design
 
 ```
-browser ─tailnet, HTTPS─▶ front ─┬─ :443   ─▶ home (sign-in, home page, key actions)
+browser ─tailnet, HTTPS─▶ front ─┬─ :443   ─▶ home (Google sign-in, home page)
+                                 ├─ :8446  ─▶ confirm pages (passkey, SPM key), served by front itself
                                  ├─ :8444  ─▶ session check ─▶ that user's SillyTavern ─┐
 other client ─tailnet, HTTPS─────┴─ :8445  ─▶ key check ──────▶ that user's SPM ◀────────┘
                                                                      (through front) ─▶ model
@@ -44,13 +45,14 @@ home page ── plain link ──▶ Personal Agent on aiserver:8443 (its own s
 
 | Piece | Spec | Job | Internet |
 |---|---|---|---|
-| `home` (new) | S9 | Google sign-in, whitelist, sessions, home page, key actions. Never sees chats | Google only |
-| `front` (`stfront`, extended) | S3 | TLS, session check, key check, routing to the user's instance. Keeps its route allowlist and request-framing rules | none |
+| `home` (new) | S9 | Google sign-in, whitelist, home page. Never sees chats | Google only |
+| `front` (`stfront`, extended) | S3 | TLS, sessions, passkeys, SPM keys and their confirm pages, routing to the user's instance. Keeps its route allowlist and request-framing rules | none |
 | `inst` (new, script) | S10 | Create, start, stop and delete one user's SillyTavern + SPM + Postgres. Run by the owner or an agent on the owner's go; the website can't call it | none |
 
-`home` listens on a Unix socket only. `front` asks it over a second socket "which user is this
-session?" and accepts four key commands from it: issue, renew, replace, revoke. If `home` or the
-key records are unavailable, `front` refuses (fail closed). Only these two accounts can open the sockets.
+`home` listens on a Unix socket only. `front` holds the sessions and passes it the
+home page's requests. `home` can tell `front` one thing only: Google verified this person
+(`../../../gatehouse/briefs/00_contract.md`). If `home` or the
+key records are unavailable, `front` refuses (fail closed). Only these two accounts can open the socket.
 
 ### 3.1 Sign-in: what is reused from Personal Agent
 
@@ -64,16 +66,16 @@ Agent for one exception class only. Personal Agent keeps its own copy and its ow
 | Single-use sign-in attempts | Google's account id (`sub`) is pinned at first sign-in, so a reassigned address doesn't inherit an account |
 | Whitelist re-checked on every request, so removal takes effect at once | One generic refusal. Personal Agent's `not_allowlisted` message tells the visitor why, which S9-R3 forbids |
 | Session bound to the Google identity (the M6 review's P1 fix) | Host name from config; Personal Agent's is hard-coded to aiserver |
-| Origin check, CSRF token, security headers | Key actions need a sign-in within the last 10 minutes (S9-R4; limit below) |
+| Origin check, CSRF token, security headers | Done by `front`. Key actions need the person's passkey (3.4) |
 | Signing keys cached for one hour | Cached for as long as Google's `Cache-Control` header says |
 
 Dropped: the vault, passphrase and recovery key. They encrypt Personal Agent's documents and have
 no counterpart here.
 
 - **Whitelist:** a root-owned file on AMDServer. Emails never go into git.
-- **Sessions** live in memory, so restarting `home` signs everyone out. Accepted for the alpha.
-- **"Recent sign-in" limit:** Google doesn't support forcing a user to re-enter their password, so
-  this proves only a new round trip to Google, not a new password or 2FA check.
+- **Sessions** live in `front`'s memory, so restarting `front` signs everyone out. Accepted for the alpha.
+- **Google can't prove presence:** Google doesn't support forcing a user to re-enter their password, so
+  a new sign-in proves only a round trip to Google. The passkey proves the person is there.
 - **Later, at Cloudflare:** the sign-in module is replaced by one that verifies Cloudflare Access's
   signed token (S9-R1). Users keep their internal id, so instances and keys carry over.
 
@@ -103,14 +105,14 @@ the field may be missing. So:
 SillyTavern renders cards written by strangers, so its pages must not be able to act on `home`.
 
 - Separate ports give separate origins, so SillyTavern pages can't read `home` pages.
-- **Cookies ignore ports.** Both `home` cookies (session and sign-in attempt) use the `__Host-`
-  prefix, so a page on 8444 can't plant a look-alike for a narrower path. `front` removes both before
+- **Cookies ignore ports.** All Gatehouse cookies (session, sign-in attempt, ticket) use the `__Host-`
+  prefix, so a page on 8444 can't plant a look-alike for a narrower path. `front` removes them before
   passing a request to SillyTavern, and drops any attempt by SillyTavern to set them.
-- Script on 8444 can't start a hidden sign-in: `home` accepts the start address only from its own
+- Script on 8444 can't start a hidden sign-in: `front` accepts the start address only from its own
   pages or as a full page visit. Personal Agent's code refuses only other sites, and two ports on
   one host count as the same site.
 - **Left over until gstories.org:** script on 8444 can flood the browser's cookies, which signs the
-  user out or could sign them in to the attacker's account. Separate host names end this.
+  user out. It can't sign them in as someone else: a session works only from the device it began on. Separate host names end this.
 - `SameSite` doesn't separate two ports on one host. The Origin check and CSRF token on every key
   action do that work, and each gets a test run from a SillyTavern page.
 - The session cookie is `SameSite=Strict`, which browsers withhold on the redirect back from
@@ -216,14 +218,14 @@ a taken-over `home` can't issue itself keys.
 
 | Change | Where |
 |---|---|
-| Open 443, 8444 and 8445 on the tailnet only; close 8000 at the end | AMDServer firewall and tailnet policy |
+| Open 443, 8444, 8445 and 8446 on the tailnet only; close 8000 at the end | AMDServer firewall and tailnet policy |
 | Let only the `home` account reach the internet, TCP 443; home LAN, tailnet and the machine's own loopback stay blocked, except the local DNS resolver. Outbound only: nothing on the internet can connect in | egress rules; amends E-D8 (owner agreed 2026-12-27) |
 | HTTPS certificate from Tailscale, renewed by a root timer | AMDServer. The machine's tailnet name becomes public in certificate logs |
 | Keep tablets' and phone's access to aiserver on 8443 | tailnet policy and 7a's P7 |
 
 Google's addresses change, so the exception is by account and port, not by destination. A
 taken-over `home` could send data out. That is why it never handles chats and why loopback is closed
-to it: otherwise it could issue itself a key, read a user's stories locally and send them out.
+to it: otherwise it could try the users' services directly and send out what it reads.
 
 ## 4. Steps
 
@@ -232,7 +234,7 @@ to it: otherwise it could issue itself a key, read a user's stories locally and 
 | G0 | **Clear the way.** Independent re-review of Personal Agent's M6 fixes. Fix 7a's P7: its policy removes the tablets' access to Personal Agent, and its firewall script fails while 8443 is open. Spec changes from 3.4. (Memory: measured, 3.3) | Review passes; P7 corrected; spec changes agreed |
 | G1 | **Sign-in and home page.** `home`, `front` on 443, certificate, whitelist. Personal Agent tile works; the others say "coming soon". Port 8000 unchanged | A listed user gets in; an unlisted one gets the generic refusal; removing a user ends their session; no other account reaches the internet; `home` reaches nothing on loopback, LAN or tailnet but DNS; with the whitelist broken or `home` stopped, nobody gets in |
 | G2 | **Personal SillyTavern, owner only.** `inst` creates the owner's containers; `front` on 8444 | Owner chats end to end; a second test user can't reach it by any port, header or cookie; from inside the SillyTavern container, only `front` answers (not SPM's proxy, engine, Postgres, the model or another user's parts), and from inside SPM's containers only the two model ports and its own parts; the read-only content locks hold (7a P4, layer 2); a SillyTavern page can't trigger a key action or a sign-in |
-| G3 | **SPM keys.** Key card and port 8445 | A client on another device chats with the key; replaced, revoked and expired keys fail within a minute, ending a reply in progress; stories are unchanged after replace, after revoke then issue, and after expiry then issue; the user's SillyTavern keeps working throughout; a second request at once gets "busy"; key actions ask for a new sign-in after 10 minutes; user B's key with user A's chat id reaches nothing of A's |
+| G3 | **SPM keys.** Key card and port 8445 | A client on another device chats with the key; replaced, revoked and expired keys fail within a minute, ending a reply in progress; stories are unchanged after replace, after revoke then issue, and after expiry then issue; the user's SillyTavern keeps working throughout; a second request at once gets "busy"; each key created, renewed or replaced asks for the passkey; user B's key with user A's chat id reaches nothing of A's |
 | G4 | **Everyone moves; port 8000 closes.** | One user at a time: chats copied, content locks checked, memories rebuilt, user confirms. Port 8000 closes only after the last one; then nothing answers on it |
 
 **Until G4, the gate can be bypassed** through port 8000 and its passwordless accounts.
