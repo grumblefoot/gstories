@@ -1,0 +1,17 @@
+### Finding 4: **closed**
+- **S9 §6:** [S9_access_gateway.md](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S9_access_gateway.md#L134-L135) now lists `create, renew, replace, revoke, delete, status` with the S10-R4 proof.
+- **S10-R11:** [S10_instance_lifecycle.md](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S10_instance_lifecycle.md#L76-L79) reconciles allowlisted users↔instances and valid keys↔instances, explicitly noting a keyless instance is normal.
+- **Abuse block lift:** Added to [S10_instance_lifecycle.md](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S10_instance_lifecycle.md#L29-L30) (S10-R1) and [S13_owner_admin.md](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S13_owner_admin.md#L36-L37), [L42-L43](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S13_owner_admin.md#L42-L43) (S13-R3, S13-R10).
+- **S11 §3:** [S11_data_privacy.md](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S11_data_privacy.md#L29-L32) adds the identity provider's account id (`sub`) and separates user↔instance ownership retention from key expiry.
+
+### Finding 5: **closed**
+- **S10-R4 proof:** [S10_instance_lifecycle.md](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S10_instance_lifecycle.md#L43-L48), [L87-L89](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S10_instance_lifecycle.md#L87-L89) now requires a short-lived, single-use, command-bound proof (e.g. passkey signature) verifiable offline by S10, explicitly rejecting a sign-in token alone.
+- **Alpha retention:** [08_plan_E7b_home_gate_v1.0.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/08_plan_E7b_home_gate_v1.0.md#L253-L254) and [S11_data_privacy.md](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S11_data_privacy.md#L97-L99) explicitly record unbounded retention during the internal alpha until S11-R15 is set.
+
+### New problems introduced by the fixes
+
+1. **should-fix — Missing public-key enrollment and storage for S10-R4 proof:** [S10_instance_lifecycle.md](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S10_instance_lifecycle.md#L43-L47) requires offline verification of a user's command-bound proof (e.g. passkey), but neither S10-R1/R4 nor S13 defines how that public key is enrolled or protected against replacement by a taken-over portal, and [S11_data_privacy.md](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S11_data_privacy.md#L29-L32) omits it from §3 (forbidden by S11-R1).
+2. **should-fix — `block`/`lift a block` missed in S13-R2 and S13-C7:** Updating R3/R10 left [S13_owner_admin.md](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S13_owner_admin.md#L34) (S13-R2) and [L65](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S13_owner_admin.md#L65) (S13-C7) referencing `revoke` instead of `block` and `lift a block`, leaving `lift a block` uncovered by the fresh hardware-key requirement and check.
+3. **note — Command-name and proof wording drift:** [S10_instance_lifecycle.md](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S10_instance_lifecycle.md#L43), [L87](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S10_instance_lifecycle.md#L87) refers to `issue`, whereas S10-R1 and S9-R10 only define `create` and `replace`. [S3_key_service.md](file:///home/osmon/Desktop/Experiments/gstories/docs/specs/S3_key_service.md#L117) (S3-C3) still says "proof of A's sign-in" instead of A's command-bound proof.
+
+**Verdict: ready with changes**

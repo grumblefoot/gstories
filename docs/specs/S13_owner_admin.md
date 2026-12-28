@@ -1,6 +1,6 @@
 # S13: Owner admin
 
-Version 0.1 (draft), 2026-12-18. Status: scoping; background in
+Version 0.2 (draft), 2026-12-27. Status: scoping; background in
 `findings/F1_architecture_patterns.md` (admin practices).
 
 ## 1. Purpose and boundary
@@ -31,14 +31,16 @@ The admin surface
   any of them.
 - **S13-R2** Admin sessions MUST be short. The admin surface MUST reject any edge sign-in token that
   doesn't show a hardware-key sign-in made within the last few minutes (N set in the environment)
-  for every destructive or sensitive action (revoke, delete, wipe all, allowlist change, legal
+  for every destructive or sensitive action (block, lift a block, approve a user's proof
+  key, delete, wipe all, allowlist change, legal
   hold). The owner enrols two hardware keys, so losing one doesn't lock them out.
-- **S13-R3** Admin MUST offer only these fixed actions: add or remove an allowlisted user; revoke
-  a key immediately; delete an instance; wipe all; place or release a legal hold; view health,
+- **S13-R3** Admin MUST offer only these fixed actions: add or remove an allowlisted user; block
+  a user for abuse (revokes the key and stops new ones, S10-R7) or lift the block; approve
+  a user's new or changed proof key (S10-R4); delete an instance; wipe all; place or release a legal hold; view health,
   usage counters, flags and the audit log. No shell, no database view, no content view, no
   free-form commands.
 - **S13-R4** Wipe all MUST need an explicit typed confirmation as well as the fresh sign-in.
-- **S13-R10** Admin commands to the host (revoke for abuse, delete, wipe all, place or release a
+- **S13-R10** Admin commands to the host (block for abuse, lift a block, approve a proof key, delete, wipe all, place or release a
   hold) MUST be signed with a key only the admin surface holds, travel by the S7-R12 channel, and
   be refused by the host without a valid signature (S10-R1). The portal's credential can't issue
   them.
@@ -66,7 +68,7 @@ Agents
 | S13-C4 | R5, R6 | Each action appears in the off-host audit log and raises an alert; the host can't edit the log. |
 | S13-C5 | R7 | The alert sender's identity can reach only the alert destination. |
 | S13-C6 | R8 | With the host off, the missing-report alert arrives. |
-| S13-C7 | R1, R10 | Using the portal's credentials, wipe all, revoke, delete and hold release are refused by the host; with the admin signature they work. The portal's identity can't read admin storage. |
+| S13-C7 | R1, R10 | Using the portal's credentials, wipe all, block, lift a block, proof key approval, delete and hold release are refused by the host; with the admin signature they work. The portal's identity can't read admin storage. |
 
 ## 6. Interfaces
 
@@ -81,5 +83,7 @@ Agents
 
 ## 8. Changelog
 
+- 0.2 (2026-12-27): block and lift-block replace "revoke" (R3, R10), because revoking a key alone no
+  longer keeps a user out (S10 0.2).
 - 0.1 (2026-12-18): first draft, from the D6 review of the spec set (must-fix 5) and common admin
   practice (F1).

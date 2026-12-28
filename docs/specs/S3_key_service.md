@@ -1,6 +1,6 @@
 # S3: Key service (host gateway)
 
-Version 0.5 (draft), 2026-12-20.
+Version 0.6 (draft), 2026-12-27.
 
 ## 1. Purpose and boundary
 
@@ -39,9 +39,9 @@ Two credentials
   invalid, expired, revoked or in a URL, gets the same generic refusal, with no hint why.
 - **S3-R2** The host MUST hold keys only as hashes; a copy of its records doesn't let anyone use a
   key.
-- **S3-R3** A key MUST reach exactly one instance: the one S10 recorded for its hash at creation.
-  Nothing in a request can choose another instance, and no record from the edge can re-point a
-  hash to an existing instance (S10-R4).
+- **S3-R3** A key MUST reach exactly one instance: its user's, as S10 recorded for its hash.
+  Nothing in a request can choose another instance, and a recorded hash is never moved to another
+  user's instance (S10-R4).
 - **S3-R4** Revocation and expiry MUST take effect at the host within a stated bound (default one
   minute), including ending a request in progress, whatever the edge's copy says.
 - **S3-R5** Key checks MUST take the same time whether a key exists or not.
@@ -108,7 +108,7 @@ Reach
 |---|---|---|
 | S3-C1 | R1, R5 | Requests without the edge credential, without a key, with the key in a URL, or with malformed, wrong, expired or revoked keys get the identical refusal, in time not distinguishable by a simple timing test. |
 | S3-C2 | R2 | Stored records contain no usable key. |
-| S3-C3 | R3 | With keys for A and B, no change to a B request reaches A; a forged record pointing a new hash at A is refused by the host. |
+| S3-C3 | R3 | With keys for A and B, no change to a B request reaches A; a record pointing a new hash at A without A's own proof for that command is refused by the host (S10-R4). |
 | S3-C4 | R4 | After revocation, with the edge's copy deliberately stale, the host refuses new requests and ends a running stream within the bound. |
 | S3-C5 | R6 | During a request, a second from another client gets "busy" and the first completes; after a client disconnects mid-reply the slot frees; the next request works from any device; model-list calls during a request succeed. |
 | S3-C6 | R7 | Concurrent requests are recorded as flags with only time, count and yes/no; no address or fingerprint is stored; past the threshold the owner is alerted. |
@@ -135,6 +135,7 @@ Reach
 
 ## 8. Changelog
 
+- 0.6 (2026-12-27): R3 and C3 follow S10 0.2: the instance belongs to the user, not the key.
 - 0.5 (2026-12-20): R20 and C14, request framing (one unambiguous request per connection), from
   the elephant's review of the step 7a front filter, where chunked smuggling got past R13.
 - 0.4 (2026-12-20): R13 matches the raw path exactly, refuses any non-canonical form and forwards

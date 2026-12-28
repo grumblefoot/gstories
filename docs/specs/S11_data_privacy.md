@@ -1,6 +1,6 @@
 # S11: Data and privacy
 
-Version 0.1 (draft), 2026-12-18. Applies to every piece.
+Version 0.2 (draft), 2026-12-27. Applies to every piece.
 
 ## 1. Purpose and boundary
 
@@ -26,13 +26,15 @@ Anything not in this table MUST NOT be collected.
 
 | Data | Why | Where | Kept until |
 |---|---|---|---|
-| Allowlisted email address | sign-in | edge (S9) | the owner removes the user |
+| Allowlisted email address, and the identity provider's account id once signed in | sign-in | edge (S9) | the owner removes the user |
 | Invite record (email, date) | who was invited | edge (S9) | the owner removes the user |
-| Key hash, instance id, expiry, revoked state | access (S3, S10-R13) | edge and host | key deleted, or end of the grace period after expiry |
+| Which user owns which instance | access (S10-R4) | edge and host | the instance is deleted, or the owner removes the user |
+| What a user's proof is checked against (for example a passkey public key) | key and delete commands (S10-R4) | host | the owner removes the user |
+| Key hash, expiry, revoked state | access (S3, S10-R13) | edge and host | the key is replaced, revoked or expired, plus default 30 days |
 | Usage counters per key | fair sharing and safety limits (S3) | host, shown on dashboard | end of the period plus a short margin (default 7 days) |
 | Concurrent-use flags | misuse review (S3-R7) | host | default 30 days |
 | Security logs (sign-ins, refusals, lifecycle and admin events, firewall drops, admin logins): enumerated ids, times, outcomes, no content | defence and incident response | edge and host | default 30 days |
-| Instance data: chats, memories, world, cards the user sent | the roleplay (S1) | that instance only | key deleted, or end of the grace period after expiry (R15) |
+| Instance data: chats, memories, world, cards the user sent | the roleplay (S1) | that instance only | the user deletes it, the owner removes the user or wipes, or the retention period ends (R15). Replacing, revoking or expiry of a key doesn't delete it |
 | Bug report the user chooses to email | fixing the bug | the owner's email, read by hand | the bug is closed plus default 30 days |
 | SPM event log (typed, no prose) | debugging without content | inside the instance's encrypted volume | with the instance |
 | Token counters per key | fair sharing, ceilings (S12) | host | end of period plus 7 days |
@@ -88,17 +90,17 @@ Tell users
   owner to remove them entirely.
 
 Retention and legal holds
-- **S11-R15** The grace period after a key expires is the owner's choice and MUST NOT exceed 7
-  days (owner: store data only for active users, only as long as needed; space is limited, so
-  storage is reclaimed on delete). Legal retention is not met by the grace period but only by a
-  legal hold (R16).
+- **S11-R15** Instance data MUST have a retention period, set by the owner and shown to users, after
+  which it is deleted automatically. It MUST be set before anyone outside the internal test gets
+  access (section 7). Until then data is kept until the user deletes it or the owner removes or
+  wipes it. Legal retention is met only by a legal hold (R16), not by this period.
 - **S11-R16** There MUST be a way to place a legal hold (S13-R10): when the law requires specific
   data to be preserved (for example a valid preservation request), the instance is frozen: stopped,
   its key refused for serving, no writes, and deletion by expiry, the user, the owner or a wipe
   all blocked for that instance only (a wipe all skips it and reports it). No one reads it except
   to hand it over as the law requires. Each hold is recorded (what, why, until when). On release
-  the instance returns to its normal lifecycle: it is deleted if its key has expired or was
-  deleted during the hold, otherwise it resumes. Nothing else is kept "just in case".
+  the instance returns to its normal lifecycle: it is deleted if a deletion was asked for or fell due
+  during the hold, otherwise it resumes. Nothing else is kept "just in case".
 
 Bug reports
 - **S11-R14** There is no bug-report feature inside the service. Users email what they choose to
@@ -117,8 +119,8 @@ Bug reports
 | S11-C6 | R8 | With a shortened clock, every data type is deleted on schedule; a planted overdue item is reported. |
 | S11-C7 | R9 | No backup or snapshot contains instance data. |
 | S11-C8 | R10, R11 | After removing a test user, nothing of theirs remains but aged-out security logs; after a full wipe, no user data remains. |
-| S11-C10 | R15 | The configured grace period is at most 7 days, and the S10 clock test uses it. |
-| S11-C11 | R16 | A held instance is stopped and refuses its key; expiry, user delete and wipe all skip it (wipe all reports it); no read of its content happens; on release it is deleted if its key expired during the hold, otherwise it resumes. |
+| S11-C10 | R15 | A retention period is configured and shown to users, and the S10 clock test uses it. |
+| S11-C11 | R16 | A held instance is stopped and refuses its key; expiry, user delete and wipe all skip it (wipe all reports it); no read of its content happens; on release it is deleted if a deletion was asked for or fell due during the hold, otherwise it resumes. |
 | S11-C9 | R12, R14 | The notice is shown before the first key and covers each listed point; the service has no bug-report feature, and the notice says to email the owner. |
 
 ## 6. Interfaces
@@ -131,15 +133,20 @@ first.
 - **Legal review** by someone qualified, before go-live, for a private, unpaid, friends-and-family
   server in Washington state: which laws apply (federal, Washington; GDPR or similar if any user
   lives where it applies); whether any law requires routine retention of user content or logs
-  (if so, it is met by holds, R16, not by the grace period); whether the retention defaults are
+  (if so, it is met by holds, R16, not by the retention period); whether the retention defaults are
   lawful, what the operator must do on a lawful request or on learning of illegal content, and the
   wording of the terms and privacy notice. "Reasonable deniability" here means the design keeps
   the operator from holding or seeing content; it doesn't remove legal duties.
 - Minimum age (for example 18+) and a content policy for the hosted model, stated in the terms.
 - Retention defaults (7 and 30 days above).
+- **The retention period for instance data (R15)**, and whether it counts from last use or from
+  creation. The owner plans two tiers later: about 30 days for free users, longer for premium users
+  (2026-12-27). Out of scope for now.
 - Where bug reports are kept and how the owner reads them safely (context, section 5).
 
 ## 8. Changelog
 
+- 0.2 (2026-12-27): instance data follows the user, not the key (owner; S10 0.2). R15's grace period
+  after key expiry becomes a retention period, whose length is open.
 - 0.1 (2026-12-18): first draft from the owner's privacy policy (collect only what's needed, never
   view without a request, delete as soon as safe and lawful, no export).

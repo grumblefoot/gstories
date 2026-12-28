@@ -1,6 +1,6 @@
 # S1: SPM roleplay service
 
-Version 0.3 (draft), 2026-12-20.
+Version 0.4 (draft), 2026-12-27.
 
 ## 1. Purpose and boundary
 
@@ -8,7 +8,7 @@ SPM serves roleplay to any OpenAI-compatible client: it takes chat requests, add
 context, calls the model server, stores what it learns, and returns the reply. Its caller-facing
 surface is strictly an OpenAI-compatible HTTP API (request in, reply out): not an agent tool server
 (such as MCP) and not an autonomous peer. The hosted service
-runs **one SPM instance per key**: each instance holds one user's data and serves only requests
+runs **one SPM instance per user**: each instance holds one user's data and serves only requests
 the gateway routes to it. Isolation between users is isolation between instances. Instances are
 created and deleted by S10.
 
@@ -69,7 +69,7 @@ Data and logs
   roleplay is kept only in the database.
 - **S1-R11** SHOULD keep a typed event log (event kinds, counts, timings, hashed identifiers) with
   no prose, for monitoring and debugging without reading users' content.
-- **S1-R12** Each instance MUST hold one key's data only. No instance's parts can reach another
+- **S1-R12** Each instance MUST hold one user's data only. No instance's parts can reach another
   instance's endpoint, engine, database, files or secrets. Instances MUST NOT share a database,
   writable storage or secrets.
 - **S1-R13** Errors returned to the gateway MUST NOT contain stack traces, file paths, internal
@@ -126,6 +126,7 @@ Secrets and build
 
 ## 8. Changelog
 
+- 0.4 (2026-12-27): one instance per user, not per key (owner; see S10 0.2). Isolation unchanged.
 - 0.3 (2026-12-20): split R18 into R18 (explicit channel authentication) and R19 (start-up probe
   and alert for silently degrading subsystems); C16 reworded; from the Claude D6 review of 0.2.
 - 0.2 (2026-12-19): API-only boundary (owner's decision, 2026-12-19: SPM is an API, not an MCP

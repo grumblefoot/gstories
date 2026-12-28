@@ -1,11 +1,11 @@
 # S10: Instance lifecycle
 
-Version 0.1 (draft), 2026-12-18.
+Version 0.2 (draft), 2026-12-27.
 
 ## 1. Purpose and boundary
 
-S10 creates, renews, stops and deletes the per-key SPM instances (S1) and their data, on fixed
-commands from the portal (S9) and on its own expiry schedule. It also wipes everything when the
+S10 creates, stops and deletes the per-user SPM instances (S1) and their data, and records which
+key reaches which instance, on fixed commands from the portal (S9) and on its own schedule. It also wipes everything when the
 owner asks.
 
 **Not its job:** deciding who may have a key (S9), checking keys on requests (S3).
@@ -24,9 +24,10 @@ another instance), A1 at volume (creating instances to exhaust the host).
 
 Commands
 - **S10-R1** MUST accept only fixed commands with well-formed ids, by the S7-R12 channel:
-  - from the portal: create, renew, delete (the user's own), status;
-  - admin commands, only with a valid admin signature (S13-R10): revoke for abuse, delete any,
-    wipe all, place hold, release hold.
+  - from the portal: create (instance and first key), issue (a key for an instance without a valid
+    one), renew, replace, revoke, delete (the user's own), status;
+  - admin commands, only with a valid admin signature (S13-R10): block a user for abuse, lift a block,
+    approve a user's proof key, delete any, wipe all, place hold, release hold.
   Anything else, or an admin command without the signature, is refused and logged.
 - **S10-R2** Commands MUST be idempotent and MUST NOT let the caller choose images, settings,
   paths, resources or any instance parameter.
@@ -37,25 +38,31 @@ Commands
 Lifecycle
 - **S10-R4** Create MUST make a fresh, empty instance with new secrets of its own (including its
   scheduler-gate credential and storage encryption key), from the pinned SPM build (S8) and the S1
-  settings. S10 is the authority on which key hash belongs to which instance: it records the
-  hash at create and MUST refuse any later command that would point a hash at a different
-  instance. Renew keeps the same hash; a new key always means delete-then-create.
+  settings. S10 is the authority on which user owns an instance and which key hash reaches
+  it. A user has one instance and at most one valid hash. A new hash is recorded only for the
+  instance of the user who asked, and a recorded hash MUST NOT ever move to another instance.
+  Commands that create, issue, replace or renew a key, or delete data, MUST carry the user's own
+  proof, bound to that one command, used once and short-lived, that S10 can verify without
+  outside access and the portal can't make (for example a passkey signature over the command). A
+  sign-in token alone is not enough: the portal sees one on every visit and could reuse it. Revoke
+  needs no proof, since it only closes access. What S10 uses to check the proof (for example the
+  user's passkey public key) MUST be enrolled and changed only by a way the portal can't use alone,
+  such as an owner-approved step (S13). Replacing or revoking a key changes no data.
 - **S10-R13** The host MUST keep, for each key hash, its instance, expiry and revoked state, and
   give them to S3. Revocation is one-way: a revoked or deleted hash never becomes valid again.
   The host applies expiry by its own clock (S5-R19) and accepts a renew only before its own
-  expiry (or, for recovery, before its own grace deadline). If it can't pull records from the
+  expiry (an expired key is not restored; the user makes a new one). If it can't pull records from the
   edge for longer than the S3-R4 bound, S3 stops accepting new requests until it can.
-- **S10-R5** Expiry: when a key expires, its instance stops (the key is refused) and its data is
-  kept for the grace period (S11-R15). Recovery in that period restores the same instance. At the
-  end of the grace period the instance and all its data MUST be deleted as for a delete (R6).
-- **S10-R6** Delete (from the user, the owner or the grace period) MUST stop the instance at once
+- **S10-R5** When a key expires or is revoked, it is refused and its instance may stop, but the data
+  stays. A new key for that user reaches the same instance. Data is deleted only by R6.
+- **S10-R6** Delete (by the user, by the owner, or at the end of the retention period, S11-R15) MUST stop the instance at once
   and destroy its storage encryption key, volume, secrets, gate channel and routing record within
   a stated bound (default: immediately; at most 24 hours), so the data can't be recovered, even
   from the disk (S11-R7), and the space is reclaimed. No backups of user data exist. A legal hold
   (S11-R16) blocks deletion of the held instance only.
 - **S10-R7** The owner MUST be able to delete any instance, or all of them, at any time, and to
-  revoke a key immediately on abuse (no grace period applies to a revocation for abuse; the data
-  then follows S11's rules).
+  block a user immediately on abuse: the key is revoked and no new key is issued to that user until
+  the owner lifts the block. The data then follows S11's rules.
 - **S10-R8** MUST stop an instance after it has been idle for a set time (default 30 minutes),
   keeping its data, and MUST start it again on S3's wake signal. The waking request waits until
   the instance is ready, within a recorded start bound, or gets "starting, retry". The number of
@@ -72,8 +79,9 @@ Safety
 - **S10-R10** MUST log every lifecycle event as enumerated values (instance id, event, time,
   outcome), with no user content, keys or raw command text.
 - **S10-R11** After any create or delete, the instance set on the host MUST match S9's records; a
-  regular reconcile finds and reports differences (an instance with no key, a key with no
-  instance).
+  regular reconcile finds and reports differences (an instance with no
+  allowlisted user, a valid key with no instance, a user with two instances). An instance with no
+  valid key is normal.
 
 ## 5. Checks
 
@@ -81,9 +89,9 @@ Safety
 |---|---|---|
 | S10-C1 | R1, R2 | Unknown commands, extra parameters, malformed ids and commands from anywhere but the portal's channel are refused and logged. Repeating a command changes nothing. |
 | S10-C2 | R3 | Creates past the caps are refused; the host stays within resource bounds. |
-| S10-C3 | R4 | A new instance is empty, passes S1's checks and has secrets different from every other instance. A command pointing an existing hash at another instance is refused. |
-| S10-C4 | R5 | With a shortened clock for testing: renewal before expiry keeps the instance and data; at expiry the key is refused; recovery inside the grace period restores the instance; past it, the instance and data are deleted within the delete bound. |
-| S10-C5 | R6, R7 | After delete, nothing of the instance remains on the host (database, files, secrets, routing record), within the bound. The owner's wipe all leaves no instance except held ones, which it reports. |
+| S10-C3 | R4 | A new instance is empty, passes S1's checks and has secrets different from every other instance. A command pointing an existing hash at another instance is refused. Create, issue, replace, renew and delete commands without the user's proof, or with a proof that is old, already used, another user's or made for another command, are refused. The portal's credential alone can't enrol or change what the proof is checked against. Replace keeps the instance's data unchanged. |
+| S10-C4 | R5 | With a shortened clock for testing: at expiry the key is refused and the data is unchanged; a new key for that user reaches it; at the end of the retention period the instance and data are deleted within the delete bound. |
+| S10-C5 | R6, R7 | A user blocked for abuse can't get a new key by any portal action until the block is lifted. After delete, nothing of the instance remains on the host (database, files, secrets, routing record), within the bound. The owner's wipe all leaves no instance except held ones, which it reports. |
 | S10-C6 | R8, R12 | An instance idle past the set time is stopped with data kept; the next valid request starts it within the recorded bound and is answered; the woken instance passes S1's checks. |
 | S10-C7 | R9 | S10's identity can't read instance data; the helper accepts only its fixed operations; S10 reaches only its listed channels. |
 | S10-C8 | R10, R11 | Every event is logged without content or keys; a planted mismatch is found by the reconcile. |
@@ -105,4 +113,9 @@ Safety
 
 ## 8. Changelog
 
+- 0.2 (2026-12-27): the instance belongs to the user, not the key (owner): replace and revoke keep
+  the data (R4), expiry stops the key only (R5), deletion is by the user, the owner or the retention
+  period (R6). Because a new key can now reach existing data, key and delete commands carry proof
+  the portal can't make (R4; tied to the command after the plan E7b review). Revocation for abuse also blocks new keys (R7), which would otherwise
+  reopen the same data; R1 and R11 follow.
 - 0.1 (2026-12-18): first draft from the owner's service model.

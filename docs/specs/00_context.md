@@ -1,6 +1,6 @@
 # Inherited context
 
-Version 0.1 (draft), 2026-12-18. Every spec inherits this file. Read it before any spec.
+Version 0.2 (draft), 2026-12-27. Every spec inherits this file. Read it before any spec.
 
 ## 1. Mission
 
@@ -13,11 +13,11 @@ website, a frontend like SillyTavern, a coding IDE.
 
 **The user's flow:** an invited user signs in at gstories.org and reaches a dashboard. There they
 can (a) download an SPM release to run themselves, outside our service, or (b) get one
-time-limited API key for the hosted service. Each key gives access to one SPM instance of its own.
-Keys last 30 days. An active user renews before expiry by signing in again, keeping the same key
-and data. After expiry there is a short grace period (at most 7 days, S11), in which the user can still sign
-in and recover the key; after it, the instance and
-data are deleted. There is no
+time-limited API key for the hosted service. Each user has one SPM instance of their own, and the
+key is a way into it. Keys last 30 days and are renewed by signing in again. A user may replace or
+revoke their key at any time; the instance and its data stay (owner, 2026-12-27). Data is deleted
+when the user deletes it, when the owner removes the user or wipes the service, or when the
+retention period ends (S11-R15). There is no
 export of hosted data. A key is used for one thing at a time: a user may move between devices (PC, then phone, then
 tablet), but may not send from two places at once (an agent and a chat, or two chats on two
 devices). Hosted storage is short-term: unused keys and idle data don't linger, because the
@@ -26,9 +26,7 @@ responsible for their own data.
 
 **Privacy (owner, 2026-12-18):** gstories collects only the data needed to run the service, never
 views users' content unless the user asks (for example a bug report), and deletes data as soon as
-it is safe and lawful to do so. See S11. The user can renew the key to keep their data, or delete
-it (their data goes with it) and make a new one. An instance whose key is not renewed within a
-grace period after expiry is deleted. gstories may delete and wipe the service, and any user's
+it is safe and lawful to do so. See S11. gstories may delete and wipe the service, and any user's
 data, at any time; users are told so.
 
 **The outer wall (owner, 2026-12-18):** the edge provider (Cloudflare) is the outer wall. Anyone
@@ -75,7 +73,7 @@ decision names one.
 | S7 public edge | the outer wall: refuse everything not authenticated; carry only keyed API requests and pulled commands | content |
 | S9 user access gateway | allowlisted sign-in, portal, issuing and revoking keys, release downloads; the wall key check (fail closed) | serving chats |
 | S13 owner admin | the owner's fixed actions (allowlist, revoke, delete, wipe all, holds), audit, alerts | host shell (S6) |
-| S10 instance lifecycle | create, renew, wake, stop, delete per-key instances; authority on which key maps to which instance | deciding who is allowed |
+| S10 instance lifecycle | create, wake, stop, delete per-user instances; authority on which key maps to which instance | deciding who is allowed |
 | S3 key service | on the host: edge credential and key check, one request in flight, user-facing limits, route allowlist, wake, route to the key's instance, generic errors | issuing keys, scheduling |
 | S1 SPM service | the roleplay for one key: memory, world, the chat | access control, rate limiting |
 | S12 scheduler gate | the only door to the model: fair queue by demand, token counts, per-instance identity | user keys |
