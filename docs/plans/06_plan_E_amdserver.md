@@ -31,7 +31,7 @@ tunnel and allowlist. Each is refined before it is built.
 | RAM | 64 GB DDR4-3200 (4x16) |
 | Board | ASUS ROG Crosshair VII Hero (X470) |
 | Storage | 1 TB NVMe, top M.2 slot |
-| PSU | 1200 W (since 2026-12-27; was Corsair 1050 W Gold) |
+| PSU | Thermaltake 1200 W, P/N PS-TPP-1200FNFAPU-1 (since 2026-12-27; was Corsair 1050 W Gold) |
 
 Power cabling (owner, 2026-12-27): the 1200 W PSU came with two PCIe cables, each with two 8-pin
 plugs. Each cable's first plug goes to the bottom card and its second to the top card, so every
