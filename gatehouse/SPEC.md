@@ -1,6 +1,6 @@
 # Gatehouse spec
 
-Version 0.6, 2026-12-28. Final for slice 0; 0.5 reviewed, see the changelog. Format and wording rules: `../docs/specs/README.md`.
+Version 0.7, 2026-12-28. Final for slice 0; 0.5 reviewed, see the changelog. Format and wording rules: `../docs/specs/README.md`.
 
 ## 1. Purpose and boundary
 
@@ -227,13 +227,14 @@ Decided (owner, 2026-12-27)
    new setup when the address becomes gstories.org.
 4. aiserver, the admin machine, collects the watcher's alerts and log copy from AMDServer (R24).
 5. (2026-12-28) Gmail accounts only (R3).
-6. (2026-12-28) Kinds of user. They are names for what the owner puts in a whitelist entry, not something
-   the code knows. No kind has any power over Gatehouse through the website (R6).
+6. (2026-12-28) Kinds of user (updated per `../docs/plans/drafts/castle_layers.md`). They are names for what the owner puts in a whitelist entry, not something the code knows. No kind has any power over Gatehouse through the website (R6).
 
    | Kind | Services |
    |---|---|
-   | Owner, privileged user | SillyTavern, SPM key, Personal Agent |
-   | Standard user (testers) | SillyTavern, SPM key |
+   | Owner, privileged user | SPM key, SillyTavern, Personal Agent |
+   | Basic user (testers) | SPM key only |
+
+   SillyTavern and Personal Agent are privileged services. Note for slice 6 (home page): a basic user's whitelist entry has only a `keyed_api` service, so the home page must render cleanly with no service doors above the SPM key section.
 
 Open
 1. How alerts reach the owner from aiserver, for example on the phone. Needed before slice 7.
@@ -258,6 +259,7 @@ C13 (nothing private in logs) runs with every slice.
 
 ## 10. Changelog
 
+- 0.7 (2026-12-28): owner's decision (`../docs/plans/drafts/castle_layers.md`): basic user gets SPM key only; SillyTavern and Personal Agent are privileged services (section 8). Neither `CONTRACT.md` v1.0 nor Slice 1 changes.
 - 0.6 (2026-12-28): owner's decisions: Gmail only (R3, C2), kinds of user (section 8). Neither changes the
   slice 0 brief.
 - 0.5 (2026-12-28): `front` holds the sessions, not `home`. With them in `home`, a taken-over `home`
