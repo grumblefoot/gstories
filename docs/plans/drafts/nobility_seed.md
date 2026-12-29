@@ -175,9 +175,9 @@ memory, and the admin path to every castle live there (audit finding 9; Gemini f
 | Geneline files | Seed, specs, `AGENTS.md`, scripts and `.claude/` in the repo; memory in `~/.claude/.../memory/`; all writable by `osmon` | Any agent can edit the DNA or the inherited memory (findings 2, 3). B1 steps 4 and 5 |
 | Deploy scripts and recipe | Build and rollback scripts (`amdserver/e7`, `e8`), the H4 recipe; in the repo | Poisoning them compromises AMDServer at the next deployment or the 9a rebuild. B1 step 4 (in the manifest, checked before they run) |
 | Staged packages | `~/staging/`, writable by `osmon`; publishers' hashes checked when staged, the hash list kept in the repo | Checking against hashes in a repo `osmon` can write is circular. B1 step 4: at copy time, check publishers' signatures (GPG) where they exist, otherwise the owner's manifest |
-| Attacker-written data on disk | Household SillyTavern cards and chats; the household SPM's proxy log and digests (SPM repo `logs/`); readable by `osmon` | B1 step 3: moved into a dedicated account (`0700`) that `osmon` can't read |
+| Dev data on disk | SillyTavern's `data/`, the SPM logs, test logs and database backups, readable by `osmon` | Vetted dev material, readable by agents (owner, 2026-12-29, `AGENTS.md`); testing outside dev happens on AMDServer, where E-D4 applies. Secrets in `.env` files are blocked from Claude Code (next row) |
 | Agent sandboxes | goldfish cells: read-only (`bwrap`), builder air-gapped; web cell in `pasta` | **G7: the web cell can still reach the LAN and the tailnet**, including the router, AMDServer's SSH port and the local models. B1 step 2 |
-| Agent tool rules | `AGENTS.md` says a deny rule in Claude Code's managed settings guards the attacker-written paths | A tripwire, not a wall. **On 2026-12-29 no managed settings file was found (`/etc/claude-code/` absent) and the user settings hold no deny rules: the tripwire was decided (2026-12-05) but never installed.** Drafted 2026-12-29 for install ahead of B1 (section 7); B1 step 5 adds the launch gate to the same file |
+| Agent tool rules | Claude Code's managed settings (`/etc/claude-code/`, root-owned) deny reading or editing `.env` files (owner, 2026-12-29; drafted, installed by the owner through the root route) | Claude Code's own tools only, not shell commands or other agents (Antigravity, Hermes). B1 step 5 adds the launch gate to the same file |
 | Personal Agent | Household PII, in a workspace inside `osmon`'s home, so readable by `osmon`; disabled at boot, started by hand; 8443 on the tailnet | Its own move plan (on hold) gives it its own account; a known gap until then |
 | Local models | Lemonade and gufo on 127.0.0.1 | Closed to other machines; open to every local process (agents, Personal Agent, sandboxes on the host network) with no per-caller check. Accepted for now: they hold no secrets. The web cell must not reach them (G7) |
 | ntfy (planned, H2) | Not built: self-hosted, loopback and the tailnet address, `deny-all` with tokens | Any local process can reach its port, so the tokens are the wall: the publish token only in the watcher's account (B1 step 1), the read token only on the phone |
@@ -287,7 +287,7 @@ cooldown) and doesn't trust the watcher's. (c) **Noble agent** (`gs-noble`): age
 `gs-noble` runs deploy scripts only from the root-owned export of the approved commit (step 5), never
 from `osmon`'s working tree, so nothing can swap a script between its check and its run. `~/.ssh/amdserver_test` is removed from `osmon`, and AMDServer's `authorized_keys` is rewritten to match (root on AMDServer, same build) | Yes: four accounts' worth of keys and permissions, the state file |
 | 2 | **aiserver's network walls:** G7 fixed (the web cell reaches the internet only, not the LAN, the tailnet or loopback); outbound rules by account: `osmon` never reaches AMDServer (any port, LAN or tailnet), and no other LAN hosts but what dev work needs; `gs-watch` reaches AMDServer's `gsmon` SSH and, once granted, its port 8000 (connect only); `gs-steward` and `gs-noble` reach AMDServer's SSH only; the ntfy port only from the phone | Yes: firewall rules |
-| 3 | **Data out of `osmon`'s reach:** household SillyTavern data and the household SPM's logs and digests moved to a dedicated account (`0700`); the SillyTavern checkout stays off limits to agents, so the owner runs the move. Personal Agent follows its own move plan | Yes: account, move, permissions |
+| 3 | **Secrets and PII out of `osmon`'s reach:** the real secrets (`.env` files, keys) move where only their service's account can read them; Personal Agent follows its own move plan. aiserver's dev data stays readable (owner, 2026-12-29) | Yes: account, permissions |
 | 4 | **The owner's manifest:** one root-owned file (`root:root 0644`, writable only through the root route) listing, for each geneline file (section 2), the deploy and rebuild scripts, the `.claude/` settings, agents and briefs, and each staged package or model: its path, SHA-256 and the commit it was approved at, plus the review record's path; and the royal appointments and standing approvals by date. Changed only by a root script that shows the owner the difference and asks. Deploy scripts and staged packages are checked against it (and against publishers' GPG signatures where they exist) before they run or are copied | Yes: the file and its update script |
 | 5 | **Launch gate and memory:** the approved geneline is exported, at the manifest's commit, to a root-owned read-only folder; royal and noble sessions take their rules from those copies, not from the working tree, so drafts in progress carry no authority and don't block a launch. A root-owned check, run from Claude Code's managed settings (root-owned, so `osmon` can't remove it) when a royal or noble session starts, compares the export with the manifest and refuses to start on a mismatch; the same managed settings carry the deny rules `AGENTS.md` relies on. Memory stays non-authoritative (section 5) | Yes: managed settings, the export, the check script |
 | 6 | **Watch on aiserver itself:** a root-owned timer hashes the manifest's files, `osmon`'s shell start files and `~/bin`, the repos' `.git/hooks` and `.claude/`, the SSH and sudo settings and ntfy's config, daily, and writes only the digests to a `root:gs-watch 0640` file (as `gsmon` does on AMDServer); the watcher compares them with a baseline the owner refreshes and alerts on a mismatch. The watcher never reads those files, so ntfy's config and its tokens stay out of its reach. The daily heartbeat (2e) | Yes: the timer |
@@ -439,7 +439,7 @@ proposed, accepted (with the owner's date) or rejected (with the reason).
 - The dev user on aiserver has no `sudo`; the old route for root commands couldn't work, and the new
   one had a swap window (fixed in 0.5).
 - A backup job kept failing for days after its database was stopped.
-- The deny rules `AGENTS.md` relies on could not be found on aiserver (2c).
+- The deny rules `AGENTS.md` described had never been installed; the owner narrowed them to `.env` files (2c).
 
 #### Routine checks worth keeping
 - After a power cut: boot list (clean or abrupt), failed units, `verify-gpus.sh`, kernel errors,
@@ -471,9 +471,9 @@ proposed, accepted (with the owner's date) or rejected (with the reason).
    drift an alert except in files only this project writes (section 4; E8 rev 0.12).
 7. ~~Front door only on host-level triggers~~: decided (owner, 2026-12-29), yes; a service's or a
    user's own faults stop that service or cell (2d). Narrows decision 4.
-8. **The missing deny rules** (2c): the managed settings were decided on 2026-12-05 but never
-   written or installed. Owner, 2026-12-29: draft them now (a root-owned managed settings file with
-   the deny rules), installed through the root route on the owner's go, ahead of B1.
+8. ~~The missing deny rules~~: decided (owner, 2026-12-29). aiserver is the dev space and its data
+   stays readable; the only block is Claude Code reading or editing `.env` files (2c).
+   `AGENTS.md` updated to match.
 5a. Question 5 (the three-way split): the owner asked how access is granted before deciding.
 
 ## 8. Audit of seed 0.3: where each finding is handled
