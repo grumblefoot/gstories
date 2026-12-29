@@ -137,7 +137,7 @@ Plus a `forward` chain with policy `drop` in the same table.
 `gs-update`, started from aiserver over SSH, weekly. **Standing approval (owner, 2026-12-28):** the
 steward (the noble's scheduled job, `nobility_seed.md` section 4) runs it on its schedule without
 asking, within exactly what this section allows. It doesn't run while any alert or cell-death trigger
-is open (H2; seed section 2d) **or an earlier run is still unreviewed** (proposed, rev 0.9; seed
+is open (H2; seed section 2d) **or an earlier run is still unreviewed** (owner, 2026-12-29; seed
 section 4), and each run's package list and result go to the owner afterwards (ntfy). The owner can also start it by hand. Anything outside this section (kernel, ROCm, Tailscale,
 the engine, another repository) still needs the owner's go.
 It holds a lock (`flock -n`) for its whole run, so two can't overlap, refuses to start unless
@@ -166,7 +166,7 @@ noticed even without a terminal, and an `EXIT` trap kills the unit (`systemctl k
 4. Each run logs its start, end, package list and result to the journal. H2 reports the last run and
    whether services or a reboot are waiting (`dnf needs-restarting`, from `dnf5-plugins`). The owner
    reviews the package list; H2's file-hash baseline is then refreshed (H2).
-5. **Pause until reviewed** (proposed, rev 0.9; added to `gs-update` when H2 is built). After an
+5. **Pause until reviewed** (owner, 2026-12-29; added to `gs-update` when H2 is built). After an
    install, `gs-update` writes `/var/lib/gs-update/unreviewed` (root, `0644`) with the run's time and
    package list, and refuses to start while that file exists; the steward keeps the same mark on
    aiserver. Only the owner's baseline refresh (H2) removes both. With the owner away the castle
@@ -284,7 +284,7 @@ content is read or sent; only counts and states (E-D4).
   grant from the phone need the owner's OK in this step. The Gatehouse can use the same route.
 - **Disk.** journald capped (`SystemMaxUse=2G`, `SystemKeepFree=10G`); SPM's and SillyTavern's logs
   rotated by size and age; drop logging rate-limited (H1).
-- **Update drift vs a trigger** (proposed, rev 0.11; seed section 4). Every path H2 hashes falls in
+- **Update drift vs a trigger** (owner, 2026-12-29; seed section 4). Every path H2 hashes falls in
   exactly one of three buckets, and each bucket's digest is computed without the paths of the
   others, so they never overlap:
   - **P, project-only** (only this project or root by hand writes them; no Fedora package does):

@@ -177,7 +177,7 @@ memory, and the admin path to every castle live there (audit finding 9; Gemini f
 | Staged packages | `~/staging/`, writable by `osmon`; publishers' hashes checked when staged, the hash list kept in the repo | Checking against hashes in a repo `osmon` can write is circular. B1 step 4: at copy time, check publishers' signatures (GPG) where they exist, otherwise the owner's manifest |
 | Attacker-written data on disk | Household SillyTavern cards and chats; the household SPM's proxy log and digests (SPM repo `logs/`); readable by `osmon` | B1 step 3: moved into a dedicated account (`0700`) that `osmon` can't read |
 | Agent sandboxes | goldfish cells: read-only (`bwrap`), builder air-gapped; web cell in `pasta` | **G7: the web cell can still reach the LAN and the tailnet**, including the router, AMDServer's SSH port and the local models. B1 step 2 |
-| Agent tool rules | `AGENTS.md` says a deny rule in Claude Code's managed settings guards the attacker-written paths | A tripwire, not a wall. **On 2026-12-29 no managed settings file was found (`/etc/claude-code/` absent) and the user settings hold no deny rules: the tripwire appears to be missing.** Owner to check; B1 step 5 puts the gate in root-owned managed settings |
+| Agent tool rules | `AGENTS.md` says a deny rule in Claude Code's managed settings guards the attacker-written paths | A tripwire, not a wall. **On 2026-12-29 no managed settings file was found (`/etc/claude-code/` absent) and the user settings hold no deny rules: the tripwire was decided (2026-12-05) but never installed.** Drafted 2026-12-29 for install ahead of B1 (section 7); B1 step 5 adds the launch gate to the same file |
 | Personal Agent | Household PII, in a workspace inside `osmon`'s home, so readable by `osmon`; disabled at boot, started by hand; 8443 on the tailnet | Its own move plan (on hold) gives it its own account; a known gap until then |
 | Local models | Lemonade and gufo on 127.0.0.1 | Closed to other machines; open to every local process (agents, Personal Agent, sandboxes on the host network) with no per-caller check. Accepted for now: they hold no secrets. The web cell must not reach them (G7) |
 | ntfy (planned, H2) | Not built: self-hosted, loopback and the tailnet address, `deny-all` with tokens | Any local process can reach its port, so the tokens are the wall: the publish token only in the watcher's account (B1 step 1), the read token only on the phone |
@@ -212,9 +212,9 @@ or written into its allowance first.
 
 On a host-level trigger the steward closes the castle's front door at once (`stfront` stopped, so
 nobody reaches users' data through it) and alerts. This is on the self-healing list (owner,
-2026-12-28; narrowed to host-level triggers, proposed in 0.5).
+2026-12-28; narrowed to host-level triggers, owner, 2026-12-29).
 
-**Contained in place (proposed).** These stop one service or one cell and alert; the rest keeps
+**Contained in place (owner, 2026-12-29).** These stop one service or one cell and alert; the rest keeps
 serving:
 - **A service account's outbound attempt**, to the internet, the LAN or the tailnet: users can cause
   these (SillyTavern can be asked to import from a link), and H1 already drops them. Counted, and an
@@ -314,7 +314,7 @@ Not in B1: the hook broker (it comes with the hook spec, before the first hook);
 
 A noble is the local admin of one castle, on a device (owner, 2026-12-28). It runs as separate parts,
 so that routine work needs no LLM (owner, split approved) and no part holds more than its job needs
-(three-way split proposed in 0.5, Gemini finding 1):
+(three-way split proposed in 0.5, Gemini finding 1; owner asked for more detail):
 
 | Part | What | Runs | Holds (from B1) |
 |---|---|---|---|
@@ -326,8 +326,8 @@ The owner's approved identity for the noble (its own account on aiserver, holdin
 monitoring key and the alert token, separate from the dev user) becomes the watcher's account.
 
 **The weekly update** runs under a standing approval (owner, 2026-12-28; E8 H1). A standing approval
-runs only as the steward's fixed code, so editing a document doesn't widen it. Rules (the pause is
-proposed in 0.5, Gemini finding 2):
+runs only as the steward's fixed code, so editing a document doesn't widen it. Rules (the pause:
+owner, 2026-12-29):
 - The steward starts `gs-update` only when no alert or trigger is open and no earlier run is
   unreviewed.
 - After the install, `gs-update` marks the run unreviewed on the castle, and the steward records the
@@ -358,7 +358,7 @@ close the front door by itself.
 - run the outage checks and report;
 - on a host-level cell-death trigger (section 2d), close the castle's front door (`stfront` stopped)
   at once, and alert (owner, 2026-12-28);
-- stop a listed service or a cell for a fault contained in place (2d) (proposed).
+- stop a listed service or a cell for a fault contained in place (2d) (owner, 2026-12-29).
 
 Everything else is escalated to Royalty: a second failure, anything the checks don't explain, any
 change to configuration, rules, packages, accounts or data.
@@ -467,14 +467,14 @@ proposed, accepted (with the owner's date) or rejected (with the reason).
 5. **Three-way split of Nobility** (watcher, steward, noble agent, each its own account; section 4,
    2f step 1), with the change key unlocked by the owner per build, into the noble's account only.
    Proposed. This chat and other `osmon` chats then lose direct SSH to AMDServer.
-6. **The weekly update pauses after one unreviewed run, and its drift is an alert, not a trigger,
-   except in files only this project writes** (section 4). Proposed (recommended: it keeps the
-   owner's standing approval and can't cause an outage). The other choice: download only, the owner
-   starts each install and refreshes the baseline in the same sitting.
-7. **The front door closes only on host-level triggers;** a service's or a user's own faults stop
-   that service or cell (2d). Proposed; narrows decision 4.
-8. **The missing deny rules** (2c): the owner checks where Claude Code's managed settings were meant
-   to be; restoring them can come before B1.
+6. ~~The weekly update pauses after one unreviewed run~~: decided (owner, 2026-12-29), yes, with
+   drift an alert except in files only this project writes (section 4; E8 rev 0.12).
+7. ~~Front door only on host-level triggers~~: decided (owner, 2026-12-29), yes; a service's or a
+   user's own faults stop that service or cell (2d). Narrows decision 4.
+8. **The missing deny rules** (2c): the managed settings were decided on 2026-12-05 but never
+   written or installed. Owner, 2026-12-29: draft them now (a root-owned managed settings file with
+   the deny rules), installed through the root route on the owner's go, ahead of B1.
+5a. Question 5 (the three-way split): the owner asked how access is granted before deciding.
 
 ## 8. Audit of seed 0.3: where each finding is handled
 
