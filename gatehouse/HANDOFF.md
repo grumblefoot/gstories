@@ -19,8 +19,7 @@ its own web origin (port 8446 in plan E7b). Rounds 1 and 2 of the review explain
 ## Next steps
 
 1. Owner's go for slice 0. It produces text and sample data only.
-2. Stop Personal Agent first (`systemctl --user stop personal-agent.service`); the local Hermes
-   builder needs the memory. Start it again afterwards.
+2. `personal-agent.service` is stopped and disabled as of 2026-12-28 (start manually only when needed) so local Hermes / Gufo runs have the memory clear.
 3. Run the brief with `goldfish-build`, giving it the notes below as well, or check them in its result.
 4. One reviewer checks `CONTRACT.md` (plan D, D6). The owner freezes it. Then write the brief for slice 1.
 

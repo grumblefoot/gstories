@@ -76,16 +76,17 @@ Write these into the contract. Don't reopen them.
 | `/auth/start` | 303 with `Location`, at most one `Set-Cookie`, empty body | The same redirect and cookie |
 | `/auth/start` | 429, empty body | `try_later` |
 | `/auth/callback` | 200, empty body, one `Gatehouse-Verified: <user id>` | `front`'s own 303 to the confirm site (below) |
-| `/auth/callback` | 403, empty body: Google or `home` said no, for any reason | `refused` |
+| `/auth/callback` | 403, empty body: Google or `home` said no, for any reason (including a transient Google token-exchange or JWKS failure, which fails closed here rather than triggering `home_reply_invalid`) | `refused` |
 
 - `Location` must begin with the sign-in provider's prefix in `front`'s configuration:
   `https://accounts.google.com/`, final slash included. A configured prefix without a slash after
   the host is invalid.
-- `Set-Cookie` may only be `__Host-gh_attempt`, with the flags in 4.5 and a `Max-Age` of 1 to 600.
+- `Set-Cookie` may only be `__Host-gh_attempt`, with the exact flags in 4.5 and a `Max-Age` of 1 to 600;
+  extra cookie attributes (such as `Domain` or `Expires`) are rejected, and the cookie value's character
+  set and length MUST be fixed in the contract.
 - **Any other status, or a `Location`, `Set-Cookie` or `Gatehouse-*` header where the table has none
-  or that breaks these rules, a required one missing, or a body where the table says empty, fails the whole reply:** nothing of it reaches the browser, `front` records the alerting event
-  `home_reply_invalid`, and the browser gets `unavailable`. Of the remaining headers `front` keeps `Content-Type` and
-  `Content-Length` and silently drops the rest.
+  or that breaks these rules, a required one missing, a `Content-Length` that differs from the body bytes `front` actually read, or a body where the table says empty, fails the whole reply:** nothing of it reaches the browser, `front` records the alerting event
+  `home_reply_invalid`, and the browser gets `unavailable`. Of the remaining headers `front` keeps `Content-Type`, sends the `Content-Length` that `front` itself counted, and silently drops the rest.
 - `Gatehouse-Verified` is the one thing `home` can tell `front`. `home` sends it only after every check in
   GH-R2 and GH-R3 has passed and the Google id is recorded. A value that isn't in the
   user id format (4.10) breaks these rules. `front` then checks that the user is on the whitelist now,
@@ -133,7 +134,7 @@ Confirm site, all answered by `front`:
 
 | Port | Who | `front` checks, in this order | Then |
 |---|---|---|---|
-| Keyed API: `POST /v1/chat/completions`, `GET /v1/models` | holder of a valid key | request framing (GH-R15); route; key in the `Authorization` header and nowhere else; key active; its person on the whitelist with a `keyed_api` service; for chat completions, no other one in progress for that key (`busy`) | removes `Authorization`, cookies and `Gatehouse-*`, overwrites `X-SPM-User` with the internal user id, sends it to that person's own SPM |
+| Keyed API: `POST /v1/chat/completions`, `GET /v1/models` | holder of a valid key | request framing (GH-R15); route; key in the `Authorization: Bearer <key>` header (exact scheme, single space) and nowhere else; key active (checked in the same time whether or not the key exists, GH-R17); its person on the whitelist with a `keyed_api` service; for chat completions, no other one in progress for that key (`busy`) | removes `Authorization`, cookies and `Gatehouse-*`, overwrites `X-SPM-User` with the internal user id, sends it to that person's own SPM |
 | Proxied service (SillyTavern) | signed in | request framing; route on the service's own list; session, from the same device; its `proxied` service in the whitelist entry; on a changing request, `Origin` equal to this port's own origin; a missing one is `refused` | removes Gatehouse's cookies, `Authorization`, `Remote-User` and `Gatehouse-*`, sends it to that person's own instance |
 
 Refusals on both are `refused`, `unavailable` and, for the API, `busy`. The API port refuses any query
@@ -192,8 +193,9 @@ it are cut off within one minute (GH-R18, GH-R25).
 - **A new passkey** waits for the owner. The code to compare is six digits, random, made by `front`,
   and not calculated from the passkey. A person has one waiting passkey at most: a new one replaces it
   and gets a new code. It lapses after 24 hours.
-- With the waiting passkey `front` stores the device address it came from. The owner's tool shows
-  code and device, and the owner approves only if both are right (GH-R31). The tool is outside this contract.
+- With the waiting passkey `front` stores the device address it came from and writes an alerting event. The owner's tool shows
+  code and device, and the owner approves only if both are right (GH-R31). The tool is outside this contract
+  (and passkey approval is the owner's tool's event).
   It writes the approved-passkey records, which `front` can read but not write, and `front` reads them afresh at each
   begin and finish, so approval and removal work without a restart. Nothing else turns a waiting passkey
   into an approved one.
@@ -203,7 +205,8 @@ it are cut off within one minute (GH-R18, GH-R25).
 ### 4.7 SPM keys
 
 `gst_` and 43 base64url characters (32 random bytes), made by `front`. `front` stores its SHA-256
-hash, its last four characters, its times (made, expires, last used) and a `key_id`. The `key_id` matches
+hash, its last four characters, its times (made, expires, last used) and a `key_id`. Checking a key takes
+the same time whether or not it exists (GH-R17; state this in section 3 and in section 11's GH-R17 row). The `key_id` matches
 `^k_[a-z0-9]{8}$`, is random, isn't secret, and is the only form of a key that appears in events. Renewing
 keeps the same key and `key_id` and doesn't show the key again; replacing makes new ones. `home` never
 sees a key.
@@ -241,8 +244,12 @@ sees a key.
 Both programs read it and neither can write it. JSON, no other fields: `version` (1); `services`, a
 list of `id`, `name`, `kind` (`link`, `proxied` or `keyed_api`) and `url` (an `https` address; the home page
 links to it; for `keyed_api` it is shown as the address for other apps); `users`, a list of `id`, `email`, `name` (shown on the home page), `services`,
-`two_step_confirmed` (a date). User ids match `^u_[a-z0-9]{8}$`, service ids `^[a-z][a-z0-9_]{0,31}$`. One
-fault anywhere, such as a repeated id or email (compared without regard to case), or an unknown service, makes the whole file invalid.
+`two_step_confirmed` (a date). User ids match `^u_[a-z0-9]{8}$`, service ids `^[a-z][a-z0-9_]{0,31}$`.
+The whitelist parser checks strict email syntax and case-insensitive uniqueness without requiring `@gmail.com`
+in the file schema itself (so `examples.json` and non-OIDC unit tests can use `example.com` addresses and keep
+`@gmail.com` strings out of git); `home` enforces GH-R3's `@gmail.com`-only rule at sign-in before sending
+`Gatehouse-Verified`. One fault anywhere, such as a repeated id or email (compared without regard to case),
+or an unknown service, makes the whole file invalid.
 
 Key routes and `/api/key` need a `keyed_api` service in the person's entry; without one they get the
 ordinary refusal.

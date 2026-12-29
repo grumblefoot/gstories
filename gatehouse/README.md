@@ -38,7 +38,7 @@ Build briefs, code and expression records are added here when building starts.
 
 ## How it gets built
 
-- **Elephant:** the Claude chat that owns this folder. Holds the owner's intent, writes the spec and
+- **Elephant:** the orchestrating chat (Antigravity or Claude) that owns this folder. Holds the owner's intent, writes the spec and
   the build briefs, checks the work, commits.
 - **Builder goldfish:** build one slice at a time from a brief, in an isolated workspace.
 - **Reviewer:** one independent reviewer per slice (plan D, D6); two before gstories.org opens.
