@@ -115,6 +115,7 @@ _STATUS_LINE_RE = re.compile(rb"^HTTP/1\.[01] ([2-5][0-9]{2})(?: [\x20-\x7E\x80-
 _LENGTH_RE = re.compile(r"^[0-9]{1,18}\Z")
 _COUNTED = frozenset({"refused", "start_again"})
 _EXTRA_RECORDS = frozenset({"passkeys", "keys"})
+_FINISH_ROUTES = frozenset({"signin_finish", "register_finish", "key_finish"})
 
 
 def expire_attempt_cookie() -> str:
@@ -447,7 +448,10 @@ class FrontServer:
         """Open one of the four ports on one IP address. Returns the port number."""
         handlers: dict[Port, tuple[Handler | None, str | None]] = {
             "home": (self._home_site, self._config.home_origin),
-            "confirm": (self._hooks.confirm_site, self._config.confirm_origin),
+            "confirm": (
+                self._confirm_site if self._hooks.confirm_site else None,
+                self._config.confirm_origin,
+            ),
             "proxied": (self._proxied_port, None),
             "api": (self._hooks.api_port, None),
         }
@@ -720,6 +724,14 @@ class FrontServer:
             )
             if exchange.route == "auth_callback":
                 self._events.emit("signin_refused", user=user_id, source=source, outcome=outcome)
+            elif code == "start_again" and exchange.route in _FINISH_ROUTES:
+                self._events.emit(
+                    "passkey_failed",
+                    user=user_id,
+                    source=source,
+                    route=exchange.route,
+                    outcome=outcome,
+                )
         return build_refusal(
             code,
             port=exchange.port,
@@ -752,11 +764,21 @@ class FrontServer:
         try:
             return await self._home_route(exchange)
         finally:
-            # Whoever left the whitelist loses everything now, not only when they come back. Read
-            # again, because `home` may have taken a while and someone may have been added.
-            whitelist = self._read_whitelist()
-            if whitelist is not None:
-                self._reconcile(whitelist)
+            self._reconcile_now()
+
+    async def _confirm_site(self, exchange: Exchange) -> FrontResponse | None:
+        assert self._hooks.confirm_site is not None  # noqa: S101 - `listen` checked it
+        try:
+            return await self._hooks.confirm_site(exchange)
+        finally:
+            self._reconcile_now()
+
+    def _reconcile_now(self) -> None:
+        # Whoever left the whitelist loses everything now, not only when they come back. Read
+        # again, because `home` may have taken a while and someone may have been added.
+        whitelist = self._read_whitelist()
+        if whitelist is not None:
+            self._reconcile(whitelist)
 
     async def _home_route(self, exchange: Exchange) -> FrontResponse | None:
         key = (exchange.head.method, exchange.head.target)
