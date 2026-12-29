@@ -18,6 +18,7 @@ from types import MappingProxyType
 from .front_events import FrontEventLogger
 from .front_server import AnswerError, Exchange, FrontServer, Handler
 from .front_session_api import PostRefusedError, check_site_post
+from .key_routes import KEY_JS
 from .passkeys import (
     ChallengeInvalidError,
     PasskeyInvalidError,
@@ -55,8 +56,9 @@ class ConfirmSite:
         events: FrontEventLogger,
         key_routes_handler: Handler | None = None,
     ) -> None:
-        """`key_routes_handler` is for slice 5. It gets every request for one of the `/key` paths,
-        whatever its method and query, and sets the route id and makes all further checks itself."""
+        """`key_routes_handler` is KeyRoutes.handle. It gets every request for one of the `/key`
+        paths, whatever its method and query, and sets the route id and makes all further checks
+        itself."""
         self._home_origin = check_origin(home_origin)
         self._confirm_origin = check_origin(confirm_origin)
         self._sessions = sessions
@@ -289,6 +291,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 :focus-visible { outline: 3px solid var(--act); outline-offset: 3px; }
 [hidden] { display: none; }
 #code { font: 700 34px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.08em; }
+#key { font: 700 17px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 #status { min-height: 1.55em; font-weight: 650; }
 """
 
@@ -413,6 +416,7 @@ _ICON = (
 _FILES = MappingProxyType(
     {
         "confirm.js": ("text/javascript; charset=utf-8", _JS),
+        "key.js": ("text/javascript; charset=utf-8", KEY_JS),
         "confirm.css": ("text/css; charset=utf-8", _CSS),
         "icon.svg": ("image/svg+xml", _ICON),
     }

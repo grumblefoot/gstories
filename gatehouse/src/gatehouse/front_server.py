@@ -4,8 +4,10 @@ One FrontServer holds what the ports share: the records, the limits on guessing 
 replies. Each port reads one framed request per connection, makes the common checks in the
 contract's order, and hands an Exchange to its handler.
 
-Slices 4 and 5 plug in through FrontHooks: the confirm site, the API port, more home site routes
-and the checks on the passkey and key records. Their handlers get the same Exchange. They return a
+The API port is open to holders of a key, once FrontServer is given the KeyStore.
+
+Slices 4 and 5 plug in through FrontHooks: the confirm site, more home site routes and the check on
+the passkey records. Their handlers get the same Exchange. They return a
 FrontResponse, or None after `forward`, and refuse by raising AccessRefusedError or AnswerError.
 """
 
@@ -65,6 +67,7 @@ from .sessions import (
     extract_single_cookie,
     format_ticket_cookie,
 )
+from .spm_keys import KeyInUseError, KeyRecordsError, KeyStore
 from .whitelist import Whitelist, WhitelistError, strict_json
 
 __all__ = [
@@ -77,6 +80,7 @@ __all__ = [
     "OpenReplies",
     "ProxiedAllowlist",
     "expire_attempt_cookie",
+    "has_keyed_service",
 ]
 
 SWEEP_EVERY_S = 5.0
@@ -116,6 +120,19 @@ _LENGTH_RE = re.compile(r"^[0-9]{1,18}\Z")
 _COUNTED = frozenset({"refused", "start_again"})
 _EXTRA_RECORDS = frozenset({"passkeys", "keys"})
 _FINISH_ROUTES = frozenset({"signin_finish", "register_finish", "key_finish"})
+# Method and raw target, matched exactly: no decoding, no query. The value is the route id.
+_API_ROUTES = MappingProxyType(
+    {
+        ("POST", "/v1/chat/completions"): "chat_completions",
+        ("GET", "/v1/models"): "models",
+    }
+)
+
+
+def has_keyed_service(whitelist: Whitelist, user_id: str) -> bool:
+    """Whether this listed person may have and use an SPM key."""
+    services = whitelist.users[user_id].services
+    return any(whitelist.services[name].kind == "keyed_api" for name in services)
 
 
 def expire_attempt_cookie() -> str:
@@ -217,12 +234,14 @@ class FrontConfig:
     user_upstreams: Mapping[str, tuple[str, int]]  # each person's own instance
     allowlist: ProxiedAllowlist
     timeouts: FrontTimeouts = FrontTimeouts()
+    spm_upstreams: Mapping[str, tuple[str, int]] = MappingProxyType({})  # each person's own SPM
 
     def __post_init__(self) -> None:
         origins = [self.home_origin, self.confirm_origin, self.proxied_origin]
         if len({check_origin(origin) for origin in origins}) != len(origins):
             raise ValueError("each site and service needs its own origin")
-        if len(set(self.user_upstreams.values())) != len(self.user_upstreams):
+        upstreams = [*self.user_upstreams.values(), *self.spm_upstreams.values()]
+        if len(set(upstreams)) != len(upstreams):
             raise ValueError("two people share an instance")
 
 
@@ -242,6 +261,8 @@ class Exchange:
     waited: bool = False  # the 5 seconds of section 4.5 are over
     counted: bool = True  # False for the one refusal that is neither counted nor logged
     answered: bool = False  # part of an answer was sent, so there can't be another
+    client_reader: asyncio.StreamReader | None = field(repr=False, default=None)
+    watcher: asyncio.Task[None] | None = field(repr=False, default=None)  # sees the client leave
 
     @property
     def headers(self) -> Headers:
@@ -253,7 +274,8 @@ Handler = Callable[[Exchange], Awaitable[FrontResponse | None]]
 
 @dataclass(frozen=True)
 class FrontHooks:
-    """What slices 4 and 5 add. The confirm site and the API port can't open without a handler."""
+    """What slices 4 and 5 add. The confirm site can't open without a handler. The API port needs
+    one, or FrontServer's own with a KeyStore."""
 
     confirm_site: Handler | None = None
     api_port: Handler | None = None
@@ -272,7 +294,7 @@ class FrontHooks:
 
 @dataclass(frozen=True)
 class _OpenReply:
-    owner: str  # a session id; slice 5 uses a key id
+    owner: str  # a session id, or a key id on the API port
     user_id: str
     port: Port
 
@@ -330,6 +352,12 @@ def _headers_for_service(headers: Headers) -> Headers:
                     continue
         kept.append((name, value))
     return kept
+
+
+def _headers_for_spm(headers: Headers, user_id: str) -> Headers:
+    """No cookie at all, and the person of the key in place of whoever was named (section 2.6)."""
+    kept = [item for item in _headers_for_service(headers) if item[0].lower() != "cookie"]
+    return [*kept, ("X-SPM-User", user_id)]
 
 
 def _headers_from_service(headers: Headers) -> Headers:
@@ -422,6 +450,7 @@ class FrontServer:
         health: HealthMonitor,
         events: FrontEventLogger,
         hooks: FrontHooks | None = None,
+        keys: KeyStore | None = None,
         sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
     ) -> None:
         self.open_replies = OpenReplies()
@@ -434,6 +463,10 @@ class FrontServer:
         self._health = health
         self._events = events
         self._hooks = hooks or FrontHooks()
+        self._keys = keys
+        self._record_checks = dict(self._hooks.record_checks)
+        if keys is not None:
+            self._record_checks["keys"] = keys.check
         self._sleep = sleep
         self._down: set[str] = set()  # kinds of records that don't load now
         self._servers: list[asyncio.Server] = []
@@ -453,7 +486,7 @@ class FrontServer:
                 self._config.confirm_origin,
             ),
             "proxied": (self._proxied_port, None),
-            "api": (self._hooks.api_port, None),
+            "api": (self._hooks.api_port or (self._api_port if self._keys else None), None),
         }
         handler, origin = handlers[name]
         if handler is None:
@@ -507,19 +540,22 @@ class FrontServer:
 
     def sweep(self) -> None:
         """Read every record again, and cut the replies that may not go on (sections 2.5, 3.7)."""
-        for kind in self._hooks.record_checks:
-            self._check_extra(kind)
+        for kind in self._record_checks:
+            if self._check_extra(kind) and kind == "keys":
+                self._sweep_keys()
         self._check_devices()
         whitelist = self._read_whitelist()
         if whitelist is None:
             return
         self._reconcile(whitelist)
-        self.open_replies.cut_where(
-            lambda reply: (
-                reply.user_id not in whitelist.users
-                or (reply.port == "proxied" and not self._has_service(whitelist, reply.user_id))
+
+    def _sweep_keys(self) -> None:
+        """Cut the replies on every key that expired, or that is gone for whatever reason."""
+        if self._keys is not None:
+            live = self._keys.sweep()
+            self.open_replies.cut_where(
+                lambda reply: reply.port == "api" and reply.owner not in live
             )
-        )
 
     async def _sweep_forever(self) -> None:
         while True:
@@ -557,7 +593,7 @@ class FrontServer:
 
     def _check_extra(self, kind: str) -> bool:
         try:
-            self._hooks.record_checks[kind]()
+            self._record_checks[kind]()
         except Exception:  # noqa: BLE001 - whatever is wrong with it, it can't be used
             if kind == "keys":
                 self.open_replies.cut_where(lambda reply: reply.port == "api")
@@ -567,7 +603,7 @@ class FrontServer:
     def current_whitelist(self) -> Whitelist:
         """The whitelist, if nothing at all is missing (section 2.5)."""
         # All are looked at, so that each one missing gets its event.
-        others = [self._check_devices(), *map(self._check_extra, self._hooks.record_checks)]
+        others = [self._check_devices(), *map(self._check_extra, self._record_checks)]
         whitelist = self._read_whitelist()
         if whitelist is None or not all(others):
             raise AnswerError("unavailable", "records_damaged")
@@ -577,6 +613,15 @@ class FrontServer:
 
     def _reconcile(self, whitelist: Whitelist) -> None:
         self.open_replies.cut(self._sessions.reconcile_whitelist(whitelist))
+        self.open_replies.cut_where(lambda reply: not self._may_go_on(whitelist, reply))
+
+    def _may_go_on(self, whitelist: Whitelist, reply: _OpenReply) -> bool:
+        """Whether the person is still listed and still has the service of this port."""
+        if reply.user_id not in whitelist.users:
+            return False
+        if reply.port == "api":
+            return has_keyed_service(whitelist, reply.user_id)
+        return self._has_service(whitelist, reply.user_id)
 
     def _has_service(self, whitelist: Whitelist, user_id: str) -> bool:
         service = whitelist.services.get(self._config.proxied_service)
@@ -661,7 +706,7 @@ class FrontServer:
 
         nobody = Whitelist(services={}, users={})
         exchange = Exchange(
-            setup.name, source or "", head, body, body_reader, writer, nobody
+            setup.name, source or "", head, body, body_reader, writer, nobody, client_reader=reader
         )
         if setup.name == "home" and (head.method, head.path) == ("GET", "/auth/callback"):
             exchange.extra.append(("Set-Cookie", expire_attempt_cookie()))
@@ -697,6 +742,9 @@ class FrontServer:
                 raise AccessRefusedError("bad_framing") from None
             except DeviceRecordsError:
                 self._check_devices()
+                raise AnswerError("unavailable", "records_damaged") from None
+            except KeyRecordsError:
+                self._check_extra("keys")
                 raise AnswerError("unavailable", "records_damaged") from None
         except AccessRefusedError as refusal:
             return await self._refuse(exchange, "refused", refusal.outcome, refusal.user_id)
@@ -944,6 +992,62 @@ class FrontServer:
             user_id=user_id,
         )
 
+    # The API port (sections 2.6 and 3.7)
+
+    async def _api_port(self, exchange: Exchange) -> None:
+        assert self._keys is not None  # noqa: S101 - `listen` checked it
+        head = exchange.head
+        route = _API_ROUTES.get((head.method, head.target))
+        if route is None:
+            raise AccessRefusedError("wrong_route")
+        exchange.route = route
+        self._reconcile(exchange.whitelist)
+        key = self._keys.verify_authorization(header_values(head.headers, "Authorization"))
+        if key is None:
+            raise AccessRefusedError("bad_key")
+        user_id = key.user_id
+        if user_id not in exchange.whitelist.users:
+            raise AccessRefusedError("not_listed", user_id)
+        if not has_keyed_service(exchange.whitelist, user_id):
+            raise AccessRefusedError("no_service", user_id)
+        self._devices.record_device_use(user_id, exchange.source, kind="key", key_id=key.key_id)
+        self._keys.record_use(key)
+        # The model list never takes the slot of the one chat in progress.
+        chat = route == "chat_completions"
+        slot = self._keys.chat_slot(key.key_id) if chat else contextlib.nullcontext()
+        try:
+            with slot:
+                upstream = self._config.spm_upstreams.get(user_id)
+                if upstream is None:
+                    raise AnswerError("unavailable", "service_down")
+                await self.forward(
+                    exchange,
+                    upstream,
+                    _headers_for_spm(head.headers, user_id),
+                    owner=key.key_id,
+                    user_id=user_id,
+                    watch_client=True,
+                )
+        except KeyInUseError:
+            raise AnswerError("busy", "key_in_use", user_id) from None
+
+    def _watch_client(self, exchange: Exchange) -> None:
+        """End this connection as soon as the client leaves, also while nothing is being sent.
+
+        Only once the whole body is in, as nothing else may read from the client then. Bytes
+        beyond the body end the connection too.
+        """
+        connection = asyncio.current_task()
+        reader = exchange.client_reader
+        assert connection is not None and reader is not None  # noqa: S101 - set by `_serve`
+
+        async def watch() -> None:
+            with contextlib.suppress(OSError):
+                await reader.read(1)
+            connection.cancel()  # the same way out as a reply that is cut
+
+        exchange.watcher = asyncio.create_task(watch())
+
     async def forward(
         self,
         exchange: Exchange,
@@ -952,8 +1056,12 @@ class FrontServer:
         *,
         owner: str,
         user_id: str,
+        watch_client: bool = False,
     ) -> None:
-        """Pass the request on, and the reply back as it arrives. `owner` is for cutting it."""
+        """Pass the request on, and the reply back as it arrives. `owner` is for cutting it.
+
+        With `watch_client` the request to the service ends as soon as the client leaves.
+        """
         times = self._config.timeouts
         service: asyncio.StreamWriter | None = None
         with self.open_replies.opened(owner, user_id, exchange.port):
@@ -963,7 +1071,7 @@ class FrontServer:
                         reader, service = await asyncio.open_connection(*upstream)
                 except OSError:
                     raise AnswerError("unavailable", "service_down") from None
-                await self._send_to_service(exchange, service, headers)
+                await self._send_to_service(exchange, service, headers, watch_client)
                 try:
                     status_line, status, reply_headers, rest = await _read_reply_head(
                         reader, times.silence_s
@@ -973,23 +1081,33 @@ class FrontServer:
                     raise AnswerError("unavailable", "service_down") from None
                 await self._pass_back(exchange, reader, status_line, reply_headers, rest, length)
             finally:
+                if exchange.watcher is not None:
+                    exchange.watcher.cancel()
                 if service is not None:
                     service.transport.abort()
 
     async def _send_to_service(
-        self, exchange: Exchange, service: asyncio.StreamWriter, headers: Headers
+        self,
+        exchange: Exchange,
+        service: asyncio.StreamWriter,
+        headers: Headers,
+        watch_client: bool,
     ) -> None:
         head = exchange.head
+        body_reader = exchange.body_reader
+        assert body_reader is not None  # noqa: S101 - every request has one
         first_line = f"{head.method} {head.target} HTTP/1.1"
         chunk = _head_bytes(first_line, [*headers, ("Connection", "close")])
         while chunk:
+            if watch_client and exchange.watcher is None and not body_reader.remaining:
+                self._watch_client(exchange)
             try:
                 service.write(chunk)
                 async with asyncio.timeout(self._config.timeouts.silence_s):
                     await service.drain()
             except OSError:
                 raise AnswerError("unavailable", "service_down") from None
-            chunk = await exchange.body_reader.read()  # type: ignore[union-attr]
+            chunk = await body_reader.read()
 
     async def _pass_back(
         self,

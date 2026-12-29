@@ -1,0 +1,29 @@
+VERDICT: LGTM
+
+No **Blocking** or **Should-fix** findings. Slice 5 meets `SPEC.md` (v0.7: GH-R8, R11, R12, R14–R19, R21, R23–R26, R28, R30) and `CONTRACT.md` (v1.0) across all four review areas:
+
+1. **Constant-time verification & key lifecycle ([spm_keys.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/spm_keys.py)):**
+   - Raw keys are 32 random bytes (`gst_` + 43 base64url chars via `new_token()`), returned once on `issue`/`replace`, and never stored or logged (`KeyRecord.hash` and `last_four` use `repr=False`; persistence is atomic `0600` via `replace_file`).
+   - `KeyStore.verify_authorization` ([spm_keys.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/spm_keys.py#L222-L243)) enforces exact single-header `^Bearer (gst_[A-Za-z0-9_-]{43})\Z`, hashes a 47-byte dummy `_NOT_A_KEY` on missing/duplicate/malformed headers, and iterates every stored record with `hmac.compare_digest` + `is_live` without short-circuiting.
+   - 30-day expiry (`KEY_SECONDS = 30 * 86400`), exact `KEY_ACTIONS` state transitions (`KeyConflictError` -> `409 conflict`), and immediate open-stream cutoffs on `replace`/`revoke` (`open_replies.cut([old_key_id])`) and 5-second `sweep()` for expired keys are all properly enforced.
+
+2. **Passkey gating & confirm-site `/key*` ([key_routes.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/key_routes.py), [confirm_site.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/confirm_site.py)):**
+   - Confirm-site `/key*` routes enforce separate origin (`Origin == confirm_origin`), constant-time `Gatehouse-CSRF`, strict JSON body keys (`check_site_post`), CSP (`default-src 'none'`, external `/static/key.js` and `/static/confirm.css`, no inline scripts/forms), and WebAuthn assertions (`PasskeyManager`) for `issue`, `renew`, and `replace` (no passkey for `revoke`).
+   - A compromised `home` or SillyTavern page cannot pass the confirm-origin `Origin` check, cannot forge a confirm-origin WebAuthn assertion, and cannot read responses across origins (`CORP: same-origin`, `frame-ancestors 'none'`, no CORS).
+   - `GET /key?action=issue` displays the GH-R12 alpha/logged/wiped notice (`_NOTICE`), `renew` omits `key` from the JSON reply, and opening `/key` mutates nothing.
+
+3. **API port isolation, one-in-flight `busy`, & disconnect detection ([front_server.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/front_server.py)):**
+   - `_api_port` ([front_server.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/front_server.py#L1007-L1045)) matches only raw `POST /v1/chat/completions` and `GET /v1/models` with no query string; routes strictly via `spm_upstreams[user_id]` (uniqueness checked in `FrontConfig.__post_init__`); strips `Authorization`, all `Cookie` headers, `Gatehouse-*`, proxy/forwarding/hop-by-hop headers, and any client `X-SPM-User` (including underscore variants), then sets `X-SPM-User: <user_id>`.
+   - `chat_slot` enforces one concurrent chat per `key_id` (`429 busy`, uncounted), while `GET /v1/models` uses `nullcontext()`.
+   - `_watch_client` ([front_server.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/front_server.py#L1047-L1066)) starts once `body_reader.remaining == 0` and cancels the connection task on client EOF/abort (or trailing smuggled bytes), freeing the `busy` slot and aborting upstream promptly.
+   - Missing/damaged/symlink/over-sized `keys.json` fails closed with `503 unavailable` on all ports, emits `records_unavailable(outcome="keys")`, and cuts open API replies immediately via `_check_extra("keys")`.
+
+### Assessment of Flagged Decisions
+
+- **(a) `/key/begin` ending in `conflict` counts toward 20 begins and discards any open challenge ([key_routes.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/key_routes.py#L169-L182)):** **Approved.** `CONTRACT.md` §3.4 explicitly requires checking the 20-begin limit before key state, and counting `conflict` attempts toward the limit is fail-safe. Discarding the challenge on `KeyConflictError` prevents leaving an orphaned challenge for a disallowed action and matches §3.5 ("a new begin replaces it").
+- **(b) Whitelist removal blocks the key and cuts open replies while retaining the key record ([front_server.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/front_server.py#L646-L652), [front_server.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/front_server.py#L1020-L1023)):** **Approved.** Matches `CONTRACT.md` §3.7 (`not_listed`/`no_service` checks after key verification, plus open-reply cutoff) and preserves `CONTRACT.md` §4.1's workflow where temporary whitelist removal ends a user's sessions without destroying their SPM key upon re-add.
+
+### Notes
+
+1. In [key_routes.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/key_routes.py#L139-L145) and `_key_page` ([key_routes.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/key_routes.py#L151-L152)), the session idle timer is touched slightly before `action not in _PASSKEY_ACTIONS` (`bad_body`) or `self._keys.require()` (`conflict`). Benign since session, Origin, and CSRF are already verified, though moving `check_signed_in(exchange)` after those checks would align strictly with `CONTRACT.md` §4.1 ("Any request accepted on it ... is use").
+2. `_watch_client` treats any TCP FIN (`SHUT_WR`) from the API client as a disconnect and cancels the reply. Standard HTTP/1.1 clients keep the connection open until the response completes, and [test_slice5_spm_keys.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/tests/test_slice5_spm_keys.py) verifies both clean close and abort over plaintext and TLS.
