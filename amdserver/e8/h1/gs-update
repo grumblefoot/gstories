@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Plan E step 8, H1: the weekly update. Download with internet access inside a transient unit whose
+# cgroup is the only thing the rules let out (update_cg), then install offline.
+# Standing approval (owner, 2026-12-28): the steward may run it weekly; not while an alert is open.
+#   gs-update            download, then install offline
+#   gs-update download   download only (test)
+# Locked: kernel, ROCm, tailscale (dnf versionlock). Logs to the journal (tag gs-update).
+set -euo pipefail
+[[ "$(id -u)" -eq 0 ]] || { echo "run as root"; exit 1; }
+MODE="${1:-run}"
+log() { logger -t gs-update -- "$*"; echo "gs-update: $*"; }
+
+exec 9>/run/gs-update.lock
+flock -n 9 || { log "another run is active; refused"; exit 75; }
+systemctl is-active --quiet egress-rules.service || { log "egress-rules not active; refused"; exit 1; }
+
+REPO=(--repo=fedora --repo=updates --setopt=pkg_gpgcheck=1)
+cleanup() { systemctl kill -s SIGKILL gs-update-dl.service >/dev/null 2>&1 || true; }
+trap cleanup EXIT INT TERM HUP
+
+log "start (${MODE})"
+systemd-run --wait --collect --pipe --quiet -u gs-update-dl.service \
+  -p RuntimeMaxSec=3600 -p TimeoutStopSec=10s -p KillMode=control-group \
+  -p NFTSet=cgroup:inet:egress:update_cg \
+  dnf upgrade -y --downloadonly "${REPO[@]}" &
+if ! wait "$!"; then log "download failed; nothing installed"; exit 1; fi
+
+for _ in $(seq 1 20); do
+  nft list set inet egress update_cg | grep -q 'elements' || break
+  sleep 0.5
+done
+if nft list set inet egress update_cg | grep -q 'elements'; then
+  log "update_cg not empty after download; nothing installed"; exit 1
+fi
+log "download done; update_cg empty"
+[[ "${MODE}" == "download" ]] && { log "download-only run; done"; exit 0; }
+
+dnf upgrade -y --cacheonly "${REPO[@]}" 2>&1 | logger -t gs-update -s 2>&1 | tail -40
+dnf history list --reverse 2>/dev/null | tail -1 | logger -t gs-update
+if dnf needs-restarting -r >/dev/null 2>&1; then log "result ok; no reboot needed"
+else log "result ok; REBOOT or service restarts waiting"; fi

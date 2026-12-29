@@ -1,0 +1,19 @@
+# Plan E step 8, H1. Restart only, never reload (see egress.nft). Restarting this restarts the
+# whole 7a stack (Requires=) and tailscaled (PartOf=).
+[Unit]
+Description=Plan E8 H1 outbound rules (table inet egress)
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=-/usr/bin/systemctl kill -s SIGKILL gs-update-dl.service
+ExecStartPre=/usr/sbin/nft -c -f /etc/nftables/egress.nft
+ExecStart=/usr/sbin/nft -f /etc/nftables/egress.nft
+ExecStop=/usr/sbin/nft delete table inet egress
+
+[Install]
+WantedBy=multi-user.target

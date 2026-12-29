@@ -1,0 +1,75 @@
+# Plan E step 8, H1: outbound block for the whole machine. Manages ONLY 'table inet egress';
+# never flushes firewalld's or Tailscale's tables. Loaded only by `systemctl restart egress-rules`
+# (no reload: a reload would empty the cgroup sets that systemd fills).
+# The router's address lives in an untracked local file, so no address is in git:
+include "/etc/nftables/egress.local.nft"   # define ROUTER4 = <home router IPv4>
+
+table inet egress
+delete table inet egress
+
+table inet egress {
+    # Filled by systemd (NFTSet=) when the unit starts; emptied when it stops.
+    set tailscaled_cg { type cgroupsv2; }
+    set update_cg { type cgroupsv2; }
+
+    # Not "public": private, CGNAT/tailnet, loopback, link-local, multicast, reserved.
+    set nonpublic4 { type ipv4_addr; flags interval;
+        elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+                     172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 } }
+    set nonpublic6 { type ipv6_addr; flags interval;
+        elements = { ::/128, ::1/128, ::ffff:0:0/96, fc00::/7, fe80::/10, ff00::/8 } }
+
+    chain output {
+        type filter hook output priority 0; policy accept;
+
+        # 1. Replies on connections that came in (SSH from aiserver, the tailnet to stfront).
+        ct state established,related accept
+
+        # 2. Plan E7a P1 per-account rules, unchanged.
+        meta skuid "stfront" ip daddr 127.0.0.1 tcp dport { 8001, 5050 } accept
+        meta skuid "stfront" counter drop
+        meta skuid "st" ip daddr 127.0.0.1 tcp dport 5051 accept
+        meta skuid "st" ip6 daddr ::1 tcp dport 5051 accept
+        meta skuid "st" counter drop
+        meta skuid "spm" ip daddr 127.0.0.1 tcp dport { 4005, 5432, 8081, 8082 } accept
+        meta skuid "spm" ip6 daddr ::1 tcp dport { 4005, 5432, 8081, 8082 } accept
+        meta skuid "spm" counter drop
+        meta skuid "llm" counter drop
+        #    gsmon (H2's monitoring account): nothing at all, loopback included.
+        meta skuid "gsmon" counter drop
+
+        # 3. Host-wide exceptions.
+        #    Loopback, for the accounts not covered above.
+        oifname "lo" accept
+        #    DNS to the router only, for chrony, tailscaled and the update download.
+        ip daddr $ROUTER4 meta l4proto { udp, tcp } th dport 53 meta skuid "chrony" accept
+        ip daddr $ROUTER4 meta l4proto { udp, tcp } th dport 53 socket cgroupv2 level 2 @tailscaled_cg accept
+        ip daddr $ROUTER4 meta l4proto { udp, tcp } th dport 53 socket cgroupv2 level 2 @update_cg accept
+        #    DHCP (NetworkManager's built-in client, root).
+        oifname != "tailscale0" meta skuid 0 udp sport 68 udp dport 67 ip daddr { $ROUTER4, 255.255.255.255 } accept
+        oifname != "tailscale0" meta skuid 0 udp sport 546 udp dport 547 ip6 daddr { ff02::1:2, fe80::/10 } accept
+        #    IPv6 neighbour discovery and multicast listener reports (sent by the kernel).
+        oifname != "tailscale0" icmpv6 type { nd-router-solicit, mld2-listener-report } ip6 daddr { fe80::/10, ff02::/16 } accept
+        oifname != "tailscale0" icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } ip6 hoplimit 255 accept
+        #    Time: chrony to public NTP servers.
+        oifname != "tailscale0" meta skuid "chrony" udp dport 123 ip daddr != @nonpublic4 accept
+        oifname != "tailscale0" meta skuid "chrony" udp dport 123 ip6 daddr != @nonpublic6 accept
+        #    Tailscale: UDP anywhere (WireGuard, STUN, household devices on the LAN until 9b),
+        #    TCP 80/443 to public addresses (coordination, relays, captive-portal check).
+        oifname != "tailscale0" socket cgroupv2 level 2 @tailscaled_cg meta l4proto udp accept
+        oifname != "tailscale0" socket cgroupv2 level 2 @tailscaled_cg tcp dport { 80, 443 } ip daddr != @nonpublic4 accept
+        oifname != "tailscale0" socket cgroupv2 level 2 @tailscaled_cg tcp dport { 80, 443 } ip6 daddr != @nonpublic6 accept
+        #    The weekly update download (gs-update), HTTPS to public addresses only.
+        oifname != "tailscale0" socket cgroupv2 level 2 @update_cg tcp dport 443 ip daddr != @nonpublic4 accept
+        oifname != "tailscale0" socket cgroupv2 level 2 @update_cg tcp dport 443 ip6 daddr != @nonpublic6 accept
+
+        # 4. Everything else, every account: dropped and counted; logging rate-limited.
+        limit rate 6/minute log prefix "egress-drop " level info
+        counter drop
+    }
+
+    chain forward {
+        type filter hook forward priority 0; policy drop;
+        counter
+    }
+}

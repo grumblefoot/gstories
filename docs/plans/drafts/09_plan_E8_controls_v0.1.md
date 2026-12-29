@@ -4,7 +4,8 @@
 DRAFT rev 0.8, 2026-12-28 (0.8: standing approval for the weekly update, owner; 0.7: ROCm packages locked, owner; 0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
 and the owner's time-source answer; 0.4: round 2;
 0.3: round 1, all in section 7; 0.2: the owner's answers, section 5). H1's DNS part is already live
-as H1a (section 3). Nothing built. Refines plan E step 8 (`../06_plan_E_amdserver.md`) for the owner's working
+as H1a (section 3). H1 built 2026-12-28 (owner's go; files `amdserver/e8/h1/`, record in
+`amdserver/AGENT.md`); H2 to H5 not built. Refines plan E step 8 (`../06_plan_E_amdserver.md`) for the owner's working
 model: dev and admin stay on aiserver, services are deployed onto AMDServer and tested there with
 local users over the tailnet, and the wipe and rebuild (9a) come only once the stack is mature. Plan
 D's rules apply: the owner's go before each increment, one reviewer per increment (D6), two before
@@ -58,6 +59,16 @@ isolation probes and alive push from the isolated network, the tunnel and Cloudf
 ## 3. Increments
 
 ### H1. Outbound block for the whole machine (F1)
+
+**Built 2026-12-28 (owner's go).** Prep and apply via `amdserver/e8/h1/h1_build.sh` with the 5-minute
+dead-man's switch; checks passed from a new SSH session and the switch was cancelled. Found while
+building: Fedora's own `updates` repo now carries `tailscale` (1.102.5), so tailscale is
+version-locked with the kernel and ROCm; on Fedora 45 the repo files live in
+`/usr/share/dnf5/repos.d/` and `/etc/yum.repos.d/` is empty, so the HTTPS metalinks are set as
+`dnf config-manager setopt` overrides (`/etc/dnf/repos.override.d/`). Left over: the kernel's IPv6
+router solicitations on `tailscale0` hit the logged drop after each restart (harmless; silence
+later if the log gets noisy); not yet seen across a reboot; the 102 downloaded updates are not
+installed.
 
 **DNS without a shared resolver (done as H1a, 2026-12-28, owner's go).** `systemd-resolved` and its
 two sockets are masked. The `/etc/resolv.conf` link into `/run` was deleted first, so NetworkManager
