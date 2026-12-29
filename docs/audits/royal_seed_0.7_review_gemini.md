@@ -1,0 +1,33 @@
+ready with changes
+
+## Question 1: Round 3 findings (against [nobility_seed.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/nobility_seed.md) 0.7 and [09_plan_E8_controls_v0.1.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/09_plan_E8_controls_v0.1.md) rev 0.11)
+
+| Finding | Status | One-line assessment |
+|---|---|---|
+| R3 #1 (`egress.nft` Rule 2 drops & socketless packets) | handled | E8 rev 0.11 routes Rule 2 drops via `goto` to `drop_service`/`drop_other`, silences `tailscale0` `nd-router-solicit` under its own counter, and falls through unconditionally to `drop_other` (minor implementation notes below). |
+| R3 #2 (Update-week category partition & missing H2 units/drop-ins) | partly | H2's units, project `<unit>.d/` drop-ins, `/etc/sudoers`, `/etc/yum.repos.d/`, and `/etc/containers/systemd/` are now placed and non-overlapping, but stock `/etc/nftables/` and SillyTavern/secret-file mode checks remain unassigned, and the project-built `amdgpu` module is in U instead of P. |
+| R3 #3 (`gs-noble` script execution & `gs-steward` restart limits) | handled | Seed 0.7 (2f step 1) runs `gs-noble` deploy scripts only from the root-owned export and has `gs-steward` track its own per-unit restart count and cooldown. |
+
+---
+
+## Answers to Questions 2–3
+
+- **Q2 (P / U / S partition):** Non-overlapping by construction ("each bucket's digest is computed without the paths of the others", which also prevents `/etc/ssh/authorized_keys/gsmon` in P from overlapping `/etc/ssh/` in U), but not yet exhaustive: stock files under `/etc/nftables/` (outside `egress.nft` and `egress.local.nft`), the owner/mode checks on SillyTavern's read-only folders and secret files, and any `authorized_keys` outside root/`amdserveradmin`/`gsmon` are unassigned; conversely, `/var/spool/cron/` is in P but missing from the main hash list. In addition, the project's patched `amdgpu` module (`/lib/modules/*/updates/`) lands in U even though kernel packages are version-locked and no Fedora package writes it (finding 1).
+- **Q3 (`egress.nft` counting chains & 2d split):** Every drop in `chain output` of [egress.nft](file:///home/osmon/Desktop/Experiments/gstories/amdserver/e8/h1/egress.nft) (all five Rule 2 drops plus Rule 4) reaches `drop_service` or `drop_other` (except the explicitly silenced `tailscale0` `nd-router-solicit`), preserving seed section 2d's host-level vs. contained split (with `gsmon`, system accounts, socketless packets, and later Gatehouse `home` in `drop_other`, and `st`/`spm`/`llm`/`stfront`/Bailey users in `drop_service`). Minor details on `chain forward`, destination-class ordering, and `drop_other` internet-drop wording are noted in finding 2.
+- **Seed 0.7 itself:** No blocking or should-fix findings remain in [nobility_seed.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/nobility_seed.md) 0.7; the only should-fix item is in E8 H2 rev 0.11 below.
+
+---
+
+## New findings
+
+### 1. `should fix` — E8 H2 P / U / S partition leaves three main-list items unassigned and places the patched `amdgpu` kernel module in U ([09_plan_E8_controls_v0.1.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/09_plan_E8_controls_v0.1.md#L251-L266), [L298-L329](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/09_plan_E8_controls_v0.1.md#L298-L329))
+- **What is wrong:**
+  1. **Unassigned paths:** The main hash list includes `/etc/nftables/`, `every authorized_keys`, and `owner and mode checks on SillyTavern's read-only folders and the secret files`. Bucket P covers only `egress.nft` and `egress.local.nft` (leaving Fedora's stock `/etc/nftables/*` files unassigned—if unassigned paths default to P, an `nftables` RPM update during an update week can false-positive and close `stfront`), covers only root/`amdserveradmin`/`gsmon` `authorized_keys`, and omits the SillyTavern/secret-file owner-and-mode checks entirely. Conversely, `/var/spool/cron/` is in P but omitted from the main hash list (which lists only `/etc/cron*`).
+  2. **Project-built kernel module in U:** Bucket U includes `the amdgpu module folder` (`/lib/modules/*/updates/`). Kernel packages are version-locked in H1 and `updates/` holds this project's own patched kernel module; no Fedora package writes it during a `gs-update` run, so putting it in U needlessly downgrades kernel-module tampering during an update week to `update_drift`.
+- **Concrete fix:**
+  1. Put the rest of `/etc/nftables/` in **U**; put the SillyTavern/secret-file owner-and-mode checks and `/lib/modules/*/updates/` (`amdgpu`) in **P**; add `/var/spool/cron/` to the main hash list; and either narrow the main hash list's `every authorized_keys` to root, `amdserveradmin`, and `gsmon` (matching seed 2d) or assign service accounts' `authorized_keys` to **S** and any other accounts' to **P**.
+  2. (Optional tightening in the same edit) Include project enablement symlinks (`/etc/systemd/system/*.wants/<project-unit>`) and H2's `journald.conf.d/` drop-in in **P** so they do not fall into U's "rest of `/etc/systemd/`".
+
+### 2. `note` — Minor `egress.nft` H2 counting-chain implementation details ([09_plan_E8_controls_v0.1.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/09_plan_E8_controls_v0.1.md#L330-L349), [egress.nft](file:///home/osmon/Desktop/Experiments/gstories/amdserver/e8/h1/egress.nft#L15-L20), [L71-L74](file:///home/osmon/Desktop/Experiments/gstories/amdserver/e8/h1/egress.nft#L71-L74))
+- **What is wrong:** Three small details to keep consistent when building H2: (a) `egress.nft` also has `chain forward` (`policy drop; counter;`), which is not mentioned in H2's counting-chain section (harmless while IP forwarding is off, but its counter should be read by `status.json` so forwarding drops aren't invisible); (b) in `egress.nft`, `100.64.0.0/10` and `fd7a:115c:a1e0::/48` are subsets of `@nonpublic4`/`@nonpublic6`, so the counting chains must match tailnet before LAN/private (with terminal verdicts per class) to avoid double-counting or misclassifying tailnet drops as LAN/private; (c) E8 H2 says "`drop_other` to LAN or tailnet is a host-level trigger", whereas seed section 2d also makes `drop_other` to "the rest" (internet) beyond a job's allowance a host-level trigger.
+- **Concrete fix:** In H2's build spec, include `chain forward`'s counter in `status.json`, match tailnet before LAN/private in `drop_service`/`drop_other`, and note that `drop_other` to "the rest" beyond allowance is also a host-level trigger per seed 2d. (Also update the stale `E8 rev 0.10` reference in [nobility_seed.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/nobility_seed.md#L337) section 4 to `rev 0.11`.)

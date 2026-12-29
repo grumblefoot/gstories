@@ -1,7 +1,7 @@
 <!-- Plan E step 8, refined for the owner's working model of 2026-12-28. Draft. -->
 # Plan E, step 8: controls on AMDServer (outbound block, monitoring, admin path, recipe)
 
-DRAFT rev 0.8, 2026-12-28 (0.8: standing approval for the weekly update, owner; 0.7: ROCm packages locked, owner; 0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
+DRAFT rev 0.12, 2026-12-29 (0.12: Gemini's round 4, then round 5 LGTM with one note applied (loopback counter class, a duplicate removed): the partition made exhaustive, the patched module in P, counting-chain details; 0.11: Gemini's round 3 on seed 0.6: drop counters reached by every drop, hash categories partitioned exactly; 0.10: seed 0.6's answers to Gemini's round 2: update drift by category, hash categories split by owner, drop counters split two ways, the port-8000 check only after aiserver's firewall, H4 checks against the owner's manifest; 0.9: seed 0.5's answers to Gemini's seed review: the weekly update pauses after one unreviewed run, update drift vs triggers in H2, named LAN/tailnet drop counters, more hash categories, heartbeat, outside check after closing the front door, H2 accounts split, all proposed; 0.8: standing approval for the weekly update, owner; 0.7: ROCm packages locked, owner; 0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
 and the owner's time-source answer; 0.4: round 2;
 0.3: round 1, all in section 7; 0.2: the owner's answers, section 5). H1's DNS part is already live
 as H1a (section 3). H1 built 2026-12-28 (owner's go; files `amdserver/e8/h1/`, record in
@@ -137,8 +137,8 @@ Plus a `forward` chain with policy `drop` in the same table.
 `gs-update`, started from aiserver over SSH, weekly. **Standing approval (owner, 2026-12-28):** the
 steward (the noble's scheduled job, `nobility_seed.md` section 4) runs it on its schedule without
 asking, within exactly what this section allows. It doesn't run while any alert or cell-death trigger
-is open (H2; seed section 2d), and each run's package list and result go to the owner afterwards
-(ntfy). The owner can also start it by hand. Anything outside this section (kernel, ROCm, Tailscale,
+is open (H2; seed section 2d) **or an earlier run is still unreviewed** (proposed, rev 0.9; seed
+section 4), and each run's package list and result go to the owner afterwards (ntfy). The owner can also start it by hand. Anything outside this section (kernel, ROCm, Tailscale,
 the engine, another repository) still needs the owner's go.
 It holds a lock (`flock -n`) for its whole run, so two can't overlap, refuses to start unless
 `egress-rules` is active, and traps `INT`, `TERM` and `HUP` to stop the download unit, so a dropped
@@ -166,6 +166,11 @@ noticed even without a terminal, and an `EXIT` trap kills the unit (`systemctl k
 4. Each run logs its start, end, package list and result to the journal. H2 reports the last run and
    whether services or a reboot are waiting (`dnf needs-restarting`, from `dnf5-plugins`). The owner
    reviews the package list; H2's file-hash baseline is then refreshed (H2).
+5. **Pause until reviewed** (proposed, rev 0.9; added to `gs-update` when H2 is built). After an
+   install, `gs-update` writes `/var/lib/gs-update/unreviewed` (root, `0644`) with the run's time and
+   package list, and refuses to start while that file exists; the steward keeps the same mark on
+   aiserver. Only the owner's baseline refresh (H2) removes both. With the owner away the castle
+   takes one week's updates, then waits.
 
 Also in H1: `dnf-makecache.timer` (and any `dnf5` variant), `fwupd-refresh.timer` and `fwupd.service`
 masked (firmware updates become a by-hand job through aiserver, like everything else);
@@ -246,9 +251,9 @@ content is read or sent; only counts and states (E-D4).
   category's per-file list in a separate, owner-facing pull (below). Categories:
   `/etc/gstories/`, `/etc/nftables/`, `/etc/firewalld/`, `/etc/systemd/` (system units, drop-ins,
   `journald.conf*`), `/etc/NetworkManager/conf.d/`, `/etc/authselect/` and `/etc/nsswitch.conf`,
-  `/etc/yum.repos.d/`, `/etc/containers/systemd/` and the `spm` account's user units,
-  `/etc/ssh/` (`sshd_config*`), every `authorized_keys`, `/etc/sudoers*`, `/etc/pam.d/`,
-  `/etc/passwd`, `/etc/group`, `/etc/cron*`, `/etc/dnf/` (repositories and version lock),
+  `/etc/yum.repos.d/` (and the dnf5 overrides), `/etc/containers/systemd/`,
+  `/etc/ssh/` (`sshd_config*`), every account's `authorized_keys`, `/etc/sudoers*`, `/etc/pam.d/`,
+  `/etc/passwd`, `/etc/group`, `/etc/cron*`, `/var/spool/cron/`, `/etc/dnf/` (repositories and version lock),
   `/etc/sysctl.d/`, `/usr/local/` (`bin`, `sbin`, `lib*`), the patched `amdgpu` module in
   `/lib/modules/*/updates/`, SPM's installed code, SillyTavern's installed code and server
   `config.yaml` (never anything under `data/`, where users' own settings live), and `stfront.py`
@@ -279,6 +284,83 @@ content is read or sent; only counts and states (E-D4).
   grant from the phone need the owner's OK in this step. The Gatehouse can use the same route.
 - **Disk.** journald capped (`SystemMaxUse=2G`, `SystemKeepFree=10G`); SPM's and SillyTavern's logs
   rotated by size and age; drop logging rate-limited (H1).
+- **Update drift vs a trigger** (proposed, rev 0.11; seed section 4). Every path H2 hashes falls in
+  exactly one of three buckets, and each bucket's digest is computed without the paths of the
+  others, so they never overlap:
+  - **P, project-only** (only this project or root by hand writes them; no Fedora package does):
+    `/etc/nftables/egress.nft`, `egress.local.nft` and the live `table inet egress`;
+    `/etc/gstories/`; `/usr/local/` (`bin`, `sbin`, `lib*`); SPM's and SillyTavern's installed code
+    and `config.yaml`; `stfront.py` and its allowlist; this project's units **and their drop-in
+    folders** by name (`egress-rules`, `gpu-tune`, `llm-*`, `spm-*`, `sillytavern`, `stfront`, H2's
+    own status timer and service, the heat guard, `h1-deadman`, and `tailscaled.service.d/`,
+    `user@986.service.d/`, plus any `<unit>.d/` for these); the mask links H1a and H1 made;
+    `/etc/NetworkManager/conf.d/9?-gs-*.conf`; `/etc/dnf/repos.override.d/` and the version lock
+    file; `/etc/containers/systemd/` (root Quadlets; none today); `/var/spool/cron/`;
+    `/etc/sudoers.d/`; root's and
+    `amdserveradmin`'s user units; the `authorized_keys` of every account that is not a service
+    account; the patched `amdgpu` module in `/lib/modules/*/updates/` (the kernel is locked and no
+    package writes there); the enablement links of this project's units
+    (`/etc/systemd/system/*.wants/<project unit>`); H2's `journald.conf.d/` drop-in; and the owner
+    and mode checks on SillyTavern's read-only folders and the secret files. A mismatch here is a
+    host-level trigger at any time, update week or not.
+  - **U, package-written:** the rest of `/etc/systemd/`, `/etc/NetworkManager/conf.d/`,
+    `/etc/authselect/` and `nsswitch.conf`, `/etc/ssh/`, `/etc/pam.d/`, `/etc/passwd`,
+    `/etc/group`, `/etc/sudoers`, `/etc/cron*` (not `/var/spool/cron/`), the rest of `/etc/dnf/`,
+    `/etc/yum.repos.d/`, `/etc/sysctl.d/`, `/etc/firewalld/` and the live firewalld zones, the rest
+    of `/etc/nftables/` (Fedora's stock files). From a `gs-update` install (its `unreviewed` mark) until the owner's
+    next baseline refresh, a mismatch here is reported as `update_drift` (an alert; the update stays
+    paused), not a trigger: package scripts legitimately add accounts, edit `/etc`, enable units and
+    remove files, so no attempt is made to prove each change came from a package. Outside an update
+    week, a mismatch here is a host-level trigger.
+  - **S, service-writable** (next item), including the service accounts' own `authorized_keys`
+    (they grant nothing: `AllowUsers` admits only `amdserveradmin` and `gsmon`).
+
+  Any path H2 hashes that is not named in P, U or S is treated as P until it is sorted, so a
+  forgotten path can only make H2 stricter.
+- **S, service-writable places** (rev 0.10; seed section 2d): buckets P and U above are root-owned.
+  **Service-writable places** (`st`, `spm`, `llm`, `stfront`, later each
+  Bailey user: their `~/.config/systemd/user/`, `~/.config/containers/systemd/` (`spm`'s Quadlet
+  moves here from the main list) and their home folders' start files) are a separate, per-service
+  category: a mismatch is an alert and stops that service (contained in place), never the castle.
+  Root's and `amdserveradmin`'s user units are in bucket P.
+- **Named drop counters** (rev 0.11, a small `egress.nft` change built with H2). Every dropped
+  packet passes through one of two counting chains before it is dropped, so no drop escapes the
+  split:
+  - rule 2's per-account drops keep their per-account counters, then jump (`goto`) to a counting
+    chain instead of dropping in place: `st`, `spm`, `llm` and `stfront` (later the Bailey users) to
+    **`drop_service`**; `gsmon` to **`drop_other`**;
+  - just before the final drop, the kernel's own IPv6 router solicitations on `tailscale0` (seen
+    after each restart in H1's build; harmless) are dropped under their own counter, which never
+    alerts;
+  - everything else falls through unconditionally to **`drop_other`**, so packets without an owning
+    socket and every system account (root, admin, `chrony`, `tailscaled`'s and the update unit's
+    drops beyond their allowance, later the Gatehouse's `home`) land there; no `skuid != {...}`
+    match is used.
+
+  Each chain counts by destination class, matching loopback (`oifname "lo"`, its own class, since
+  the private sets include `127.0.0.0/8` and `::1`) and the tailnet (`100.64.0.0/10`,
+  `fd7a:115c:a1e0::/48`) **first**, since those ranges sit inside the private sets, then LAN and
+  other private ranges, then the rest; each class has its own counter, then logs (rate-limited) and
+  drops. Any `drop_other` count (LAN, tailnet or the internet) beyond what a running job explains is
+  a host-level trigger; `drop_service` is contained (seed section 2d). The `forward` chain's counter
+  (policy drop; forwarding is off) is reported in the status too, and any count there is an alert. Before arming, H2 records a week of idle counters; any job account seen trying a LAN address
+  on its own (for example `chrony` given a LAN time server by DHCP) is fixed or written into its
+  allowance first.
+- **Accounts on aiserver** (rev 0.10, with seed 0.6 section 4 and B1): the pull, the checks and ntfy
+  publishing run as the **watcher** account; the steward's actions (`gs-update` on its own timer;
+  closing the front door, one restart, stopping a listed service, on the watcher's fixed-word state)
+  use separate forced-command keys in the **steward** account. Until B1 builds
+  them, H2 runs the watcher's part only, in one dedicated account as written above.
+- **Heartbeat** (rev 0.9): once a day at a fixed time the watcher sends one ntfy summary, "all
+  green" or the open alerts. The owner treats a missing heartbeat as an alert.
+- **After closing the front door** (rev 0.10): the watcher checks from outside that `stfront` no
+  longer accepts connections on port 8000 (connect only; it never reads what is served). That needs a
+  tailnet grant from aiserver to AMDServer:8000, which would let every agent on aiserver reach the
+  household's chats (E-D4). So the check is **not** in H2: it comes after B1 step 2, once aiserver's
+  firewall lets only the watcher's account reach AMDServer:8000, and then needs the owner's OK for
+  the grant. Until then the steward confirms the stop over SSH only (best effort, seed 2d). If the
+  port still answers, a "containment failed" alert. The owner's off-host cutoff is
+  removing the castle's grants or node in the Tailscale admin console.
 - **What H2 can't see:** a status file and hash list made by root on AMDServer can be forged by
   someone who has root there. H2 catches faults, overheating and a taken-over service account, not a
   taken-over root (section 1).
@@ -318,7 +400,9 @@ services are still being deployed:
   it lands. 7a's scripts are the start.
 - **Packages not on the DVD** (Tailscale, ROCm parts, `llama-server`, `pam_u2f`, `clevis`, Node.js,
   Python wheels, container images, models) come on the USB stick, staged and checked on aiserver
-  (E-D8, 7a P0), with their hashes in the repo.
+  (E-D8, 7a P0), checked at copy time against publishers' signatures (GPG) where they exist and
+  otherwise against the owner's manifest (seed 2f step 4), not against hashes in the repo, which the
+  dev user can edit (rev 0.10).
 - **Kernel:** whether a Fedora kernel with the VFCT fix is out is looked up through `goldfish-research
   --profile web`, as a lead only; the kernel itself is checked from Fedora's signed packages. If none
   is out, the recipe builds the module from Fedora's source package with the patch's hash pinned,
@@ -326,7 +410,8 @@ services are still being deployed:
 - Disk encryption unlocked by the TPM, bound to the Secure Boot state only (`clevis` `pcr_ids=7`), so
   weekly updates don't stop unattended boot, with an offline recovery passphrase (E-D2); Secure Boot.
   The Kickstart package list leaves out Avahi.
-- **Model hash list:** each model's SHA-256 checked against the publisher's, recorded in the repo.
+- **Model hash list:** each model's SHA-256 checked against the publisher's when staged, then pinned
+  in the owner's manifest and checked against it at copy time (rev 0.10).
 - **VM test on aiserver:** UEFI with Secure Boot (OVMF), an emulated TPM (`swtpm`), no network, the
   USB stick's exact layout; Titan keys passed through for `pam_u2f`. Everything but the GPUs, from the
   ISO to H1's and H2's checks, plus a TPM mismatch that must fall back to the recovery passphrase.
