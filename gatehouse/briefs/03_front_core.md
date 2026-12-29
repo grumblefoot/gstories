@@ -141,3 +141,4 @@ Write comprehensive offline/loopback pytest tests proving:
 - Only the files in section 3 are created; no Slice 1–2 tests broken.
 - `PYTHONPATH=gatehouse/src .venv/bin/python -m pytest -p no:cacheprovider -W error gatehouse/tests/ -q` passes with 0 failures and 0 skipped.
 - Report (≤ 300 words): files created, test counts, and any "Needs a decision" items.
+

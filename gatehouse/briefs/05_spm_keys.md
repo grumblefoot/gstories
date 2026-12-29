@@ -122,3 +122,4 @@ Write comprehensive offline/loopback pytest tests proving:
 - Only the files in section 3 are created (plus minimal integration edits in `front_server.py` and `confirm_site.py`); all Slice 1–4 tests remain green.
 - `PYTHONPATH=gatehouse/src .venv/bin/python -m pytest -p no:cacheprovider -W error gatehouse/tests/ -q` passes with 0 failures and 0 skipped (note if `AF_UNIX` blocks slice 3 tests inside your sandbox, verify slice 5 + slice 1/2/4 green and note it).
 - Report (≤ 300 words): files created, test counts, and any "Needs a decision" items.
+

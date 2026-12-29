@@ -105,3 +105,4 @@ Write comprehensive offline pytest tests proving:
 - Only the files in section 3 are created; all Slice 1–6 tests remain green.
 - `PYTHONPATH=gatehouse/src .venv/bin/python -m pytest -p no:cacheprovider -W error gatehouse/tests/ -q` passes with 0 failures and 0 skipped (note any `AF_UNIX`-only failures in slice 3 inside your sandbox).
 - Report (≤ 300 words): files created, test counts, and any "Needs a decision" items.
+

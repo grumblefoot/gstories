@@ -75,3 +75,4 @@ Write comprehensive tests proving:
 - `bash -n gatehouse/deploy/gatehouse-install.sh` passes.
 - `PYTHONPATH=gatehouse/src .venv/bin/python -m pytest -p no:cacheprovider -W error gatehouse/tests/ -q` passes with 0 failures and 0 skipped (note any `AF_UNIX`-only sandbox skips/failures if `AF_UNIX` is blocked in your sandbox).
 - Report (≤ 300 words): files created, test counts, and any "Needs a decision" items.
+
