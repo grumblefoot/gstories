@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Plan E step 7a, P7: close SillyTavern's tailnet opening on aiserver (root; the owner runs it).
 #
-# Run on aiserver (the owner types the sudo password):
-#   konsole --noclose -e bash amdserver/e7/p7_aiserver_firewall.sh            # cut over
-#   konsole --noclose -e bash amdserver/e7/p7_aiserver_firewall.sh --rollback # re-open 8000
+# Run on aiserver from the admin account (the dev user has no sudo):
+#   sudo bash p7_aiserver_firewall.sh             # cut over
+#   sudo bash p7_aiserver_firewall.sh --rollback  # re-open 8000
+# Run as a user with sudo rights, it calls sudo itself instead.
 #
 # Changes only the firewalld `tailnet` zone (tailscale0): removes 8000/tcp, keeps ssh and
 # 8443/tcp (Personal Agent, until it moves to AMDServer; owner, 2026-12-28).
-# Saves the zone file first. Logs to ~/.cache/p7_aiserver_firewall.log. Holds no addresses.
+# Saves the zone file first. Logs to ~/.cache/p7_aiserver_firewall.log (as root: /root/.cache/).
+# Holds no addresses.
 
 set -euo pipefail
 
@@ -20,7 +22,11 @@ ZONE=tailnet
 ZONE_XML=/etc/firewalld/zones/${ZONE}.xml
 BACKUP_DIR="${HOME}/.cache/p7-firewall-backup"
 
-sudo -v
+if [[ "$(id -u)" -eq 0 ]]; then
+  sudo() { "$@"; }
+else
+  command sudo -v
+fi
 mkdir -p "${BACKUP_DIR}"
 if [[ -f "${ZONE_XML}" ]]; then
   sudo cat "${ZONE_XML}" > "${BACKUP_DIR}/${ZONE}.xml.$(date +%Y%m%d_%H%M%S)"

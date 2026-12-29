@@ -438,7 +438,10 @@ tok/s):
 ### P7. Cutover: aiserver becomes the admin and dev machine
 
 **Gate (owner):** the household and testers have used AMDServer for a session without problems.
-Not met on 2026-12-20; everything below is prepared but not run.
+Not met on 2026-12-20. **Met and run 2026-12-28:** all checks passed (expression record,
+`amdserver/e7/expression_record.md`, P7). Owner decisions that day: the laptop gets SSH to aiserver
+only (not 22 + 8443), and the old AMD box (now a gaming PC) gets no lab grants. The firewall script
+runs as root from the admin account, since the dev user has no sudo.
 
 **Changed 2026-12-28 (owner):** aiserver stays reachable for Personal Agent, on port 8443 only, until
 that service moves to AMDServer (`../../../../WifeAI/PersonalAgent/docs/HANDOFF_AMDSERVER.md`). Steps 2, 3 and 5 and the checks

@@ -11,7 +11,7 @@ No secrets, chat content, IPs, MACs, serials or household details in this record
 | Environment and version | `environments/amdserver.md` 0.3; Fedora Linux 45 (Server Edition), kernel `7.3.9-300.fc45.x86_64` (patched `amdgpu` VFCT in `updates/`), `python3.14` (3.14.10), `nodejs26` (`v26.12.1`) |
 | Pinned components | SPM `6586fa94735f3649463eb731d346b53d6728919e` (tag `v0.6.0`, archive `5008fedc...`); Python 3.14 lock `6e91c553...` (24 wheels, `--require-hashes`); Postgres `docker.io/pgvector/pgvector:pg16@sha256:1d533553fefe4f12e5d80c7b80622ba0c382abb5758856f52983d8789179f0fb` (image ID `5fa1d4c74299c466a1a051ed66ce7a44b69cf27b66444a202f7e5592963ed596` verified on both hosts); SillyTavern `1.20.1` (upstream tarball `1b017901...`, Node 26 built archive `a32d30dc...` incl. `SPM-Chat-ID` v0.5.0); HauhauCS Gemma 4 26B Q4_K_M (`3c131334...`); Qwen3-Embedding-0.6B-Q8_0 (`06507c7b...`); `llama.cpp` E5 ROCm build `1579b02545274244eb159d204218d8dfab37baf0` (`v1.1.1-dev`); Tailscale `1.98.9-1` RPM (`8e25a1f8...`, GPG key `2596A99EAAB33821893C0A79458CA832957F5868`); Node.js `nodejs26` (`1:26.12.1-2.fc45`, Fedora `dnf` interim exception) |
 | Builder | Antigravity (Gemini); 2026-12-20 |
-| Owner's go | P0 started 2026-12-20; P1 go 2026-12-20 (console confirmed); P2–P4 go 2026-12-20; P5 go 2026-12-20 (owner applied tailnet grants & console `tailscale up`, tablet chat verified); P6 go 2026-12-20; fix1 (STOP A, C, D) approved by elephant 2026-12-20; awaiting household session & separate owner go for P7 |
+| Owner's go | P0 started 2026-12-20; P1 go 2026-12-20 (console confirmed); P2–P4 go 2026-12-20; P5 go 2026-12-20 (owner applied tailnet grants & console `tailscale up`, tablet chat verified); P6 go 2026-12-20; fix1 (STOP A, C, D) approved by elephant 2026-12-20; P7 cutover go 2026-12-28 (owner: household session done; policy saved and tablet checks passed the same day) |
 
 ## Checks
 
@@ -95,6 +95,18 @@ No secrets, chat content, IPs, MACs, serials or household details in this record
 | P4-st-add-content-fix1 (STOP A & C) | Local `bash -c` execution of `--print-remote-cmd` with injection (`a$(touch stfix_canary).png`), spaced, dash, and colon filenames; live `avatars` run on admin test account then removed | pass | Filename invariance proven (original name never crosses SSH, installed as `<sha256[0:16]>.<ext>`, logged locally `0600`, no `scp`, stdin to `mktemp -d`, symlink/realpath checks, `presets` removed); live `avatars` test installed `amdserveradmin:st 0640` read-only to `st` and cleaned up |
 | S5-C4-layer2 (STOP D) | Rebuilt `/usr/local/sbin/st-lock-content.sh` from 1.20.1 `USER_DIRECTORY_TEMPLATE` (23 RO incl. `movingUI`, `instruct`, `context`, `sysprompt`, `reasoning`, `user/files`, `user/images`, `user/workflows`, `vectors`; 7 RW; symlink checks + `chown -h`; sticky `1770` data root & user roots); `p4_setup_accounts.sh` writes `settings.json` as `st` (`O_NOFOLLOW`, atomic); cleaned `_cache`/`_css`/`_errors` (22 empty dirs each) & 5 empty stale dirs/user; ran `sudo -u st test -w` table across all 5 users + direct-`8001` tests on admin account | pass | All 31 template entries + `settings.json` + data root (`1770`) + `_uploads` (`0550`) matched expected `rw`/`ro` across 5/5 users; sticky `1770` blocked `st` renaming `characters`; atomic settings save (`HTTP 200`, stays `st:st 640`), account create/delete (`HTTP 200`/`204`), and `sillytavern.service` restart all passed; all 5 direct-`8001` writes (`/api/files/upload`, `/api/images/upload`, `/api/worldinfo/edit`, `/api/themes/save`, `/api/backgrounds/upload` multipart) failed `HTTP 500` / `EACCES` with 0 files created |
 
+### P7: Cutover, aiserver becomes the admin and dev machine (2026-12-28)
+
+| Check | Method used | Result (pass, fail, not run) | Evidence summary |
+|---|---|---|---|
+| P7-1 final dump | `p7_aiserver_retire_spm.sh` on aiserver (container started for the dump, then stopped) | pass | `litellm_postgres_20261228_1925_p7final.dump`, 1,668,666 bytes, `pg_restore --list` ok, sha256 `35ff3e15...` in the script log and re-checked; content never read |
+| P7-1 leftovers stopped | `podman ps -a`, `crontab -l` | pass | `spm-postgres` exited (`restart=no`); backup and digest cron lines marked `# P7-retired` (done earlier the same day, crontab copies in `~/.cache/p7-crontab-backup/`); only logrotate active |
+| P7-2 tailnet policy | owner, admin console; policy tests run on save | pass | Household devices -> `tag:amdserver` tcp:8000 and -> aiserver tcp:8443; laptop -> aiserver tcp:22 only; gaming PC no lab grants; tests deny aiserver:8000 from every source and AMDServer <-> aiserver in both directions |
+| P7-3 aiserver firewall | owner ran `p7_aiserver_firewall.sh` as root from the admin account | pass | Before: ssh + 8000/tcp + 8443/tcp; after: `tailnet` on `tailscale0` lists ssh + 8443/tcp only (`CHECK: PASS`); zone file saved under `/root/.cache/p7-firewall-backup/` |
+| P7-4 tablet checks | owner, from a tablet | pass | aiserver:8000 no longer loads; AMDServer:8000 loads and streams a chat; Personal Agent on aiserver:8443 loads |
+| P7-4 local checks | elephant, aiserver and AMDServer | pass | Nothing listens on aiserver:8000; AMDServer `stfront`, `sillytavern`, `spm-proxy`, `llm-chat@hauhau` active |
+| P7-5 playbook | `~/Desktop/Playbooks/PLAYBOOK.md` "Network security" (playbooks repo `dfa48d2`) | done | After the owner's go |
+
 ### P6 & Remaining Spec Checks
 
 | Check | Method used | Result (pass, fail, not run) | Evidence summary |
@@ -124,6 +136,8 @@ No secrets, chat content, IPs, MACs, serials or household details in this record
 - **P5 Tailscale version & policy syntax note:** Installed `1.98.9-1` (newest RPM in `pkgs.tailscale.com/stable/fedora/x86_64/` on 2026-12-20; admin console flagged an update available; auto-update stays disabled per P5 and bumps follow S8-R9). Tailscale deprecated legacy `"acls"` in favor of `"grants"` (`"dst": ["tag:amdserver"], "ip": ["tcp:8000"]`); owner applied the equivalent `"grants"` policy.
 - **Podman 5 `oci-archive` digest-ref quirk:** `podman save --format oci-archive` of a multi-arch digest ref failed `podman load` in Podman 5 (`Digest of source image's manifest would not match destination reference`); resolved by tagging the verified digest-pulled image locally (`localhost/pgvector-pg16:e7a`) before `podman save` while verifying the exact image ID (`5fa1d4c7...`) on both hosts.
 - **P0 wheel download `--platform` tags:** Added `--platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64` alongside `--platform manylinux_2_28_x86_64` for `pydantic-core` and `watchfiles`.
+- **P7 deviations from the plan text (owner, 2026-12-28):** aiserver keeps 8443/tcp on the tailnet for Personal Agent until it moves to AMDServer (plan updated in `3a0879e`); the laptop gets SSH to aiserver only, not the template's 22 + 8443 (it reaches AMDServer through aiserver, never directly); the old AMD box is a gaming PC with no lab grants. `p7_aiserver_firewall.sh` now runs as root from the admin account, because the dev user has no sudo (the konsole route in the plan could not work).
+- **After P7 (F4 still open):** the household's new chats and SPM memories exist only on AMDServer, with no backup, until F4 is built. The household knows (owner, 2026-12-20).
 - **P0 Node.js major version:** Installed Fedora 45 `nodejs26` (`v26.12.1`) to match aiserver's Node `v26.0.0`.
 
 ## Reviewer (plan D, D6)
@@ -132,3 +146,4 @@ No secrets, chat content, IPs, MACs, serials or household details in this record
 |---|---|---|
 | Claude elephant (`docs/audits/plan_E7a_build_review_claude.md`) | 2026-12-20 | STOPs 1, 2, 4, 5 pass; P4 not ready (findings 1–6) -> issued fix brief 1 |
 | Claude elephant (fix1 STOP A, C, D) | 2026-12-20 | STOP A, C, D approved (independent probes refused, controls pass, writability table 5/5 users) |
+| Claude elephant (P7 cutover, run with the owner) | 2026-12-28 | P7 checks pass; deviations above are owner decisions |
