@@ -1,7 +1,8 @@
 <!-- Plan E step 8, refined for the owner's working model of 2026-12-28. Draft. -->
 # Plan E, step 8: controls on AMDServer (outbound block, monitoring, admin path, recipe)
 
-DRAFT rev 0.5, 2026-12-28 (0.5: Gemini's round 3 and the owner's time-source answer; 0.4: round 2;
+DRAFT rev 0.6, 2026-12-28 (0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
+and the owner's time-source answer; 0.4: round 2;
 0.3: round 1, all in section 7; 0.2: the owner's answers, section 5). H1's DNS part is already live
 as H1a (section 3). Nothing built. Refines plan E step 8 (`../06_plan_E_amdserver.md`) for the owner's working
 model: dev and admin stay on aiserver, services are deployed onto AMDServer and tested there with
@@ -65,15 +66,21 @@ writes a regular file that survives a reboot (`dns=default`, `rc-manager=file`, 
 `authselect` and is **not** edited: its `resolve [!UNAVAIL=return] dns` falls through to plain DNS
 when the resolver is gone. A lookup is then an ordinary packet from the account that makes it, and
 the rules below decide. Local names (`localhost`, the machine's own name) still resolve from files.
-Still to add in H1: `ipv6.ignore-auto-dns=true` under `[connection]` in the same directory, so it
-also covers the wifi profile at 9b. Script and rollback: `amdserver/e8/h1a_close_dns.sh`.
+Still to add in H1: `nmcli connection modify <LAN profile> ipv6.ignore-auto-dns yes` (and
+`ipv4.ignore-auto-ntp yes` if the router hands out NTP servers), then reapply the connection; the
+same settings go into the wifi profile when it is made at 9b. (A `[connection]` entry in
+`NetworkManager.conf` doesn't support this setting.) Checked 2026-12-28: `resolv.conf` holds one
+IPv4 nameserver. Script and rollback: `amdserver/e8/h1a_close_dns.sh`.
 
 **How the rules are loaded.** `egress-rules.service` is `Type=oneshot`, `RemainAfterExit=yes`,
-`Before=network-pre.target`, with **no `ExecReload=`** (it has one today, which H1 removes): every
+`Before=` and `Wants=network-pre.target`, with **no `ExecReload=`** (it has one today, which H1 removes): every
 change is a `systemctl restart egress-rules`, never a reload or a bare `nft -f`, because a reload would
 empty the sets that systemd fills (below) without anything filling them again. Before loading, its
 `ExecStartPre=-/usr/bin/systemctl kill -s SIGKILL gs-update-dl.service` ends any running update
-download.
+download, and a second `ExecStartPre=` checks the file (`nft -c -f`) so a typo fails before anything
+is replaced. **A restart of `egress-rules` restarts the whole stack** (7a P1 put `Requires=` on every
+service), dropping chats in progress and reloading the model: rule changes are made at quiet times
+and the household is told.
 
 **Address ranges.** "Public" below means not in these sets: IPv4 `0.0.0.0/8`, `10.0.0.0/8`,
 `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.168.0.0/16`, `224.0.0.0/4`,
@@ -90,19 +97,23 @@ never through `tailscale0` (`oifname != "tailscale0"`).
 3. Host-wide exceptions, each as narrow as the program allows:
    - **Loopback:** open for the accounts not covered by rule 2 (root, the admin account, system
      daemons).
-   - **DNS:** UDP and TCP 53 to the home router's address only, and only for `chronyd` (by account),
+   - **DNS:** UDP and TCP 53 to the home router's address only, and only for `chrony` (by account),
      `tailscaled` and the update download (by cgroup).
-   - **DHCP:** only root (NetworkManager's built-in client): UDP 68 to 67, and, if the router hands
+   - **DHCP:** only root (NetworkManager's built-in client): UDP 68 to 67, to the router or
+     `255.255.255.255`, not through `tailscale0`; and, if the router hands
      out IPv6 by DHCPv6 (checked at build), UDP 546 to 547 to `ff02::1:2` and `fe80::/10`. **IPv6:**
-     ICMPv6 `nd-router-solicit`, `nd-neighbor-solicit`, `nd-neighbor-advert` and
-     `mld2-listener-report` only, matched by destination (`fe80::/10`, `ff02::/16`), any source
+     ICMPv6 `nd-router-solicit` and `mld2-listener-report` to `fe80::/10` and `ff02::/16`; and
+     `nd-neighbor-solicit` and `nd-neighbor-advert` to any address with hop limit 255 (so only on the
+     local link, which neighbour replies to a global address need), not through `tailscale0`. Any source
      address, so duplicate-address checks work. No other ICMP leaves the machine except as replies.
-   - **Time (owner, 2026-12-28):** only `chronyd`'s account, UDP 123, to public addresses; it keeps
-     Fedora's public pool, resolved by name through the DNS rule above.
+   - **Time (owner, 2026-12-28):** only the `chrony` account, UDP 123, to public addresses; it keeps
+     Fedora's public pool, resolved by name through the DNS rule above (all 4 current sources are
+     public, checked 2026-12-28).
    - **Tailscale:** `tailscaled`, named by its cgroup through an `NFTSet=` drop-in: UDP to any address
      except through `tailscale0` itself (WireGuard and STUN, including household devices on the home
      LAN until 9b), and TCP 443 and 80 to public addresses (coordination, relays, its captive-portal
-     check). Nothing else. The drop-in also sets `After=`, `Wants=` and `PartOf=egress-rules.service`:
+     check). Nothing else. The drop-in (its own file, e.g. `20-egress.conf`, beside 7a P5's zone
+     drop-in, not replacing it) also sets `After=`, `Wants=` and `PartOf=egress-rules.service`:
      the table exists before `tailscaled` starts, and restarting the rules restarts `tailscaled`, which
      puts its cgroup back into the new, empty set (there is no reload; see above).
    - **Update download:** see below.
@@ -115,14 +126,15 @@ Plus a `forward` chain with policy `drop` in the same table.
 `gs-update`, started from aiserver over SSH (by the owner, or by an agent on the owner's go), weekly.
 It holds a lock (`flock -n`) for its whole run, so two can't overlap, refuses to start unless
 `egress-rules` is active, and traps `INT`, `TERM` and `HUP` to stop the download unit, so a dropped
-SSH session doesn't leave it running:
+SSH session doesn't leave it running. The download runs in the background of the script
+(`systemd-run ... & wait`) so the traps fire at once, with `--pipe` so a closed SSH session is
+noticed even without a terminal, and an `EXIT` trap kills the unit (`systemctl kill -s SIGKILL`):
 
 1. **Download.** `systemd-run --wait --collect -u gs-update-dl.service` with `RuntimeMaxSec=3600`,
    `TimeoutStopSec=10s`, `KillMode=control-group` and `NFTSet=` putting the unit's cgroup into the set
    `update_cg` (**no** `PartOf=`: tied to the rules, a rules restart would restart the download; the
    rules service kills it instead), running `dnf upgrade -y --downloadonly` with the same repository
-   flags as step 3: `--disablerepo='*' --enablerepo=fedora,updates --setopt=gpgcheck=1
-   --setopt=localpkg_gpgcheck=1`. Their mirror lists ask for HTTPS mirrors only (`&protocol=https` on
+   flags as step 3: `--disablerepo='*' --enablerepo=fedora,updates --setopt=pkg_gpgcheck=1`. Their mirror lists ask for HTTPS mirrors only (`&protocol=https` on
    the `metalink=` lines in `/etc/yum.repos.d/`). Kernel packages stay locked.
 2. The rules allow `update_cg` TCP 443 to public addresses and DNS to the router, nothing else. When
    the unit ends, by finishing, by the time limit, by a rules restart or by the trap, systemd kills every process
@@ -130,7 +142,8 @@ SSH session doesn't leave it running:
    `--collect` clears a failed run, so the next week's run isn't blocked. A reboot ends it too; the
    time limit runs on the monotonic clock.
 3. **Install offline**, only if the download exited cleanly: `dnf upgrade -y --cacheonly` with the
-   same repository flags, outside the unit, so no package script ever runs with internet access.
+   same repository flags, outside the unit and only once `update_cg` is empty, so no package script
+   ever runs with internet access.
 4. Each run logs its start, end, package list and result to the journal. H2 reports the last run and
    whether services or a reboot are waiting (`dnf needs-restarting`, from `dnf5-plugins`). The owner
    reviews the package list; H2's file-hash baseline is then refreshed (H2).
@@ -139,8 +152,10 @@ Also in H1: `dnf-makecache.timer` (and any `dnf5` variant), `fwupd-refresh.timer
 masked (firmware updates become a by-hand job through aiserver, like everything else);
 `cockpit-packagekit` removed and `packagekit.service` masked; NetworkManager's connectivity check off.
 
-**Rollout without locking aiserver out.** Before loading the new rules, a dead-man's switch is set:
-`systemd-run --on-active=5m` restores the saved `egress.nft` and restarts `egress-rules`. It is cancelled only
+**Rollout without locking aiserver out.** Before loading the new rules, the new file is checked
+(`nft -c -f`) and a dead-man's switch is set: `systemd-run --on-active=5m --unit=h1-deadman` runs the
+rollback below in full (old `egress.nft` and `egress-rules.service`, the `tailscaled` drop-in removed,
+`daemon-reload`, restart `egress-rules`, then start `tailscaled` and the 7a stack if any is down). It is cancelled only
 after a **new** SSH session from aiserver succeeds with the new rules loaded. If all else fails, the
 owner rolls back at the console (break-glass, written in the steps). `gs-update` only starts a unit;
 it never edits or reloads `egress.nft`. (H1a used the same pattern for the DNS change.)
@@ -159,17 +174,28 @@ exception is added in the Gatehouse deployment step, by account, after H1.
 - After a reboot: `/etc/resolv.conf` is a regular file with the router in it; `authselect check`
   passes; `spm-postgres` (rootless, `pasta`) starts cleanly.
 - `systemctl reload egress-rules` is refused (no reload action).
+- `/etc/resolv.conf` holds only the router's IPv4 nameserver; `chronyc sources` lists public addresses
+  only.
+- IPv6: `curl -6` to a public address fails for every account; the `forward` chain is there with
+  policy `drop`; `gsmon` can't reach anything on loopback (`curl http://127.0.0.1:8000`).
+- The masked timers and services are masked, `cockpit-packagekit` is gone, the connectivity check is
+  off, and drop counters stay at zero over 10 idle minutes (nothing on the box keeps trying).
+- After `systemctl restart egress-rules`: `tailscaled_cg` is not empty, `tailscale0` is in the
+  `tailnet` zone, every 7a stack unit is active again, and `ausearch -m avc -ts recent` shows no
+  SELinux denials for `NFTSet=`, the `ExecStartPre=` kill or the download unit.
 - Nothing listens on 5353 or 5355.
 - `gs-update` downloads only from HTTPS mirrors and installs offline; a `curl` started inside the unit
   is cut when the unit ends; a second `gs-update` while one runs fails; a run killed at the time limit
   doesn't block the next; a failed download installs nothing; restarting `egress-rules` during a
   download ends it without restarting it and leaves `update_cg` empty; closing the SSH session during a
-  download ends it; after a reboot nothing is in `update_cg`.
+  download ends it, with and without a terminal (`ssh -t` and plain `ssh`); after a reboot nothing is
+  in `update_cg`.
 - 7a P1's per-account checks all still pass (loopback limits included).
 - The dead-man's switch restores the old rules when not cancelled (tested once on purpose).
 
-**Rollback:** load the saved `egress.nft` and the old `egress-rules.service`; unmask the timers and
-`packagekit.service`; reinstall `cockpit-packagekit`. The DNS change rolls back separately
+**Rollback:** restore the saved `egress.nft` and `egress-rules.service`, remove H1's `tailscaled`
+drop-in, `systemctl daemon-reload`, restart `egress-rules`, start `tailscaled` and the 7a stack if
+any is down; unmask the timers and `packagekit.service`; reinstall `cockpit-packagekit`. The DNS change rolls back separately
 (`h1a_close_dns.sh rollback`).
 
 ### H2. Monitoring and alerts, numbers only
@@ -381,3 +407,24 @@ check in H2's own review before it is built.
 | 6 | Offline install repo flags; SSH drop leaves the download running | H1: same flags both steps, signal trap, check |
 | 7 | Hash list: repo files, NetworkManager, `authselect`, `nsswitch` | H2 categories |
 | 8 | ICMPv6 types, address ranges, PackageKit | H1 address-range paragraph, IPv6 line, `packagekit.service` masked |
+
+Round 4, Gemini (`../../audits/plan_E8_review_gemini_r4.md`), H1 only, on rev 0.5: **ready with
+changes**. Round 3's H1 findings: 3 resolved, 2 partly. New: 2 marked blocking, 5 should fix, 1 note.
+The elephant checked on AMDServer (2026-12-28): `--setopt=localpkg_gpgcheck=1` is **accepted** by this
+dnf5 (finding 1 didn't reproduce; `pkg_gpgcheck` used anyway, as the current name); `resolv.conf` has
+one IPv4 nameserver; the time account is `chrony`; Fedora's `20-chrony-dhcp` hook is installed and all
+4 time sources are public; `dnf5-plugins` is installed. All taken in rev 0.6:
+
+| # | Finding | Where in rev 0.6 |
+|---|---|---|
+| 1 | `localpkg_gpgcheck` removed in dnf5 (didn't reproduce) | `pkg_gpgcheck` |
+| 2 | `ipv6.ignore-auto-dns` can't go in `NetworkManager.conf` | Set on the connection with `nmcli`; same for 9b's wifi; check `resolv.conf` |
+| 3 | Traps don't fire during a foreground `systemd-run`; no SIGHUP without a terminal | Background `& wait`, `--pipe`, `EXIT` trap; check both ways |
+| 4 | Dead-man's switch and rollback only half revert | Full rollback in both; `nft -c -f` first; fixed timer name |
+| 5 | Neighbour replies to global addresses dropped | NS/NA to any address with hop limit 255, not via `tailscale0` |
+| 6 | DHCPv4 unscoped; router-supplied NTP | DHCPv4 to the router or broadcast; `ignore-auto-ntp` if needed; check sources |
+| 7 | Check list gaps | Five checks added |
+| 8 | `Wants=network-pre.target`; P5 drop-in; stack restart; `chrony`; `dnf5-plugins` | All in H1; the stack-restart window noted |
+
+With round 4 "ready with changes" and its changes folded in, H1 has had its D6 review (plan D) and
+waits for the owner's go to build. H2 to H5 are reviewed before each is built.
