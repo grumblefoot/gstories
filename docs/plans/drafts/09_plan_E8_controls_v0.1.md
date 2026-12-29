@@ -1,8 +1,9 @@
 <!-- Plan E step 8, refined for the owner's working model of 2026-12-28. Draft. -->
 # Plan E, step 8: controls on AMDServer (outbound block, monitoring, admin path, recipe)
 
-DRAFT rev 0.4, 2026-12-28 (0.4: Gemini's round 2; 0.3: round 1, both in section 7; 0.2: the owner's
-answers, section 5). Nothing built. Refines plan E step 8 (`../06_plan_E_amdserver.md`) for the owner's working
+DRAFT rev 0.5, 2026-12-28 (0.5: Gemini's round 3 and the owner's time-source answer; 0.4: round 2;
+0.3: round 1, all in section 7; 0.2: the owner's answers, section 5). H1's DNS part is already live
+as H1a (section 3). Nothing built. Refines plan E step 8 (`../06_plan_E_amdserver.md`) for the owner's working
 model: dev and admin stay on aiserver, services are deployed onto AMDServer and tested there with
 local users over the tailnet, and the wipe and rebuild (9a) come only once the stack is mature. Plan
 D's rules apply: the owner's go before each increment, one reviewer per increment (D6), two before
@@ -57,35 +58,53 @@ isolation probes and alive push from the isolated network, the tunnel and Cloudf
 
 ### H1. Outbound block for the whole machine (F1)
 
-**DNS without a shared resolver.** `systemd-resolved` is masked. NetworkManager writes
-`/etc/resolv.conf` itself, pointing at the home router (`dns=default`, `rc-manager=file`), and ignores
-IPv6 DNS servers from router adverts (`ipv6.ignore-auto-dns yes`). `nsswitch.conf` becomes `hosts:
-files myhostname dns`, so a lookup is an ordinary packet from the account that makes it, and the rules
-below decide. Local names (`localhost`, the machine's own name) still resolve from files.
+**DNS without a shared resolver (done as H1a, 2026-12-28, owner's go).** `systemd-resolved` and its
+two sockets are masked. The `/etc/resolv.conf` link into `/run` was deleted first, so NetworkManager
+writes a regular file that survives a reboot (`dns=default`, `rc-manager=file`, in
+`/etc/NetworkManager/conf.d/90-gs-dns.conf`), pointing at the home router. `nsswitch.conf` is owned by
+`authselect` and is **not** edited: its `resolve [!UNAVAIL=return] dns` falls through to plain DNS
+when the resolver is gone. A lookup is then an ordinary packet from the account that makes it, and
+the rules below decide. Local names (`localhost`, the machine's own name) still resolve from files.
+Still to add in H1: `ipv6.ignore-auto-dns=true` under `[connection]` in the same directory, so it
+also covers the wifi profile at 9b. Script and rollback: `amdserver/e8/h1a_close_dns.sh`.
+
+**How the rules are loaded.** `egress-rules.service` is `Type=oneshot`, `RemainAfterExit=yes`,
+`Before=network-pre.target`, with **no `ExecReload=`** (it has one today, which H1 removes): every
+change is a `systemctl restart egress-rules`, never a reload or a bare `nft -f`, because a reload would
+empty the sets that systemd fills (below) without anything filling them again. Before loading, its
+`ExecStartPre=-/usr/bin/systemctl kill -s SIGKILL gs-update-dl.service` ends any running update
+download.
+
+**Address ranges.** "Public" below means not in these sets: IPv4 `0.0.0.0/8`, `10.0.0.0/8`,
+`100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.168.0.0/16`, `224.0.0.0/4`,
+`240.0.0.0/4`; IPv6 `::/128`, `::1/128`, `::ffff:0:0/96`, `fc00::/7`, `fe80::/10`, `ff00::/8`. And
+never through `tailscale0` (`oifname != "tailscale0"`).
 
 **Order of rules in `table inet egress`** (first match wins):
 
 1. Replies on connections that came in (`ct state established,related`): SSH from aiserver, the
    tailnet to `stfront`, ICMP errors. As today.
 2. 7a P1's per-account rules for `llm`, `spm`, `st`, `stfront`, unchanged, each ending in a drop; and
-   the same for `gsmon` (H2), with nothing allowed, loopback included.
+   the same for `gsmon`, with nothing allowed, loopback included. H1 creates `gsmon` as a system
+   account with no login yet, so the rule can name it; H2 gives it its key.
 3. Host-wide exceptions, each as narrow as the program allows:
    - **Loopback:** open for the accounts not covered by rule 2 (root, the admin account, system
      daemons).
    - **DNS:** UDP and TCP 53 to the home router's address only, and only for `chronyd` (by account),
      `tailscaled` and the update download (by cgroup).
    - **DHCP:** only root (NetworkManager's built-in client): UDP 68 to 67, and, if the router hands
-     out IPv6 by DHCPv6 (checked at build), UDP 546 to 547 to `ff02::1:2`. **IPv6:** neighbour
-     discovery and MLDv2 reports (router and neighbour solicitation and advertisement), matched by
-     destination (`fe80::/10`, `ff02::/16`), any source address, so duplicate-address checks work.
-   - **Time:** only `chronyd`'s account, UDP 123, to public addresses (not private, CGNAT, tailnet,
-     link-local or ULA ranges).
+     out IPv6 by DHCPv6 (checked at build), UDP 546 to 547 to `ff02::1:2` and `fe80::/10`. **IPv6:**
+     ICMPv6 `nd-router-solicit`, `nd-neighbor-solicit`, `nd-neighbor-advert` and
+     `mld2-listener-report` only, matched by destination (`fe80::/10`, `ff02::/16`), any source
+     address, so duplicate-address checks work. No other ICMP leaves the machine except as replies.
+   - **Time (owner, 2026-12-28):** only `chronyd`'s account, UDP 123, to public addresses; it keeps
+     Fedora's public pool, resolved by name through the DNS rule above.
    - **Tailscale:** `tailscaled`, named by its cgroup through an `NFTSet=` drop-in: UDP to any address
      except through `tailscale0` itself (WireGuard and STUN, including household devices on the home
      LAN until 9b), and TCP 443 and 80 to public addresses (coordination, relays, its captive-portal
      check). Nothing else. The drop-in also sets `After=`, `Wants=` and `PartOf=egress-rules.service`:
-     the table exists before `tailscaled` starts, and reloading the rules restarts `tailscaled`, which
-     puts its cgroup back into the new, empty set.
+     the table exists before `tailscaled` starts, and restarting the rules restarts `tailscaled`, which
+     puts its cgroup back into the new, empty set (there is no reload; see above).
    - **Update download:** see below.
 4. Everything else, for every account, dropped and counted. Drop logging is rate-limited (`limit
    rate`); the counters stay exact for H2.
@@ -94,35 +113,37 @@ Plus a `forward` chain with policy `drop` in the same table.
 
 **The update download** (in place of rev 0.2's "window"). One root command on AMDServer,
 `gs-update`, started from aiserver over SSH (by the owner, or by an agent on the owner's go), weekly.
-It holds a lock (`flock -n`) for its whole run, so two can't overlap:
+It holds a lock (`flock -n`) for its whole run, so two can't overlap, refuses to start unless
+`egress-rules` is active, and traps `INT`, `TERM` and `HUP` to stop the download unit, so a dropped
+SSH session doesn't leave it running:
 
 1. **Download.** `systemd-run --wait --collect -u gs-update-dl.service` with `RuntimeMaxSec=3600`,
-   `TimeoutStopSec=10s`, `KillMode=control-group`, `PartOf=egress-rules.service` and `NFTSet=` putting
-   the unit's cgroup into the set `update_cg`, running `dnf upgrade -y --downloadonly` with only
-   Fedora's `fedora` and `updates` repositories enabled, signature checks on, and their mirror lists
-   asked for HTTPS mirrors only (`&protocol=https` on the `metalink=` lines). Kernel packages stay
-   locked.
+   `TimeoutStopSec=10s`, `KillMode=control-group` and `NFTSet=` putting the unit's cgroup into the set
+   `update_cg` (**no** `PartOf=`: tied to the rules, a rules restart would restart the download; the
+   rules service kills it instead), running `dnf upgrade -y --downloadonly` with the same repository
+   flags as step 3: `--disablerepo='*' --enablerepo=fedora,updates --setopt=gpgcheck=1
+   --setopt=localpkg_gpgcheck=1`. Their mirror lists ask for HTTPS mirrors only (`&protocol=https` on
+   the `metalink=` lines in `/etc/yum.repos.d/`). Kernel packages stay locked.
 2. The rules allow `update_cg` TCP 443 to public addresses and DNS to the router, nothing else. When
-   the unit ends, by finishing, by the time limit or by a rules reload, systemd kills every process
+   the unit ends, by finishing, by the time limit, by a rules restart or by the trap, systemd kills every process
    in it (10 seconds at most), their connections end with them, and the cgroup leaves the set.
    `--collect` clears a failed run, so the next week's run isn't blocked. A reboot ends it too; the
    time limit runs on the monotonic clock.
-3. **Install offline**, only if the download succeeded: `dnf upgrade -y --cacheonly`, outside the
-   unit, so no package script ever runs with internet access.
+3. **Install offline**, only if the download exited cleanly: `dnf upgrade -y --cacheonly` with the
+   same repository flags, outside the unit, so no package script ever runs with internet access.
 4. Each run logs its start, end, package list and result to the journal. H2 reports the last run and
    whether services or a reboot are waiting (`dnf needs-restarting`, from `dnf5-plugins`). The owner
    reviews the package list; H2's file-hash baseline is then refreshed (H2).
 
 Also in H1: `dnf-makecache.timer` (and any `dnf5` variant), `fwupd-refresh.timer` and `fwupd.service`
 masked (firmware updates become a by-hand job through aiserver, like everything else);
-`cockpit-packagekit` removed; NetworkManager's connectivity check off.
+`cockpit-packagekit` removed and `packagekit.service` masked; NetworkManager's connectivity check off.
 
 **Rollout without locking aiserver out.** Before loading the new rules, a dead-man's switch is set:
-`systemd-run --on-active=5m` restores the saved `egress.nft` and reloads it. It is cancelled only
+`systemd-run --on-active=5m` restores the saved `egress.nft` and restarts `egress-rules`. It is cancelled only
 after a **new** SSH session from aiserver succeeds with the new rules loaded. If all else fails, the
 owner rolls back at the console (break-glass, written in the steps). `gs-update` only starts a unit;
-it never edits or reloads `egress.nft`. Masking `systemd-resolved` is part of the same rollout and the
-same switch puts it back.
+it never edits or reloads `egress.nft`. (H1a used the same pattern for the DNS change.)
 
 The Gatehouse's `home` account will need TCP 443 to Google (E7b 3.6, owner agreed 2026-12-27). That
 exception is added in the Gatehouse deployment step, by account, after H1.
@@ -135,16 +156,21 @@ exception is added in the Gatehouse deployment step, by account, after H1.
 - `chronyc tracking` shows sync after a reboot; DHCP renews; IPv6 neighbours resolve.
 - `tailscale status` stays online after `systemctl restart tailscaled`, after `systemctl restart
   egress-rules`, and after a reboot; household devices still reach port 8000 and the chat streams.
+- After a reboot: `/etc/resolv.conf` is a regular file with the router in it; `authselect check`
+  passes; `spm-postgres` (rootless, `pasta`) starts cleanly.
+- `systemctl reload egress-rules` is refused (no reload action).
 - Nothing listens on 5353 or 5355.
 - `gs-update` downloads only from HTTPS mirrors and installs offline; a `curl` started inside the unit
   is cut when the unit ends; a second `gs-update` while one runs fails; a run killed at the time limit
-  doesn't block the next; a failed download installs nothing; after a reboot nothing is in
-  `update_cg`.
+  doesn't block the next; a failed download installs nothing; restarting `egress-rules` during a
+  download ends it without restarting it and leaves `update_cg` empty; closing the SSH session during a
+  download ends it; after a reboot nothing is in `update_cg`.
 - 7a P1's per-account checks all still pass (loopback limits included).
 - The dead-man's switch restores the old rules when not cancelled (tested once on purpose).
 
-**Rollback:** load the saved `egress.nft`; unmask `systemd-resolved`, its `nsswitch.conf` line and
-`resolv.conf` link, and the timers; reinstall `cockpit-packagekit`.
+**Rollback:** load the saved `egress.nft` and the old `egress-rules.service`; unmask the timers and
+`packagekit.service`; reinstall `cockpit-packagekit`. The DNS change rolls back separately
+(`h1a_close_dns.sh rollback`).
 
 ### H2. Monitoring and alerts, numbers only
 
@@ -170,9 +196,10 @@ content is read or sent; only counts and states (E-D4).
 - **File hash list**, daily, compared on aiserver with the baseline from the last recorded deployment
   or owner-reviewed update. AMDServer sends one digest per category below (each the hash of its sorted
   per-file list), about 20 fixed keys, so the pull stays small; on a mismatch, aiserver asks for that
-  category's per-file list in a separate pull. Categories:
+  category's per-file list in a separate, owner-facing pull (below). Categories:
   `/etc/gstories/`, `/etc/nftables/`, `/etc/firewalld/`, `/etc/systemd/` (system units, drop-ins,
-  `resolved.conf*`, `journald.conf*`), `/etc/containers/systemd/` and the `spm` account's user units,
+  `journald.conf*`), `/etc/NetworkManager/conf.d/`, `/etc/authselect/` and `/etc/nsswitch.conf`,
+  `/etc/yum.repos.d/`, `/etc/containers/systemd/` and the `spm` account's user units,
   `/etc/ssh/` (`sshd_config*`), every `authorized_keys`, `/etc/sudoers*`, `/etc/pam.d/`,
   `/etc/passwd`, `/etc/group`, `/etc/cron*`, `/etc/dnf/` (repositories and version lock),
   `/etc/sysctl.d/`, `/usr/local/` (`bin`, `sbin`, `lib*`), the patched `amdgpu` module in
@@ -181,15 +208,21 @@ content is read or sent; only counts and states (E-D4).
   with its allowlist. Plus a hash of the **live** rules (`nft list table inet egress`
   without counters, `firewall-cmd --list-all-zones`), and owner and mode checks on SillyTavern's
   read-only folders and the secret files. Chats, cards and logs are never hashed or read.
-- **Pull.** aiserver pulls over LAN SSH as a separate account **`gsmon`** on AMDServer, no `sudo`.
-  Its login shell is a root-owned script that ignores its arguments and prints only the status file
-  or one category's hash list; `Match User gsmon` adds `ForceCommand` to the same script,
-  `DisableForwarding yes`, `PermitTTY no`, `PermitUserRC no` and a root-owned authorized-keys file.
-  `AllowUsers` gains `gsmon` from aiserver's LAN address only. It has no outbound access (H1 rule 2).
+- **Pull.** aiserver pulls over LAN SSH as the account **`gsmon`** on AMDServer (created in H1), no
+  `sudo`. Its login shell and its `ForceCommand` are the same script, `/usr/local/bin/gsmon-dump`
+  (`root:root 0755`, SELinux type `bin_t`). The script ignores its own arguments and reads only
+  `SSH_ORIGINAL_COMMAND`, matched against a fixed list: `status` (the status file with the ~20 category
+  digests) or `detail <category>` (one of the fixed category names). Anything else gets nothing.
+  `Match User gsmon` sets `DisableForwarding yes`, `PermitTTY no`, `PermitUserRC no` and
+  `AuthorizedKeysFile /etc/ssh/authorized_keys/%u` (`root:gsmon 0640`, directory `0755`). `AllowUsers`
+  (global, above the `Match` block) gains `gsmon` from aiserver's LAN address only. The account's
+  password field is set to `*` (Fedora locks new system accounts with `!!`, which refuses key logins). It has no outbound access (H1 rule 2).
   On aiserver the key and the pull job belong to a dedicated account, not the dev user, so agents
-  working as the dev user can't read the key. Every 15 minutes; aiserver refuses anything over 16 KB
-  or not matching a fixed schema (numbers, true/false, fixed words, 64-hex digests) and treats a
-  refusal as an alert. A counter that rose, or that went back to a non-zero value after a reboot or
+  working as the dev user can't read the key. The automatic pull, every 15 minutes, asks for `status`
+  only; aiserver refuses anything over 16 KB or not matching a fixed schema (numbers, true/false,
+  fixed words, 64-hex digests) and treats a refusal as an alert. A digest mismatch is an alert naming
+  the category. `detail <category>` is pulled only when the owner asks, capped at 2 MB, each line
+  checked as `<64 hex>  <path>` with a safe path, and never handed to an agent. A counter that rose, or that went back to a non-zero value after a reboot or
   reload, is an alert. 30 days kept. No pull for an hour is an alert itself. Test phase only: 9a/9b
   replaces the pull (AMDServer loses aiserver's SSH).
 - **Alerts** (owner, 2026-12-28): ntfy, self-hosted on aiserver, `auth-default-access: deny-all`,
@@ -209,7 +242,9 @@ one; an oversize or malformed status file is refused with an alert; `gsmon` can'
 forward or anything but the two files; the heat guard (with a lowered test limit) stops the chat unit,
 which stays stopped after a reboot, and `llm-switch.sh` reports the trip, until cleared; a reboot
 with drops right after it raises an alert; the phone can't read ntfy without its token; the dev user
-on aiserver can't read `gsmon`'s key; a week of status files stays under a few MB.
+on aiserver can't read `gsmon`'s key; `sshd -T -C user=gsmon,addr=<aiserver>` shows the `Match`
+settings, and `gsmon` from any other address is refused; `ssh gsmon@ 'id'` gets nothing; a week of
+status files stays under a few MB.
 
 ### H3. Admin path, written now, applied at 9a
 
@@ -270,6 +305,7 @@ deployment (E7b G1) can start after H1, since its `home` exception goes on top o
 
 ## 5. Owner's answers (2026-12-28)
 
+0. **DNS gap:** closed now on the running box as H1a, ahead of the rest of H1.
 1. **Alerts:** ntfy on aiserver, tailnet only (H2).
 2. **Cockpit:** kept for now, LAN to aiserver only; left out of the recipe (H3).
 3. **Updates:** weekly, kernel excluded (H1).
@@ -277,8 +313,8 @@ deployment (E7b G1) can start after H1, since its `home` exception goes on top o
 
 ## 6. Open questions
 
-1. **Time source.** Proposed: `chronyd` keeps Fedora's public pool through H1's narrow rule. The
-   alternative is aiserver serving time on the LAN, which needs a port on aiserver.
+1. ~~Time source~~: decided (owner, 2026-12-28), `chronyd` keeps Fedora's public pool through H1's
+   narrow rule.
 2. **More heat limits.** Proposed: GPU memory 100 °C for 60 s stops the model like the junction
    limit; CPU 90 °C for 60 s is an alert only.
 3. The owner's admin device for after the move (H3, plan E open question), named when H3 is written.
@@ -325,6 +361,23 @@ rev 0.4:
 | 9 | mDNS and Avahi | H1 check (5353/5355); H4 Kickstart leaves out Avahi |
 | 10 | `clevis` PCRs; `ListenAddress` race | H4 `pcr_ids=7` and mismatch test; H3 firewall-zone SSH |
 
-**Running box, now:** finding 1 is live today, not only in the plan: AMDServer's service accounts
-can't connect out, but can look up names, which can carry data out. H1 closes it; until then it is
-known and accepted as a test-phase gap (owner to confirm, or close it first as H1's opening piece).
+**Running box:** finding 1 was live on AMDServer. Closed the same day as H1a (owner's go): the
+service accounts can no longer look up names (checked from a new SSH session; `amdserver/AGENT.md`).
+
+Round 3, Gemini (`../../audits/plan_E8_review_gemini_r3.md`), on rev 0.4: **not ready**. Round 2:
+5 resolved, 5 partly; 4 new blocking, 3 should fix, 1 note, all at the level of Fedora and systemd
+behaviour. The elephant checked: the live `resolv.conf` is a regular file (H1a removed the link),
+`nsswitch.conf` was left to `authselect`, and `egress-rules.service` has an `ExecReload=`. All taken
+in rev 0.5; the owner agreed (2026-12-28) that round 4 covers H1 only, and H2's details get their full
+check in H2's own review before it is built.
+
+| # | Finding | Where in rev 0.5 |
+|---|---|---|
+| 1 | `resolv.conf` link into `/run`; `authselect` owns `nsswitch.conf` | H1 DNS paragraph: link removed (as H1a did), `nsswitch` not edited; reboot checks; `ignore-auto-dns` under `[connection]` |
+| 2 | `PartOf=` restarts the download on a rules restart | H1: no `PartOf=` on the download; `ExecStartPre` kill in `egress-rules`; check |
+| 3 | A reload empties the systemd-filled sets; `gsmon` named before it exists | H1: `oneshot`, no `ExecReload=`, restart only; `gsmon` created in H1 |
+| 4 | `gsmon` script must read `SSH_ORIGINAL_COMMAND`; detail pull vs 16 KB | H2: fixed command list, `status` automatic, `detail` owner-only with its own cap |
+| 5 | `!!` lock, SELinux label, authorized-keys mode, `AllowUsers` placement | H2 pull paragraph and checks |
+| 6 | Offline install repo flags; SSH drop leaves the download running | H1: same flags both steps, signal trap, check |
+| 7 | Hash list: repo files, NetworkManager, `authselect`, `nsswitch` | H2 categories |
+| 8 | ICMPv6 types, address ranges, PackageKit | H1 address-range paragraph, IPv6 line, `packagekit.service` masked |
