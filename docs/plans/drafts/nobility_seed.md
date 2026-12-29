@@ -35,8 +35,10 @@ doesn't fix that; making the name worth nothing does. Under B1 (section 2f):
 - **Royalty holds no key.** Its policy and proposals take effect only through files the owner
   approves (the owner's manifest, 2f step 4) and changes the owner unlocks.
 - **The steward** holds narrow keys that can run only its fixed jobs (section 4).
-- **The noble agent** runs in its own account, not the dev user's, and holds no standing change
-  key: a change runs only while the owner has unlocked the change key for that account (2f step 1).
+- **The noble agent** holds no standing change key: a change runs only while the owner has unlocked
+  it. With one castle (owner, 2026-12-29) the change key sits on the owner's Titan key, so no agent
+  can use it without the owner's touch (B1a, 2f step 1); with several castles, the noble agent also
+  gets its own account.
 
 So an agent that claims a role, or forges an appointment, gains nothing it can run. Until B1 is
 built the roles rest on the rules in section 5 and on the owner's oversight; that is a known gap,
@@ -171,7 +173,7 @@ memory, and the admin path to every castle live there (audit finding 9; Gemini f
 | Skin, outbound | No outbound rules for the dev user `osmon` | `osmon` reaches the internet, the LAN (AMDServer's SSH and Cockpit login port included) and the tailnet. B1 step 2: `osmon` permanently blocked from AMDServer (every port, LAN and tailnet); only the watcher, steward and noble accounts reach it, each on what it needs |
 | Accounts | Dev user `osmon` without `sudo`; admin `osmonadmin` separate, root only through the owner | Every agent in every chat runs as `osmon`. `osmon` can write its own shell start files (`~/.bashrc`, `~/.profile`, `~/bin`), the repos' `.git/hooks` and the `.claude/` settings and hooks, all of which carry into later sessions; and becoming `osmonadmin` from an `osmon` shell would hand the admin password to whatever controls that shell. Rule now: section 5. Watched in B1 step 6 |
 | Root route | Was: a script in `/tmp` with its hash, run by the owner from the admin account | Any `osmon` process could swap the file between the hash check and the run. Fixed in 0.5 (section 5): the owner runs only a root-owned copy whose hash was checked |
-| Castle admin key | `~/.ssh/amdserver_test`, owned by `osmon`, gives password-free `sudo` on AMDServer | Any agent on aiserver holds full power over AMDServer (finding 4). B1 step 1 |
+| Castle admin key | `~/.ssh/amdserver_test`, owned by `osmon`, gives password-free `sudo` on AMDServer | Any agent on aiserver holds full power over AMDServer (finding 4). B1a: moved onto the owner's Titan key (2f step 1) |
 | Geneline files | Seed, specs, `AGENTS.md`, scripts and `.claude/` in the repo; memory in `~/.claude/.../memory/`; all writable by `osmon` | Any agent can edit the DNA or the inherited memory (findings 2, 3). B1 steps 4 and 5 |
 | Deploy scripts and recipe | Build and rollback scripts (`amdserver/e7`, `e8`), the H4 recipe; in the repo | Poisoning them compromises AMDServer at the next deployment or the 9a rebuild. B1 step 4 (in the manifest, checked before they run) |
 | Staged packages | `~/staging/`, writable by `osmon`; publishers' hashes checked when staged, the hash list kept in the repo | Checking against hashes in a repo `osmon` can write is circular. B1 step 4: at copy time, check publishers' signatures (GPG) where they exist, otherwise the owner's manifest |
@@ -282,7 +284,7 @@ aiserver (the owner, through the root route in section 5):
 
 | Step | B1 delivers | Root on aiserver |
 |---|---|---|
-| 1 | **Nobility split into three, each with only its own credentials.** (a) **Watcher** (`gs-watch`, no LLM): the `gsmon` read key and the ntfy publish token, nothing else. (b) **Steward** (`gs-steward`, no LLM): SSH keys pinned on AMDServer with `restrict` and a forced command, one key each for `gs-update`, `gs-stop-front` (stop `stfront`, report its state), `gs-stop <unit from a fixed list>` and `gs-restart <unit from a fixed list>`; no shell, no ntfy token (results show in the next status pull). The weekly update runs from the steward's own timer, never on the watcher's word. For the rest, the steward reads one state file the watcher writes (fixed words only, checked against a schema; no arguments, no paths) and acts by its own fixed rules: the most a taken-over watcher can do is ask for the front door to close or a listed unit to restart or stop, which is stated and accepted. The steward keeps its own count per unit (one restart, then a
+| 1 | **One castle (owner, 2026-12-29): increment B1a instead.** The castle admin key is replaced by a Titan-backed SSH key (`ed25519-sk`, one per Titan, main and backup); every new connection needs the owner's touch, and a reused connection with a time limit is the build window; the old key is removed from `osmon` and from the castle. The watcher's account comes with H2. **Several castles: the full split below.** **Nobility split into three, each with only its own credentials.** (a) **Watcher** (`gs-watch`, no LLM): the `gsmon` read key and the ntfy publish token, nothing else. (b) **Steward** (`gs-steward`, no LLM): SSH keys pinned on AMDServer with `restrict` and a forced command, one key each for `gs-update`, `gs-stop-front` (stop `stfront`, report its state), `gs-stop <unit from a fixed list>` and `gs-restart <unit from a fixed list>`; no shell, no ntfy token (results show in the next status pull). The weekly update runs from the steward's own timer, never on the watcher's word. For the rest, the steward reads one state file the watcher writes (fixed words only, checked against a schema; no arguments, no paths) and acts by its own fixed rules: the most a taken-over watcher can do is ask for the front door to close or a listed unit to restart or stop, which is stated and accepted. The steward keeps its own count per unit (one restart, then a
 cooldown) and doesn't trust the watcher's. (c) **Noble agent** (`gs-noble`): agent sessions for changes run in this account, never as `osmon`. It holds no standing key to the castle. The **change key** is held where only the owner can unlock it (root-owned on aiserver); the owner loads it into `gs-noble`'s own key agent for a set time per approved build, so a change runs only in a window the owner opened, and no `osmon` process can reach that agent.
 `gs-noble` runs deploy scripts only from the root-owned export of the approved commit (step 5), never
 from `osmon`'s working tree, so nothing can swap a script between its check and its run. `~/.ssh/amdserver_test` is removed from `osmon`, and AMDServer's `authorized_keys` is rewritten to match (root on AMDServer, same build) | Yes: four accounts' worth of keys and permissions, the state file |
@@ -324,6 +326,10 @@ so that routine work needs no LLM (owner, split approved) and no part holds more
 
 The owner's approved identity for the noble (its own account on aiserver, holding only the
 monitoring key and the alert token, separate from the dev user) becomes the watcher's account.
+**With one castle (owner, 2026-12-29):** only the watcher gets its own account (with H2); the
+steward's jobs run from the watcher's host with their own narrow keys when H2 builds them, and the
+noble agent's change key is the owner's Titan key (B1a). The table above is the design for several
+castles.
 
 **The weekly update** runs under a standing approval (owner, 2026-12-28; E8 H1). A standing approval
 runs only as the steward's fixed code, so editing a document doesn't widen it. Rules (the pause:
@@ -464,9 +470,10 @@ proposed, accepted (with the owner's date) or rejected (with the reason).
    H1 (rev 0.8).
 4. ~~Front door on a cell-death trigger~~: decided (owner, 2026-12-28), yes; added to the self-healing
    list (section 4).
-5. **Three-way split of Nobility** (watcher, steward, noble agent, each its own account; section 4,
-   2f step 1), with the change key unlocked by the owner per build, into the noble's account only.
-   Proposed. This chat and other `osmon` chats then lose direct SSH to AMDServer.
+5. ~~Three-way split of Nobility~~: decided (owner, 2026-12-29) for one castle: the change key moves
+   onto the owner's Titan key (increment B1a): every SSH login to the castle needs the owner's touch,
+   and one reused connection for a set time is the "window". The separate steward and noble accounts
+   wait until Nobility manages several castles; the watcher's account comes with H2.
 6. ~~The weekly update pauses after one unreviewed run~~: decided (owner, 2026-12-29), yes, with
    drift an alert except in files only this project writes (section 4; E8 rev 0.12).
 7. ~~Front door only on host-level triggers~~: decided (owner, 2026-12-29), yes; a service's or a
@@ -474,7 +481,6 @@ proposed, accepted (with the owner's date) or rejected (with the reason).
 8. ~~The missing deny rules~~: decided (owner, 2026-12-29). aiserver is the dev space and its data
    stays readable; the only block is Claude Code reading or editing `.env` files (2c).
    `AGENTS.md` updated to match.
-5a. Question 5 (the three-way split): the owner asked how access is granted before deciding.
 
 ## 8. Audit of seed 0.3: where each finding is handled
 
