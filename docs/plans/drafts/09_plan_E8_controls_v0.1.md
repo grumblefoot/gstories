@@ -1,7 +1,7 @@
 <!-- Plan E step 8, refined for the owner's working model of 2026-12-28. Draft. -->
 # Plan E, step 8: controls on AMDServer (outbound block, monitoring, admin path, recipe)
 
-DRAFT rev 0.6, 2026-12-28 (0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
+DRAFT rev 0.7, 2026-12-28 (0.7: ROCm packages locked, owner; 0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
 and the owner's time-source answer; 0.4: round 2;
 0.3: round 1, all in section 7; 0.2: the owner's answers, section 5). H1's DNS part is already live
 as H1a (section 3). Nothing built. Refines plan E step 8 (`../06_plan_E_amdserver.md`) for the owner's working
@@ -135,7 +135,10 @@ noticed even without a terminal, and an `EXIT` trap kills the unit (`systemctl k
    `update_cg` (**no** `PartOf=`: tied to the rules, a rules restart would restart the download; the
    rules service kills it instead), running `dnf upgrade -y --downloadonly` with the same repository
    flags as step 3: `--disablerepo='*' --enablerepo=fedora,updates --setopt=pkg_gpgcheck=1`. Their mirror lists ask for HTTPS mirrors only (`&protocol=https` on
-   the `metalink=` lines in `/etc/yum.repos.d/`). Kernel packages stay locked.
+   the `metalink=` lines in `/etc/yum.repos.d/`). Kernel packages stay locked, and so do the ROCm
+   packages the model engine was built against (`rocblas`, `hipblas`, `rocm-hip`, `rocm-runtime`,
+   `rocsolver` and what they pull in; owner, 2026-12-28): they change only with an engine update,
+   built and tested on aiserver as its own step.
 2. The rules allow `update_cg` TCP 443 to public addresses and DNS to the router, nothing else. When
    the unit ends, by finishing, by the time limit, by a rules restart or by the trap, systemd kills every process
    in it (10 seconds at most), their connections end with them, and the cgroup leaves the set.
@@ -174,6 +177,8 @@ exception is added in the Gatehouse deployment step, by account, after H1.
 - After a reboot: `/etc/resolv.conf` is a regular file with the router in it; `authselect check`
   passes; `spm-postgres` (rootless, `pasta`) starts cleanly.
 - `systemctl reload egress-rules` is refused (no reload action).
+- `dnf versionlock list` shows the kernel and ROCm packages; a `gs-update` run leaves their versions
+  unchanged and the model still loads.
 - `/etc/resolv.conf` holds only the router's IPv4 nameserver; `chronyc sources` lists public addresses
   only.
 - IPv6: `curl -6` to a public address fails for every account; the `forward` chain is there with
@@ -428,3 +433,11 @@ one IPv4 nameserver; the time account is `chrony`; Fedora's `20-chrony-dhcp` hoo
 
 With round 4 "ready with changes" and its changes folded in, H1 has had its D6 review (plan D) and
 waits for the owner's go to build. H2 to H5 are reviewed before each is built.
+
+**After round 4 (owner, 2026-12-28):** the ROCm packages are version-locked like the kernel (H1
+update download, and a check). It only narrows what the weekly update may change, so it was not sent
+back for review. Found while checking: Tailscale (a staged RPM, no repository enabled) and the
+engine (our own build in `/usr/local`) are not touched by the weekly update; each is updated by hand
+through aiserver as its own step. The engine binary's `RUNPATH` still points at its build folder in
+the admin's home; harmless today (the folder is `0700` and the running engine loads from
+`/usr/local/lib64/llama.cpp/`), to be stripped at the next engine update.

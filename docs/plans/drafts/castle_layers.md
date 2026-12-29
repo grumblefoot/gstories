@@ -37,6 +37,10 @@ the AMDServer chat covers deployment onto the machine and its controls (owner, 2
  └────────────────┘
 ```
 
+Across all layers, from outside the walls: **Nobility**, the admin flow on aiserver that updates,
+watches, records and changes the castle on the owner's authority (`nobility_seed.md`). The castle
+never changes itself.
+
 Each layer talks only to the layer next to it. That is the "neighbours only" rule 7a already
 applies per account (`07_plan_E7a_stack_v0.1.md`, P1), stretched over the whole stack.
 
