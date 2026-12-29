@@ -460,7 +460,9 @@ loopback, started by hand (`restart=no`, no enabled unit). Three cron jobs: nigh
   deleted, no agent reads them. The household starts fresh chats on AMDServer;
 - aiserver's old SPM leftovers: **one final dump, then stop** (container, nightly backup, digest);
 - backups of AMDServer's household data are a **follow-up (F4)**. Until then, new chats and
-  memories exist only on AMDServer and end at the 9a wipe; the household knows.
+  memories exist only on AMDServer and end at the 9a wipe; the household knows. **Changed
+  2026-12-28 (owner): no backups.** AMDServer's chats and memories are discarded at the rebuild,
+  which starts from a fresh state; F4 is dropped.
 
 **Steps (after the gate):**
 
@@ -532,7 +534,9 @@ and starts SillyTavern and SPM on aiserver by hand. Nothing was deleted.
   or act for anyone, it takes a request and returns a reply. The "neighbours only" rule above is
   the S1 requirement "the endpoint is the only door". Worth stating plainly in S1 when v1.0 is
   specced.
-- **F4. Backups of AMDServer's household data (owner, 2026-12-20: follow-up).** After P7, the
+- **F4. Dropped (owner, 2026-12-28).** AMDServer's chats and SPM memories are disposable: they are
+  discarded at the rebuild, which starts from a fresh state. Kept below as a record only.
+  *Original text:* **Backups of AMDServer's household data (owner, 2026-12-20: follow-up).** After P7, the
   household's chats and SPM memories exist only on AMDServer. Candidate: a nightly job copying
   SillyTavern's chat folders and an SPM `pg_dump` to aiserver's `~/quarantine/amdserver/backups/`
   (copied, hashed and rotated; never read, E-D4), plus a restore test.

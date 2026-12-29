@@ -189,7 +189,13 @@ would sit next to aiserver and the household's machines.
    - Models: a hash list checked against the publisher's SHA-256, not only aiserver's copies.
      Models reach the box by USB at 9a, not over the network.
    Refined before it is built.
-9. **Rebuild, move, go live.**
+9. **Rebuild, move, go live.** Not before the Gatehouse (`gatehouse/`) and the planned LLM-sharing
+   service are built and tested (owner, 2026-12-28): until then AMDServer keeps serving the
+   household as built in step 7a. Its chats and memories are not backed up and are discarded at 9a.
+   The working model until then: dev and admin on aiserver, services deployed onto AMDServer and
+   tested there with local users over the tailnet. Wipe and rebuild only once everything has been
+   tested and verified that way, so that AMDServer has a mature stack when it switches to
+   independent mode and the gstories.org service begins.
    a. **Wipe and rebuild from the recipe** (E-D5), still on the home LAN. `blkdiscard`, install
       from the USB stick with disk encryption, models copied by USB and checked against the hash
       list. The result has no aiserver key, no password-free `sudo`, no Cockpit and none of the
