@@ -1,0 +1,28 @@
+VERDICT: LGTM
+
+No blocking security, isolation, permission, or `SPEC.md` conformance issues were found across the Slice 8 entry points, systemd units, installer, or E2E test suite.
+
+### Findings
+
+**Blocking:** None.
+
+**Should-fix (non-blocking):**
+1. **Consistent symlink/mode check on `tls_cert_path`** — [front_main.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/front_main.py#L118-L124) (`load_tls`): `key_path` is validated via `read_file(key_path, MAX_CONFIG_BYTES, forbidden_mode=0o007)`, but `cert_path` is passed directly to `context.load_cert_chain(cert_path, key_path, password="")`. Calling `read_file(cert_path, MAX_CONFIG_BYTES, forbidden_mode=0o022)` first would enforce the same non-symlink and size checks on the certificate file.
+2. **Exact filename match in wheel verification** — [gatehouse-install.sh](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/deploy/gatehouse-install.sh#L54-L56): `grep -qF -- "$(basename -- "$wheel")" "$WHEELS/SHA256SUMS"` performs a substring match rather than an exact filename-column match. Matching the second field with `grep -qxF` prevents a rogue wheel whose name is a substring of a staged wheel from passing.
+
+### Review Summary
+
+- **Entry points ([home_main.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/home_main.py), [front_main.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/front_main.py), [watcher_main.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/src/gatehouse/watcher_main.py)):** All three share `run_service`, failing closed with `sysexits` codes (`64`/`78`/`70`) on missing, symlinked, group/world-writable, oversized, or malformed configs, with zero stdout/stderr/logging output and `loop.set_exception_handler` silencing asyncio tracebacks. `home_main._read_secret` reads `google_client_secret` only from `$CREDENTIALS_DIRECTORY` or a configured secret file (`forbidden_mode=0o007`), never CLI/config JSON. `front_main.load_tls` enforces `TLSVersion.TLSv1_2` minimum and fails closed on password-protected keys. No debug, bypass, or AI code (`GH-R26`).
+- **Systemd & installer ([gatehouse-home.service](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/deploy/gatehouse-home.service), [gatehouse-front.service](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/deploy/gatehouse-front.service), [gatehouse-watcher.service](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/deploy/gatehouse-watcher.service), [gatehouse-install.sh](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/deploy/gatehouse-install.sh)):** Account separation (`gh-home`, `gh-front`, `gh-watcher`), `PrivateDevices=yes`, `PrivateNetwork=yes` + `RestrictAddressFamilies=none` on watcher, `PYTHONDONTWRITEBYTECODE=1`, `Requires=egress-rules.service`, `ProtectSystem=strict`, `LoadCredential=`, `chattr +a` on `google_ids.jsonl` inside root-owned `0750` `/var/lib/gatehouse/home`, `0600 gh-front` `source.key` under `umask 077`, and `0640 <writer>:gh-logs` logs are all sound and mutually consistent without lockouts or TOCTOU windows.
+- **E2E tests ([test_slice8_e2e.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/tests/test_slice8_e2e.py)):** Real loopback TLS + real `AF_UNIX` socket tests genuinely exercise privileged vs. basic-user flows (including `no_service` refusal on proxied SillyTavern for basic users), `GH-C5` (cross-origin hostile SillyTavern requests, header/cookie stripping), `GH-C17` (AST audit + unit/installer checks), `GH-C18` (script/control-char inputs + plaintext rejection), and `GH-C13` (full-stack canary scan across logs, watcher output/state, collector mirror, and stdout/stderr).
+
+### Builder's 4 Flagged Items
+
+1. **Socket dir `gh-home:gh-channel` `0750`:** Correct and required. `CONTRACT.md` 2.1 requires `home` to create `home.sock` itself for `SO_PEERCRED`; a `root:gh-channel 0750` directory would lock out `gh-home`. `gh-front` has only `r-x` on the directory and `SO_PEERCRED` enforces exact UIDs on both ends.
+2. **Python `>=3.12` vs `>=3.13` ([pyproject.toml](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/pyproject.toml#L9)):** Fine as `>=3.12`; all used stdlib features (`asyncio.timeout`, `hashlib.file_digest`, `tomllib`) are 3.11+, keeping dev environments compatible while targeting Fedora 45's Python 3.14.
+3. **`CAP_NET_BIND_SERVICE` (`:443` vs `:8443`):** Keeping empty `CapabilityBoundingSet=` / `AmbientCapabilities=` with `:8443` is the stricter default. If `:443` is chosen later, adding `CAP_NET_BIND_SERVICE` to both lines (as commented in [gatehouse-front.service](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/deploy/gatehouse-front.service#L39-L42)) is safe and minimal.
+4. **Cert reload on restart:** Sound for MVP. `LoadCredential=` snapshots certs at start, so renewal triggers `systemctl restart gatehouse-front.service`, which clears in-memory sessions/tickets per `CONTRACT.md` 2.5 while preserving keys, passkeys, and known devices.
+
+### Notes
+- In [gatehouse-install.sh](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/deploy/gatehouse-install.sh#L171-L184), if the script aborts mid-way through creating `$STATE/home` or `$STATE/front`, the temporary `$STATE/.new.XXXXXXXX` directory is left behind (harmless, since the real target dir is not created).
+- `GH-C5` in [test_slice8_e2e.py](file:///home/osmon/Desktop/Experiments/gstories/gatehouse/tests/test_slice8_e2e.py) accurately simulates browser headers/origins over real TLS rather than driving a real browser; a real-browser smoke check on AMDServer remains the final deployment verification per `SPEC.md` section 9.

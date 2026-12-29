@@ -1,0 +1,55 @@
+# Gatehouse `home`: sign-in with Google and the home page. The only part that reaches the internet.
+[Unit]
+Description=Gatehouse home (Google sign-in and home page)
+# Without the per-account outbound rules it doesn't start, and it stops if they are stopped.
+Requires=egress-rules.service
+After=egress-rules.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=gh-home
+# `home` makes the socket itself (CONTRACT.md 2.1), so its folder belongs to it. This group makes
+# the socket gh-home:gh-channel. The folder is made at each start and removed at each stop.
+Group=gh-channel
+# Its own group, which `Group=` replaced, opens the folder of its record.
+SupplementaryGroups=gh-home
+RuntimeDirectory=gatehouse
+RuntimeDirectoryMode=0750
+LoadCredential=google_client_secret:/etc/gatehouse/secrets/google_client_secret
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/usr/local/lib/gatehouse/src:/usr/local/lib/gatehouse/deps
+ExecStart=/usr/bin/python3 -sP -m gatehouse.home_main --config /etc/gatehouse/home.json
+Restart=on-failure
+RestartSec=5
+# 64 and 78: a wrong command line or configuration. Starting again wouldn't help.
+RestartPreventExitStatus=64 78
+TimeoutStopSec=15
+LimitCORE=0
+UMask=0077
+
+ProtectSystem=strict
+ReadWritePaths=/var/lib/gatehouse/home /var/log/gatehouse
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,51 @@
+# Gatehouse's watcher: reads the event logs and compares files. It has no network at all (GH-R20).
+[Unit]
+Description=Gatehouse watcher (alerts and file comparison)
+Requires=egress-rules.service
+After=egress-rules.service
+# Before the others, so that nothing they do goes unseen.
+Before=gatehouse-home.service gatehouse-front.service
+
+[Service]
+Type=exec
+User=gh-watcher
+Group=gh-watcher
+SupplementaryGroups=gh-logs
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/usr/local/lib/gatehouse/src:/usr/local/lib/gatehouse/deps
+ExecStart=/usr/bin/python3 -sP -m gatehouse.watcher_main --config /etc/gatehouse/watcher.json
+Restart=on-failure
+RestartSec=5
+# 64 and 78: a wrong command line or configuration. Starting again wouldn't help.
+RestartPreventExitStatus=64 78
+TimeoutStopSec=30
+LimitCORE=0
+# The watcher makes its output 0640 itself.
+UMask=0027
+
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+ProtectSystem=strict
+ReadWritePaths=/var/lib/gatehouse/watcher
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
