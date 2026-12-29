@@ -1,7 +1,7 @@
 <!-- Plan E step 8, refined for the owner's working model of 2026-12-28. Draft. -->
 # Plan E, step 8: controls on AMDServer (outbound block, monitoring, admin path, recipe)
 
-DRAFT rev 0.7, 2026-12-28 (0.7: ROCm packages locked, owner; 0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
+DRAFT rev 0.8, 2026-12-28 (0.8: standing approval for the weekly update, owner; 0.7: ROCm packages locked, owner; 0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
 and the owner's time-source answer; 0.4: round 2;
 0.3: round 1, all in section 7; 0.2: the owner's answers, section 5). H1's DNS part is already live
 as H1a (section 3). Nothing built. Refines plan E step 8 (`../06_plan_E_amdserver.md`) for the owner's working
@@ -123,7 +123,12 @@ never through `tailscale0` (`oifname != "tailscale0"`).
 Plus a `forward` chain with policy `drop` in the same table.
 
 **The update download** (in place of rev 0.2's "window"). One root command on AMDServer,
-`gs-update`, started from aiserver over SSH (by the owner, or by an agent on the owner's go), weekly.
+`gs-update`, started from aiserver over SSH, weekly. **Standing approval (owner, 2026-12-28):** the
+steward (the noble's scheduled job, `nobility_seed.md` section 4) runs it on its schedule without
+asking, within exactly what this section allows. It doesn't run while any alert or cell-death trigger
+is open (H2; seed section 2d), and each run's package list and result go to the owner afterwards
+(ntfy). The owner can also start it by hand. Anything outside this section (kernel, ROCm, Tailscale,
+the engine, another repository) still needs the owner's go.
 It holds a lock (`flock -n`) for its whole run, so two can't overlap, refuses to start unless
 `egress-rules` is active, and traps `INT`, `TERM` and `HUP` to stop the download unit, so a dropped
 SSH session doesn't leave it running. The download runs in the background of the script
