@@ -17,6 +17,30 @@ No shell, no ntfy token. Results show in the watcher's next status pull.
 
 ## Where things stand
 
+### SPEC v0.10 & PLAN v0.9 alignment update (2026-12-30, Steward chat — Antigravity/Gemini)
+
+- **Status:** All four Contract v0.9 alignment items folded into `SPEC.md` **v0.10** and `PLAN.md`
+  **v0.9** (per `ANSWERS.md`, 2026-12-30), reviewed by **Hermes Goldfish Round 1** under the
+  build-chat flow (`docs/reviewers/security-architect.md`). **No code has been built or deployed.**
+- **Reviewed commit:** `urqzlxkr` / `9ff1fd7a` (`steward_spec_and_handoff`; tip differs only by
+  adding the review report and this hand-off entry).
+- **Reviewed file SHA-256s:**
+  - [`nobility/steward/SPEC.md`](SPEC.md) **v0.10** — `sha256: 4f700486ece0aad35c6f66fd427707ece03d0c84c4346c27cf0e114fa07cfbf1`
+  - [`nobility/steward/PLAN.md`](PLAN.md) **v0.9** — `sha256: 587248487bd07381591f9ec6562f7289198fdfd10a94ffcbfb2dc716a096039e`
+- **Tests:** N/A (spec/plan text update only; stale-token grep confirmed zero leftover `llm-chat@hauhau` rules, `0o027`, `.claude/agents/security-architect.md`, or pending-E8 claims).
+- **Review report:** [`docs/audits/steward_spec_0.10_r1_hermes.md`](../../docs/audits/steward_spec_0.10_r1_hermes.md)
+  (brief: [`docs/audits/steward_spec_0.10_review_brief.md`](../../docs/audits/steward_spec_0.10_review_brief.md)) —
+  verdict: **`LGTM with minor notes`** (all 5 items **PASS**, 0 blocking findings).
+  - *Minor note 1 (cosmetic, deferred to preserve reviewed hashes):* `SPEC.md:63` (§2 item 5) still
+    says "pending v0.8 reconciliation and owner freeze as v1.0" rather than "pending owner freeze as
+    v1.0".
+  - *Minor note 2 (operational observation, no change requested):* `gs-svc restart llm-chat` exit
+    `83` on `!= 1` enabled profiles consumes the 24 h budget per Decision 2 (only `77`/`78`/`79`
+    refund), which avoids looping on a misconfigured host until the owner fixes the profile state.
+- **Remaining gates before S1:** Owner freezes `nobility/CONTRACT_state_file.md` as **v1.0** (with
+  golden `state.json` examples), verifies the `SPEC.md` v0.10 / `PLAN.md` v0.9 hashes above, and
+  gives the **go** for increment S1.
+
 ### Contract v0.9 fit confirmation (2026-12-30, Steward chat — Antigravity/Gemini)
 
 - **Verdict: FITS (ready for owner v1.0 freeze).** Reviewed `nobility/CONTRACT_state_file.md` v0.9 on
