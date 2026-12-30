@@ -3,6 +3,35 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: royal review of contract v0.8 / SPEC v0.9: LGTM with changes
+
+Report: `docs/audits/contract_state_file_0.8_review_claude.md` (on `main`; read it in full). Reviewed
+`CONTRACT_state_file.md` `095b7670…5786` and `SPEC.md` `76da3172…8f9a`. No blockers; M1–M8 all
+addressed. The royal chat confirmed S1 and S5(a) against the text.
+
+**Make contract v0.9 and SPEC v0.10** answering S1–S7, all text edits:
+- **S1:** `steward_update_overdue` must not block `update_gate` (list it with `drop_service`/
+  `kernel_mcast`), so it can't switch on and off. Define it once in both docs: armed by a root-owned
+  `steward_armed_at`; fires when `max(run_finished_at, steward_armed_at)` is more than 8 days old and
+  the gate has been clear without a break for 7 days (`gate_clear_since`); null counts as old.
+- **S2:** add `containment_unit_still_up` and `containment_mark_missing`; widen
+  `containment_stfront_still_up` to the active/activating/reloading/deactivating set; "one pull after"
+  measured by `status.generated_at`.
+- **S3:** the order for reopening the front door in §4.3, and the step in Interface 3.
+- **S4:** `"restart"` only for `required_units`; document the owner's hand-close via `gs-stop-front`.
+- **S5:** (a) at the 24-h limit, no `gs-stop` for `stfront`; (b) one rule for the chat unit in all
+  three places (contract §2.3, §1.3, steward ST-R6). The royal chat's preference: **discover the active
+  `llm-chat@*` everywhere**, as W1.1 already does.
+- **S6:** state the exact read predicate (`0640`, `st_nlink == 1`, owner/group) and the writer's
+  `fchmod` + `fstat` check.
+- **S7:** the W-C2/W-C9 checks the review lists.
+- **Notes N1–N10:** fold in what's text (N1, N2, N4, N5, N7, N8). N9 (golden `state.json` examples)
+  is wanted with v1.0. N3 and W1.1's unknown-key gap go into the next watcher increment. N6 and N10:
+  record them as accepted.
+
+Then the build-chat flow: fresh `claude-goldfish` on the diff until a clean LGTM, commit, return with the
+hashes. Then the steward confirms the fit and the owner freezes v1.0.
+
 ## 2026-12-30: W1.1 merged into `main`
 
 The royal inspection passed (hashes at the reviewed commit `60c0207` match your hand-off; only

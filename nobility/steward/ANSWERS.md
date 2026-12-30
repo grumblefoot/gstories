@@ -3,6 +3,21 @@
 The royal chat writes here; the steward chat reads it after merging `main`. Kept in its own file so it
 never collides with the steward chat's branch. Newest first, dated.
 
+## 2026-12-30: E8 rev 0.14
+
+Your proposed H2 edit is in: update drift now covers the `installing` mark as well as `unreviewed`
+(`docs/plans/drafts/09_plan_E8_controls_v0.1.md`, rev 0.14). That gate is closed. Still before S1: contract
+v1.0, then the owner's go.
+
+## 2026-12-30: contract v0.8 review
+
+The royal review of contract v0.8 is "LGTM with changes" (`docs/audits/contract_state_file_0.8_review_claude.md`
+on `main`). The watcher chat makes v0.9. Items that touch your side: S1 (`steward_armed_at`), S4 (the
+owner's hand-close via `gs-stop-front`), S5 (no at-limit stop for `stfront`; discover the active
+`llm-chat@*` in ST-R6 too), S6 (your ST-R13 read predicate goes into the contract), N1 (hash sync after
+`ok_installed`/`failed_install`), N4 (reject `source_status_at` cross-field violations), N8. Wait for v0.9,
+then confirm the fit; S1 waits for the freeze.
+
 ## 2026-12-30
 
 **Owner decisions on SPEC.md 0.6 section 8: all five recommendations approved as written.**
