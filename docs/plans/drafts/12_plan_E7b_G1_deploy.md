@@ -1,6 +1,6 @@
 # Plan E7b, step G1: Gatehouse on AMDServer, owner only
 
-DRAFT 0.4, 2026-12-30. Brings Gatehouse's `home`, `front` and watcher up on AMDServer, reachable on the
+DRAFT 0.5, 2026-12-30. Brings Gatehouse's `home`, `front` and watcher up on AMDServer, reachable on the
 tailnet only, with the owner as its only user. It follows:
 - plan E7b (`08_plan_E7b_home_gate_v1.0.md`), step G1 and section 3.6;
 - the whole-system security review (`docs/audits/gatehouse_system_review_security.md`), whose findings
@@ -8,7 +8,7 @@ tailnet only, with the owner as its only user. It follows:
 
 0.2 answers Gemini's round 1 (`docs/audits/g1_deploy_0.1_review_gemini.md`, Not ready, findings 1–7);
 0.3 applies round 2 (`g1_deploy_0.2_review_gemini.md`, LGTM with changes: the stack is started again
-after the rules restart, and the candidate rules are checked first). 0.4 (owner, 2026-12-30): the installer is copied to a root-owned path, then hashed and run from there (Claude's slice 9 review). Map in section 6. Not built; needs a review (plan D, D6) and the owner's go. Each port or grant change
+after the rules restart, and the candidate rules are checked first). 0.4 (owner, 2026-12-30): the installer is copied to a root-owned path, then hashed and run from there (Claude's slice 9 review). 0.5: Gemini round 3 (`g1_deploy_0.4_review_gemini.md`, LGTM, two non-blocking notes applied): `/root/run` created, full source path, hash source named; a named 15-minute dead-man's switch cancelled once access and egress are proven; `spm-postgres` started first. Map in section 6. Not built; needs a review (plan D, D6) and the owner's go. Each port or grant change
 needs the owner's OK, as noted.
 
 ## 1. Before it starts
@@ -58,9 +58,12 @@ time. Each step is written as a reviewed script with `apply`, `check` and `rollb
 - Copy the staging folder to AMDServer (`~/staging-gh/`).
 
 **D1. Install** (as root, in the window).
-- Copy the installer out of the staging folder to a root-owned path first
-  (`install -o root -g root -m 0700 ~/staging-gh/gatehouse-install.sh /root/run/gatehouse-install.sh`),
-  then check **that copy's** SHA-256 against the reviewer's own output, and run that copy. The admin
+- Copy the installer out of the staging folder to a root-owned path first:
+  `install -d -o root -g root -m 0700 /root/run`, then
+  `install -o root -g root -m 0700 /home/amdserveradmin/staging-gh/gatehouse-install.sh /root/run/gatehouse-install.sh`
+  (a full path: `~` in a root shell means `/root`). Then check **that copy's** SHA-256 against the royal
+  chat's or the reviewer's own output, never the build chat's summary or a file in `staging-gh/`, and
+  run that copy. The admin
   account can write `~/staging-gh/`, so hashing and running from there would let a swap between the
   check and the run slip past the manifests embedded in the installer (slice 9 review, R1–R3). The
   installer then checks every staged file against those embedded hashes. It creates:
@@ -108,17 +111,21 @@ review finding 1.
 - **Loading it, the way `amdserver/e8/h1/h1_build.sh` does:**
   1. `nft -c -f` on the candidate file, before anything is replaced. The unit's `ExecStop` deletes
      the live table before its own check runs, so a bad file must never reach `/etc/nftables/`.
-  2. A dead-man's switch: `systemd-run --on-active=5m` runs the rollback unless it is cancelled.
+  2. A named dead-man's switch: `systemd-run --unit=g1-deadman --on-active=15m` runs the rollback
+     unless it is cancelled (`systemctl stop g1-deadman.timer`).
   3. Install the file. Keep the old one as `.pre-g1`.
   4. `systemctl restart egress-rules`.
   5. **Start everything again, explicitly.** `Requires=` stops the v0.1 units with the rules but
      doesn't start them again, and `tailscaled` follows through `PartOf=`. So:
-     - `systemctl start tailscaled` and the six stack units: `llm-chat@hauhau`, `llm-embed`,
-       `spm-engine`, `spm-proxy`, `sillytavern` and `stfront`;
-     - `spm-postgres` as the `spm` user (`systemctl --user`), as H1 did.
+     - `systemctl start tailscaled`;
+     - `spm-postgres` as the `spm` user (`systemctl --user`), as H1 did, before the units that use it;
+     - then the six stack units: `llm-chat@hauhau`, `llm-embed`, `spm-engine`, `spm-proxy`,
+       `sillytavern` and `stfront`.
 
      The model reloads. This runs in P5's quiet time.
-  6. The checks below pass, then the dead-man's switch is cancelled.
+  6. Cancel the dead-man's switch as soon as `tailscaled` is online, SSH still answers, and the
+     per-account egress checks below pass. Then check the stack's health after the model reloads; if
+     that fails, run section 4's D2 rollback by hand (the box is still reachable).
 - **Checks after loading:**
   - the stack's health (8000, 8081, 8082, 5050, 4005);
   - `tailscaled` online, `tailscaled_cg` filled, `tailscale0` in the `tailnet` zone;
@@ -181,7 +188,7 @@ account has no egress lines.
 | D5 | Stop the three Gatehouse units |
 | D4 | Close the two ports; the owner removes the grant |
 | D3 | Stop and disable `gatehouse-cert.timer` |
-| D2 | `egress.nft` back to `.pre-g1`; `systemctl restart egress-rules`; start `tailscaled`, the six stack units and `spm-postgres` again (D2 step 5); then the D2 health checks. The dead-man's switch runs this same rollback |
+| D2 | `egress.nft` back to `.pre-g1`; `systemctl restart egress-rules`; start `tailscaled`, `spm-postgres` and the six stack units again, in D2 step 5's order; then the D2 health checks. The dead-man's switch runs this same rollback |
 | D1 | Disable the three units. The installed files can stay; nothing runs. Records are kept, never deleted (the installer won't make a lost one anew) |
 
 Apart from D2's brief restart, the v0.1 stack on 8000 keeps running.

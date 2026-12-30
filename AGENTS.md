@@ -55,14 +55,17 @@
   verifiers; Royalty inspects the result.**
   1. **Build.** The Antigravity (Gemini) chat builds one step on its own branch, from its brief or
      `ANSWERS.md`, and runs its own tests.
-  2. **Verify, in a loop.** It sends the work to a fresh `claude-goldfish` (cross-family: Claude checks
-     Gemini's work). For security-relevant work the brief tells it to apply the review criteria in
-     `docs/reviewers/security-architect.md`, the same brief Royalty uses. (`--agent` doesn't work:
-     `claude-goldfish` runs Claude Code `--restricted`, which loads no project agents. The goldfish
-     stays read-only with no shell, so Royalty's inspection does the hashing.) It fixes the findings and sends the changes back to a fresh goldfish, until a
-     **clean LGTM**. Each round's report is saved as
-     `docs/audits/<topic>_r<N>_claude.md`. Never review your own work with `agy-goldfish` (same
-     family). After 5 rounds without a clean LGTM, stop and return to Royalty with the open findings.
+  2. **Verify, in a loop.** It sends the work to a fresh **`hermes-goldfish`** (local, no token cost;
+     owner 2026-12-30, while Claude tokens are kept for Royalty). Keep each brief to at most 5 items,
+     with exact file paths. Stop `personal-agent.service` before the run and start it again after (owner
+     rule); use `--start-server` only when no household model is in use. For security-relevant work the
+     brief tells it to apply the review criteria in `docs/reviewers/security-architect.md`, the same brief
+     Royalty uses. The goldfish stays read-only with no shell, so Royalty's inspection does the hashing.
+     It fixes the findings and sends the changes back to a fresh goldfish, until a **clean LGTM**. Each
+     round's report is saved as `docs/audits/<topic>_r<N>_hermes.md`. `claude-goldfish` (`--agent`
+     doesn't load under its `--restricted` mode) only when the owner says so. Never review your own work
+     with `agy-goldfish` (same family). After 5 rounds without a clean LGTM, stop and return to Royalty
+     with the open findings.
   3. **Return to Royalty.** Commit, then write in the hand-off:
      - the reviewed commit;
      - the SHA-256 of every file reviewed (and of everything to be installed);
