@@ -30,6 +30,12 @@ D6-reviewed (`VERDICT: LGTM`), and committed.** Nothing has been deployed onto A
   verified all **1,679 tests passing** (`-W error`, Python 3.15.3) and `bash -n` on all three deploy
   scripts, and committed (`xxqttovv`). Verified installer SHA-256:
   `a3c5f3b1ee7291acc1ad030bdd5e25fec93bcccb2031e15b271ceac18543ddf4`. Ready for G1.
+- **Worktree migration & re-verification (2026-12-30):** moved the Gatehouse build chat to the
+  isolated worktree (`/home/osmon/.gemini/antigravity/worktrees/gstories/gstories_gatehouse`,
+  branch `gstories_gatehouse`), merged `main` (`a197c64`), and re-verified on the worktree:
+  **`1,679 passed in 25.20s`** (`-W error`, using `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python`),
+  `bash -n` clean on all three deploy scripts, and installer SHA-256 unchanged
+  (`a3c5f3b1ee7291acc1ad030bdd5e25fec93bcccb2031e15b271ceac18543ddf4`). Ready for Royalty inspection.
 
 ## Next actions for the royal chat (before G1 starts)
 
@@ -65,11 +71,20 @@ service doors on the home page); SillyTavern and Personal Agent are privileged s
 
 ## How to re-verify locally
 
-From the repo root (`/home/osmon/Desktop/Experiments/gstories`):
+From the main repo root (`/home/osmon/Desktop/Experiments/gstories`):
 
 ```bash
 goldfish-test --cwd /home/osmon/Desktop/Experiments/gstories -- bash -n gatehouse/deploy/gatehouse-install.sh gatehouse/deploy/check-egress.sh gatehouse/deploy/make-release.sh
 goldfish-test --cwd /home/osmon/Desktop/Experiments/gstories -- env PYTHONPATH=gatehouse/src .venv/bin/python -m pytest -p no:cacheprovider -W error gatehouse/tests/ -q
+```
+
+From the isolated worktree (`/home/osmon/.gemini/antigravity/worktrees/gstories/gstories_gatehouse`),
+which does not contain `.venv` (and note: `goldfish-test --cwd` currently refuses paths under
+`~/.gemini/` as forbidden auth/secret paths):
+
+```bash
+bash -n gatehouse/deploy/gatehouse-install.sh gatehouse/deploy/check-egress.sh gatehouse/deploy/make-release.sh
+env PYTHONPATH=gatehouse/src /home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -p no:cacheprovider -W error gatehouse/tests/ -q
 ```
 
 ## Notes and open items before AMDServer deployment (step G1)
