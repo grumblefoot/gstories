@@ -5,15 +5,14 @@
 The shared security model and overall contract structure fit Steward's design cleanly (neutral
 `setgid 2750` directory outside `/var/lib/gs-watch/`, `O_NOFOLLOW | O_NONBLOCK`, `installing` +
 `unreviewed` dual marks, Option A `detail update_packages`, lock-held `last-run.json`,
-`/run/gs-update.running`, post-install `gsmon-hash`/`gsmon-status` sync, and baseline-before-mark
-removal in Interface 3). Steward has already aligned `nobility/steward/SPEC.md` (v0.7) and
-`nobility/steward/PLAN.md` (v0.6) to adopt Contract v0.7's canonical paths, field names,
-`"llm-chat"` slug, JSON `unreviewed` schema, `last-run.json`, `/run/gs-update.running`, and
-uppercase single-word `gs-update` stdout.
+`/run/gs-update.running`, and baseline-before-mark removal in Interface 3). Steward has already
+aligned `nobility/steward/SPEC.md` (v0.9) and `nobility/steward/PLAN.md` (v0.8) to adopt Contract
+v0.7's canonical paths, field names, `"llm-chat"` slug, JSON `unreviewed` schema, `last-run.json`,
+`/run/gs-update.running`, and uppercase single-word `gs-update` stdout.
 
-**Seven mismatches** remain in Contract v0.7 that conflict with Steward requirements (`SPEC.md`
-v0.7), owner decisions (`nobility/steward/ANSWERS.md`, 2026-12-30), or Fedora 45 platform behavior
-verified during Steward's D6 review. All seven are small, targeted text fixes for Contract v0.8
+**Eight mismatches** remain in Contract v0.7 that conflict with Steward requirements (`SPEC.md`
+v0.9), owner decisions (`nobility/steward/ANSWERS.md`, 2026-12-30), or Fedora 45 platform behavior
+verified during Steward's D6 review. All eight are small, targeted text fixes for Contract v0.8
 before the owner freezes v1.0.
 
 ## Reviewed artifact
@@ -21,7 +20,7 @@ before the owner freezes v1.0.
 - **Branch / commit:** `watcher_spec_and_contract` (`5328d9508d2183d77296ad0040b51fa4ec1f0c3a`)
 - **File:** `nobility/CONTRACT_state_file.md` (v0.7)
 - **SHA-256 (verified directly):** `91247ae0ac3ff330fa5d5ea9a34f62747a14f3795d203ea370bd377d8b221d51`
-- **Compared against:** `nobility/steward/SPEC.md` v0.8, `nobility/steward/PLAN.md` v0.7,
+- **Compared against:** `nobility/steward/SPEC.md` v0.9, `nobility/steward/PLAN.md` v0.8,
   `nobility/steward/ANSWERS.md` (2026-12-30), and E8 rev 0.13.
 
 ---
@@ -37,6 +36,7 @@ before the owner freezes v1.0.
 | M5 | Should fix | §2.2, §2.5 (`gs-update` exit codes) | `ST-R9`, `ST-R10`, `ST-R12`, `ST-C13` | Contract uses generic exit `1` for `REFUSED_EGRESS_INACTIVE` and leaves exit codes undefined for `FAILED_DOWNLOAD`, `FAILED_CG_NOT_EMPTY`, `FAILED_INSTALL`, `REFUSED_ARGS`, and `DOWNLOAD_ONLY_OK`. Steward checks stdout + exit code together and fails closed on mismatch. |
 | M6 | Should fix | §2.2, §3.2 (`/run/gs-update.lock`) | `ST-R9`, Interface 3, `ST-C7` | Contract does not require opening `/run/gs-update.lock` **in place** (never replacing the inode) or tightening it to `chmod 0600` before `flock -n`. Without `0600`, an unprivileged local account can hold the lock; replacing the inode bypasses an active update's lock. |
 | M7 | Should fix | Header, §1.3, Interface 2 / alerts | `ST-R15`, `ANSWERS.md` Decision 2, E8 rev 0.13 | (a) Header still cites `E8 rev 0.12` instead of **`E8 rev 0.13`** (`25-gsstew.conf` + `20-gsmon.conf` in bucket P; `gs-update` stdout polling + `RuntimeMaxSec=3000`). (b) §1.3 does not state that Steward stops a unit at its 24 h restart limit (stopping `Restart=on-failure` crash loops). (c) No Watcher alerts for silent steward failures: no `last-run.json` update for > 8 days while `update_gate == "clear"`, and `stfront` still active one pull after `front_door == "close"` was latched. |
+| M8 | Should fix | §1.3 (`source_status_at`), §2.2 (post-install `gsmon` refresh & `running`), §3.2 | `ST-R9`, `ST-R15`, `ST-C7`, `ST-C12` | (a) Chaining `systemctl restart gsmon-hash.service && systemctl restart gsmon-status.service` under `set -e` skips `gsmon-status` when `gsmon-hash` is missing (W1 before W4) or fails, can hang holding `/run/gs-update.lock`, and leaves `/run/gs-update.running` set during refresh. (b) Interface 3 must also clear a stale `/run/gs-update.running` after acquiring the lock. (c) `source_status_at` must be defined as the AMDServer status snapshot/pull timestamp (not `state.json` write time) because `ST-R15`'s `180 s` fresh-status guard depends on it. |
 
 ---
 
@@ -130,9 +130,28 @@ before the owner freezes v1.0.
     `update_gate == "clear"` (catches a dead `gs-steward-update.timer`), and (b) alert if `stfront`
     is still active one pull after `front_door == "close"` was latched (catches failed containment).
 
+### M8. Independent bounded `gsmon` refresh, stale `running` cleanup, and `source_status_at` semantics (§1.3, §2.2, §3.2)
+- **Conflict:** `ST-R9`, `ST-R15`, `ST-C7`, `ST-C12`.
+- **Detail:**
+  1. In §2.2, chaining `systemctl restart gsmon-hash.service && systemctl restart gsmon-status.service`
+     causes a missing or failing `gsmon-hash` (e.g. W1 before W4) to skip `gsmon-status`, risks
+     aborting under `set -e` before `gs-update` prints its stdout status word, risks hanging on the
+     lock, and runs `gsmon-status` while `/run/gs-update.running` is still on disk.
+  2. `ST-R15`'s `180 s` fresh-status guard (`source_status_at > restarts[unit] + 180`) requires
+     `source_status_at` to reflect AMDServer's actual status snapshot timestamp (never `state.json`'s
+     write time on aiserver).
+- **Change:**
+  - In §2.2: remove `/run/gs-update.running` immediately after writing `last-run.json` and removing
+    `installing`; then restart `gsmon-hash.service` and `gsmon-status.service` **independently**
+    when each unit exists, bounded with `timeout 120 systemctl restart <unit> || log "..."`.
+  - In §2.2 & §3.2: clear any stale `/run/gs-update.running` right after acquiring
+    `/run/gs-update.lock`.
+  - In §1.3: confirm `source_status_at` is always AMDServer's `status.json` `generated_at` (or
+    `null` on failed/stale pulls), never aiserver's rewrite timestamp.
+
 ---
 
-## Already aligned (adopted by Steward in `SPEC.md` v0.7 / `PLAN.md` v0.6)
+## Already aligned (adopted by Steward in `SPEC.md` v0.9 / `PLAN.md` v0.8)
 
 No changes needed in Contract v0.7 for any of these:
 - `/var/lib/gs-cells/watcher-state/state.json`, `2400 s` freshness, `60 s` future skew, UTC
@@ -141,8 +160,7 @@ No changes needed in Contract v0.7 for any of these:
 - `update_gate`, `unreviewed_on_castle`, `front_door`, `front_door_reason`, `unit_actions`, and
   the `"llm-chat"` slug.
 - `/run/gs-update.running`, `/var/lib/gs-update/last-run.json`, `/var/lib/gs-update/unreviewed`
-  JSON schema, leaving leftover `installing` on disk for Interface 3, post-install `systemctl
-  restart gsmon-hash.service && systemctl restart gsmon-status.service`, and single uppercase status
+  JSON schema, leaving leftover `installing` on disk for Interface 3, and single uppercase status
   words on `gs-update` SSH stdout.
 - Interface 4 (`hold.json` and `unlatch.json`) and Interface 3's baseline-before-mark-removal
   ordering.

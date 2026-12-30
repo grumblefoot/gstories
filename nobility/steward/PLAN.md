@@ -1,6 +1,6 @@
 # Steward cell build & verification plan (S1–S4)
 
-Version 0.7 (draft), 2026-12-30. Companion to [`nobility/steward/SPEC.md`](SPEC.md) (v0.8).
+Version 0.8 (draft), 2026-12-30. Companion to [`nobility/steward/SPEC.md`](SPEC.md) (v0.9).
 **Nothing here is built.** Each increment requires an independent D6 review (Claude, using
 `.claude/agents/security-architect.md`) and the owner's explicit go before any file is deployed.
 
@@ -83,9 +83,9 @@ refusing if locked (`flock -n`):
 
 ### Deployment route & prerequisites
 - **Route:** Royal chat, in an owner-opened Titan SSH window.
-- **Prerequisites:** `SPEC.md` + `PLAN.md` Claude D6 LGTM (done), E8 rev 0.13 signed off (done,
-  `ANSWERS.md`), Owner Decision 4 approved (done, `ANSWERS.md`), `nobility/CONTRACT_state_file.md`
-  frozen as v1.0 by the owner, and owner's hash check + go for S1.
+- **Prerequisites:** `SPEC.md` v0.9 + `PLAN.md` v0.8 Claude D6 clean LGTM, E8 rev 0.13 signed off
+  (done, `ANSWERS.md`), Owner Decision 4 approved (done, `ANSWERS.md`),
+  `nobility/CONTRACT_state_file.md` frozen as v1.0 by the owner, and owner's hash check + go for S1.
 
 ### Checks (`ST-C7`, `ST-C8` castle half)
 1. Confirm no real `/var/lib/gs-update/unreviewed` or `installing` exists before synthetic tests.
@@ -206,8 +206,8 @@ refusing if locked (`flock -n`):
    `-t`, `-A`, and `-L`: all ignored/refused, `REFUSED_UNREVIEWED` (`76`) returned, 0 SELinux AVCs;
    remove the synthetic `unreviewed` mark (and temporary key if used).
 8. `ST-C8` & final check: Audit S2 wrappers + `sudoers` for zero paths removing/overwriting
-   `unreviewed` or `closed`; **confirm `/var/lib/gs-front/closed` is absent and `stfront.service`
-   is `active`** before closing the window.
+   `unreviewed`, `installing`, or `closed`; **confirm `/var/lib/gs-front/closed` is absent and
+   `stfront.service` is `active`** before closing the window.
 
 ### Rollback
 Auto-rollback at 5 min if `s2-deadman.timer` is not cancelled, or `sudo bash /root/s2_build.sh
@@ -323,6 +323,7 @@ rollback && sudo bash /root/s2_build.sh unprep`:
   `/etc/ssh/authorized_keys/gsstew` in a Titan window; Owner deploys S4 on aiserver via root route.
 - **Prerequisites:**
   - `nobility/CONTRACT_state_file.md` frozen as v1.0 by the owner.
+  - Royal chat adds "or `installing`" to E8 H2 update-drift relaxation (before W4/S4).
   - Decision 2 approved (done, `ANSWERS.md`).
   - Watcher milestones live: **W1–W4** (status, ntfy, update drift, baseline refresh), **W6 + 1
     full week of idle drop counters**, and **W7** (actively writing `state.json`).
@@ -343,7 +344,7 @@ rollback && sudo bash /root/s2_build.sh unprep`:
 4. **Live quiet-window check (`ST-C12`):**
    - Stop `llm-embed`; write fresh `state.json` (`generated_at: T1`) requesting `restart`: verify
      it restarts once and updates `acted.json` then `restarts.json`. Stop it again and write
-     `generated_at: T2 > T1` with `source_status_at > restarts["llm-embed"] + 60` requesting
+     `generated_at: T2 > T1` with `source_status_at > restarts["llm-embed"] + 180` requesting
      `restart`: verify `restart_limit_reached`, 0 restart calls, and `stop-llm-embed` keeps it
      stopped.
    - Stop `spm-engine` (which also stops `spm-proxy`); write `state.json` requesting
@@ -376,7 +377,7 @@ rollback && sudo bash /root/s2_build.sh unprep`:
 
 Steward reviewed Watcher's `nobility/CONTRACT_state_file.md` v0.7 (`watcher_spec_and_contract@5328d95`)
 and adopted its paths, field names, `last-run.json`, `/run/gs-update.running`, JSON `unreviewed`
-schema, post-install `gsmon-hash`/`gsmon-status` sync, and uppercase single-word `gs-update` stdout
-in `SPEC.md` v0.8 and `PLAN.md` v0.7. The authoritative Steward review listing all 7 mismatches
-(M1–M7) to resolve before the owner freezes v1.0 is
+schema, and uppercase single-word `gs-update` stdout in `SPEC.md` v0.9 and `PLAN.md` v0.8. The
+authoritative Steward review listing all 8 mismatches (M1–M8) to resolve before the owner freezes
+v1.0 is
 [`docs/audits/contract_state_file_0.7_review_steward.md`](../../docs/audits/contract_state_file_0.7_review_steward.md).
