@@ -17,6 +17,53 @@ No shell, no ntfy token. Results show in the watcher's next status pull.
 
 ## Where things stand
 
+### Contract v0.9 fit confirmation (2026-12-30, Steward chat — Antigravity/Gemini)
+
+- **Verdict: FITS (ready for owner v1.0 freeze).** Reviewed `nobility/CONTRACT_state_file.md` v0.9 on
+  `watcher_spec_and_contract` (`50014d7f` / `totmpplm`,
+  `sha256: c46b61fc6fe39100fb0b5944b75ee43fcb92f0c1a8f05c4fa140b9c0c7ace66e`) against Steward
+  [`SPEC.md`](SPEC.md) v0.9, [`PLAN.md`](PLAN.md) v0.8, E8 rev 0.14, and [`ANSWERS.md`](ANSWERS.md).
+  All four interfaces (paths, permissions, schemas, exit codes, stdout words, lock/mark ordering,
+  and post-install `gsmon` refresh) fit with zero mismatches.
+- **Owner N1 (approved in `ANSWERS.md`):** Confirmed. `gs-svc stop llm-chat` stops every loaded
+  `llm-chat@*.service`; `gs-svc restart llm-chat` restarts the single enabled `llm-chat@*.service`
+  instance (refusing if not exactly one enabled, never guessing `hauhau`); `gs-update`'s `(deleted)`
+  scan uses the same §1.3 active/enabled rule.
+- **Confirmation of "Pending before v1.0" item 3 (a)–(e):**
+  - **(a) R2-2 (invoke `gs-stop` / `gs-stop-front` on every new `generated_at` while latched without
+    checking unit state first):** **Confirmed** — already required in `SPEC.md` ST-R14 and ST-R15;
+    both wrappers are idempotent on already-stopped units.
+  - **(b) N-f / N5 (suppress `spm-proxy` restarts while `spm-engine` is stopped at its 24 h limit or
+    latched `"stop"`):** **Confirmed** — Steward will proactively skip `spm-proxy` restarts without
+    SSH whenever `unit_actions["spm-engine"] == "stop"` or `spm-engine` is at its 24 h limit in
+    `restarts.json`.
+  - **(c) N7 (act within 60 s of a new `state.json`):** **Confirmed** — already satisfied by
+    `gs-steward-act.path` (`PathChanged=/var/lib/gs-cells/watcher-state/state.json`), priority order
+    (`close` → `stop` → `restart`), and re-reads before each action and before exit (`SPEC.md`
+    ST-R16).
+  - **(d) N6 (set `steward_armed_at` in `/etc/gs-watch/config.json` as part of S4 deploy/check):**
+    **Confirmed** — S4's root-route script (`aiserver/steward/gs_steward_s4.sh`) will set
+    `steward_armed_at` to current UTC on `apply`/`check` and reset it to `null` on
+    `disarm`/`rollback`.
+  - **(e) R3 Note 5 (honour `front_door == "close"` and ignore `"restart"` on combined inputs in the
+    v1.0 golden examples):** **Confirmed** — already matches `SPEC.md` ST-R14 / ST-R16 and `PLAN.md`
+    S4 check 3 (`ST-C11`). For v1.0 golden examples, a `state.json` with valid structural/cross-field
+    fields combining `front_door == "close"` with a `"restart"` entry is treated as valid for
+    containment (honour `close` and any `"stop"` entries; ignore `"restart"` entries), while
+    `source_status_at == null` cross-field violations (N4) and `"stfront": "stop"` (M1) remain strict
+    rejections.
+- **Steward-side SPEC/PLAN alignment items to fold in with S1–S4 (no contract edits needed):**
+  1. `llm-chat@*` discovery per Owner N1 (`SPEC.md` ST-R6, ST-R7, ST-R10; `PLAN.md` S1, S2).
+  2. Exact `gid == gs-steward` and `(st_mode & 0o7777) == 0o640` predicate (S6) plus `source_status_at`
+     cross-field checks (N4) in `SPEC.md` ST-R13 / `ST-C10`.
+  3. Proactive `spm-proxy` restart suppression when `spm-engine` is latched `"stop"` or at its 24 h
+     limit (N-f/N5) in `SPEC.md` ST-R15 / `ST-C12`.
+  4. `steward_armed_at` management in `PLAN.md` S4 (`apply`/`check`/`disarm`/`rollback`; N6).
+- **Remaining gates before starting S1:**
+  1. **Closed:** E8 rev 0.14 (`installing` mark in update-drift relaxation) is in (`ANSWERS.md`).
+  2. **Owner:** Freeze `nobility/CONTRACT_state_file.md` as **v1.0** (with golden `state.json`
+     examples), verify the `SPEC.md` / `PLAN.md` hashes below, and give the **go** for increment S1.
+
 ### Progress update (2026-12-30, Steward chat — Antigravity/Gemini)
 
 - **Spec and build plan complete — Claude Opus D6 clean `LGTM` on v0.9/v0.8 (aligned with `ANSWERS.md`, E8 rev 0.13, and Watcher Contract v0.7).** No code has been built or deployed.
