@@ -101,6 +101,8 @@ class Config:
     poll_interval_sec: float = 5.0
     cg_wait_attempts: int = 20
     cg_wait_sleep_sec: float = 0.5
+    install_timeout_sec: float = 1800.0
+    install_term_grace_sec: float = 300.0
     maps_file_cap_bytes: int = MAPS_PER_FILE_MAX_BYTES
     maps_scan_cap_sec: float = MAPS_SCAN_MAX_SECONDS
     get_euid: Callable[[], int] = os.geteuid
@@ -406,15 +408,21 @@ def run_offline_dnf_install(cfg: Config) -> tuple[int, bool]:
         if dnf_proc.stdout is not None:
             dnf_proc.stdout.close()
         try:
-            install_rc = dnf_proc.wait(timeout=1800)
+            install_rc = dnf_proc.wait(timeout=cfg.install_timeout_sec)
         except subprocess.TimeoutExpired:
             timed_out = True
-            journal_log(cfg, "offline dnf upgrade timed out after 1800s; sending SIGTERM")
+            journal_log(
+                cfg,
+                f"offline dnf upgrade timed out after {int(cfg.install_timeout_sec)}s; sending SIGTERM",
+            )
             dnf_proc.terminate()
             try:
-                dnf_proc.wait(timeout=60)
+                dnf_proc.wait(timeout=cfg.install_term_grace_sec)
             except subprocess.TimeoutExpired:
-                journal_log(cfg, "offline dnf upgrade ignored SIGTERM after 60s; sending SIGKILL")
+                journal_log(
+                    cfg,
+                    f"offline dnf upgrade ignored SIGTERM after {int(cfg.install_term_grace_sec)}s; sending SIGKILL",
+                )
                 dnf_proc.kill()
                 dnf_proc.wait()
             install_rc = 124
@@ -738,7 +746,8 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
     def _on_signal(_signum: int, _frame: Any) -> None:
         nonlocal interrupted
         interrupted = True
-        kill_dl_unit(cfg)
+        if dl_started:
+            kill_dl_unit(cfg)
 
     prev_handlers: dict[int, Any] = {}
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -981,7 +990,8 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
         needs_reboot, services_waiting_count = check_needs_restarting(cfg)
 
         # 14. Write last-run.json, remove THIS run's installing mark (unless interrupted
-        #     by timeout/rpm-snapshot failure, R2 Notes 1-2) & running, refresh gsmon
+        #     by timeout, signal kill install_rc < 0, or rpm-snapshot failure, R2/R3 Notes)
+        #     & running, refresh gsmon
         write_last_run(
             cfg,
             run_id=run_id,
@@ -992,7 +1002,12 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
             services_waiting_count=services_waiting_count,
         )
 
-        if created_installing and not install_timed_out and not rpm_after_failed:
+        if (
+            created_installing
+            and not install_timed_out
+            and not rpm_after_failed
+            and install_rc >= 0
+        ):
             _safe_unlink(installing_path)
             created_installing = False
 

@@ -113,6 +113,7 @@ class FakeHarness:
         self.install_wait_hook: Any = None
         self.before_rpms = "bash.x86_64\tbash-5.2-1.fc45.x86_64\n"
         self.after_rpms = self.before_rpms
+        self.after_rpm_rc = 0
         self._rpm_calls = 0
         self.needs_reboot_rc = 0
         self.needs_reboot_exc: Exception | None = None
@@ -190,8 +191,9 @@ class FakeHarness:
 
         if bin_name == "rpm":
             self._rpm_calls += 1
-            out = self.before_rpms if self._rpm_calls == 1 else self.after_rpms
-            return subprocess.CompletedProcess(cmd, 0, out, "")
+            if self._rpm_calls == 1:
+                return subprocess.CompletedProcess(cmd, 0, self.before_rpms, "")
+            return subprocess.CompletedProcess(cmd, self.after_rpm_rc, self.after_rpms, "")
 
         if bin_name == "dnf":
             if "needs-restarting" in cmd:
@@ -690,6 +692,58 @@ class TestGsUpdateS1(unittest.TestCase):
         self.assertTrue(lr["needs_reboot"])
         self.assertTrue(lr["reboot_or_restart_waiting"])
 
+    def test_install_killed_by_signal_preserves_installing_mark(self) -> None:
+        self.h.install_rc = -9  # e.g. OOM killer
+        rc = gs_update.run_gs_update(["gs-update"], self.h.make_config())
+        self.assertEqual(rc, 80)
+        self.assertEqual(self.h.stdout_buf.getvalue(), "FAILED_INSTALL\n")
+        self.assertTrue(os.path.lexists(self.h.update_dir / "unreviewed"))
+        self.assertTrue(os.path.lexists(self.h.update_dir / "installing"))
+
+    def test_failed_second_rpm_snapshot_preserves_installing_and_writes_unreviewed(self) -> None:
+        self.h.after_rpm_rc = 1
+        rc = gs_update.run_gs_update(["gs-update"], self.h.make_config())
+        self.assertEqual(rc, 80)
+        self.assertEqual(self.h.stdout_buf.getvalue(), "FAILED_INSTALL\n")
+        self.assertTrue(os.path.lexists(self.h.update_dir / "unreviewed"))
+        self.assertTrue(os.path.lexists(self.h.update_dir / "installing"))
+        lr = json.loads((self.h.update_dir / "last-run.json").read_text(encoding="utf-8"))
+        self.assertEqual(lr["result"], "failed_install")
+
+    def test_mark_placed_during_download_refused_before_install(self) -> None:
+        def hook(_proc: FakePopen, _calls: int, _timeout: float | None) -> str:
+            (self.h.update_dir / "unreviewed").write_text('{"owner":true}\n', encoding="utf-8")
+            return "done"
+
+        self.h.dl_wait_hook = hook
+        rc = gs_update.run_gs_update(["gs-update"], self.h.make_config())
+        self.assertEqual(rc, 76)
+        self.assertEqual(self.h.stdout_buf.getvalue(), "REFUSED_UNREVIEWED\n")
+        self.assertEqual(
+            (self.h.update_dir / "unreviewed").read_text(encoding="utf-8"),
+            '{"owner":true}\n',
+        )
+        self.assertFalse(os.path.lexists(self.h.update_dir / "installing"))
+        self.assertFalse(os.path.lexists(self.h.update_dir / "last-run.json"))
+
+    def test_umask_restored_before_install(self) -> None:
+        seen_umask: list[int] = []
+
+        def hook(_proc: FakePopen, _calls: int, _timeout: float | None) -> str:
+            cur = os.umask(0o022)
+            os.umask(cur)
+            seen_umask.append(cur)
+            return "done"
+
+        old = os.umask(0o022)
+        try:
+            self.h.install_wait_hook = hook
+            rc = gs_update.run_gs_update(["gs-update"], self.h.make_config())
+            self.assertEqual(rc, 0)
+            self.assertEqual(seen_umask, [0o022])
+        finally:
+            os.umask(old)
+
 
 class TestS1DeployScript(unittest.TestCase):
     def test_apply_check_and_rollback_safety(self) -> None:
@@ -736,6 +790,17 @@ class TestS1DeployScript(unittest.TestCase):
             )
             self.assertEqual(r_check.returncode, 0, r_check.stderr)
 
+            # check MUST fail when source script is missing for SHA-256 verification
+            r_check_nosrc = subprocess.run(
+                ["bash", str(S1_DEPLOY_PATH), "check"],
+                env={**env, "S1_SRC_SCRIPT": str(root / "missing-gs-update")},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(r_check_nosrc.returncode, 0)
+            self.assertIn("source script missing", r_check_nosrc.stderr)
+
             # Place real unreviewed/installing marks + gsstew sudoers
             (upd / "unreviewed").write_text('{"real":1}\n', encoding="utf-8")
             (upd / "installing").write_text('{"real":2}\n', encoding="utf-8")
@@ -753,7 +818,7 @@ class TestS1DeployScript(unittest.TestCase):
             self.assertNotEqual(r_rb_refused.returncode, 0)
             self.assertIn("refusing rollback", r_rb_refused.stderr)
 
-            # Remove gsstew sudoers -> rollback succeeds and preserves real marks
+            # Remove gsstew sudoers -> rollback succeeds, preserves real marks, and warns
             sudoers.unlink()
             r_rb = subprocess.run(
                 ["bash", str(S1_DEPLOY_PATH), "rollback"],
@@ -763,6 +828,7 @@ class TestS1DeployScript(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(r_rb.returncode, 0, r_rb.stderr)
+            self.assertIn("WARNING: preserved unreviewed/installing", r_rb.stderr)
             self.assertEqual(dst.read_text(encoding="utf-8"), pre_s1_text)
             self.assertEqual((upd / "unreviewed").read_text(encoding="utf-8"), '{"real":1}\n')
             self.assertEqual((upd / "installing").read_text(encoding="utf-8"), '{"real":2}\n')
