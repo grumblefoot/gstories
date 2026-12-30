@@ -15,7 +15,23 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 
 ## Where things stand
 
-- **Contract v0.9 & SPEC v0.10 — Clean D6 LGTM (Round 5) at reviewed commit `6176cc10` (2026-12-30 — ready for Royalty inspection, owner N1 decision, Steward confirmation, and owner v1.0 freeze):**
+- **Contract v1.0 Freeze Pass, Golden Examples (`N9`), & SPEC v0.11 — Clean Hermes LGTM at reviewed commit `2b52b068` (2026-12-30 — ready for Royalty inspection and owner hash check / v1.0 freeze):**
+  - Incorporates Steward fit confirmation (`3a4cbb27`, all four interfaces + item 3 (a)–(e)), owner N1 decision (`gs-restart llm-chat` restarts single enabled `llm-chat@*` profile, refuses if not exactly one), golden `state.json` examples fixture (`nobility/CONTRACT_state_file_examples.json`: 20 `state_json_cases` + 7 `file_predicate_cases`), Round 5 Notes 1–2, and replaces the pending section with the v1.0 Freeze record.
+  - **Reviewed commit:** `2b52b068` (branch tip adds only `docs/audits/contract_state_file_1.0_r1_hermes.md` and this `HANDOFF.md` update).
+  - **SHA-256 of every reviewed file (at `2b52b068`):**
+
+    | File | Version | SHA-256 |
+    |---|---|---|
+    | `nobility/CONTRACT_state_file.md` | v1.0 (freeze pass) | `22fc372d8c2c7898756bb8500dc06860cc049a770ee47dd08162c3d9167f0950` |
+    | `nobility/CONTRACT_state_file_examples.json` | v1.0 golden fixture (27 cases) | `440d9c2d9b08acc0dd6e8ae63fb10573d12ec2ed724bc2c307d9ff9b36bb33ab` |
+    | `nobility/watcher/SPEC.md` | v0.11 (aligned with v1.0) | `f490f2df0d73415ca24c834d726c44bfe88099dbf9e9d99147620270252322db` |
+
+  - **Test command & result:**
+    - `python3 -c 'import json; d=json.load(open("nobility/CONTRACT_state_file_examples.json")); assert len(d["state_json_cases"])==20 and len(d["file_predicate_cases"])==7'` → exit 0.
+    - `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -q nobility/watcher/tests/test_w1.py` → **37 passed**.
+  - **Review report:** `docs/audits/contract_state_file_1.0_r1_hermes.md` (**Clean LGTM**, 0 blocking, 0 required changes; 2 cosmetic/accepted notes).
+  - **Next:** Royalty inspects hashes/scope and presents to the owner for hash check and v1.0 freeze.
+- **Contract v0.9 & SPEC v0.10 — Royal inspection passed (`6176cc10`), owner N1 approved, Steward fit confirmed (`3a4cbb27`):**
   - Addressed all royal D6 review items (`docs/audits/contract_state_file_0.8_review_claude.md`: `S1`–`S7`, `N1`–`N10`), Round 1 (`F1`–`F4`, `N-a`–`N-g`), Round 2 (`R2-1`–`R2-2`, `N1`–`N8`), Round 3 (`R3-1`–`R3-3`, Notes 1–5), and Round 4 (`R4-1`–`R4-2`, Notes 1, 3–5), reaching a clean **LGTM** in Round 5 (`docs/audits/contract_state_file_0.9_r5_hermes.md`; 0 blocking, 0 should-fix).
   - **Reviewed commit:** `6176cc10` (merges `main` `41ea55ff` onto SPEC v0.10 Round 5 `a8ace20c`; Contract v0.9 unchanged since Round 4 `1873670d`; branch tip adds only `docs/audits/contract_state_file_0.9_r5_hermes.md` and this `HANDOFF.md` update).
   - **SHA-256 of every reviewed file (at `6176cc10`):**
