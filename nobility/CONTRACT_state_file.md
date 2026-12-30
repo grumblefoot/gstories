@@ -1,14 +1,14 @@
 # Contract: Watcher–Steward State File, Update Marks, Baseline Refresh, and Control
 
 Version 0.7 (draft), 2026-12-30 (incorporates Claude D6 Round 5 notes 1–2). Drafted by the watcher
-chat (`cells/watcher/SPEC.md`). Must be reviewed by the steward chat (`cells/steward/HANDOFF.md`),
+chat (`nobility/watcher/SPEC.md`). Must be reviewed by the steward chat (`nobility/steward/HANDOFF.md`),
 pass D6 review, and be frozen by the owner as v1.0 before either cell writes code that produces or
 consumes these files. Any change after freeze requires a new version reviewed by both chats and
 approved by the owner.
 
 Governing documents: Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`), E8 rev
 0.12 (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`), Seed 0.8
-(`docs/plans/drafts/nobility_seed.md`), `cells/README.md`.
+(`docs/plans/drafts/nobility_seed.md`), `nobility/README.md`.
 
 ## Shared format and safety rules
 

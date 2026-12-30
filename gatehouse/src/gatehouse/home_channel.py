@@ -16,6 +16,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from types import MappingProxyType
+from urllib.parse import parse_qsl, urlsplit
 
 from .front_events import FrontEventLogger
 from .framing import FramingError, parse_header_lines
@@ -24,18 +25,21 @@ from .whitelist import USER_ID_RE
 
 __all__ = [
     "ATTEMPT_COOKIE",
+    "GOOGLE_AUTH_URL",
     "PROVIDER_PREFIX",
     "HealthMonitor",
     "HomeChannelClient",
     "HomeUnavailableError",
     "InvalidHomeReplyError",
     "ValidatedHomeReply",
+    "check_google_client_id",
     "check_provider_prefix",
     "validate_home_reply",
 ]
 
 ATTEMPT_COOKIE = "__Host-gh_attempt"
 PROVIDER_PREFIX = "https://accounts.google.com/"
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 
 REPLY_TIMEOUT_S = 30.0
 HEALTH_TIMEOUT_S = 5.0
@@ -82,12 +86,28 @@ _TYPES = MappingProxyType(
 
 _PREFIX_RE = re.compile(r"^https://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?/[\x21-\x7E]*\Z")
 _LOCATION_RE = re.compile(r"^[\x21-\x7E]+\Z")
+_PRINTABLE_RE = re.compile(r"^[\x21-\x7E]+\Z")
+_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}\Z")
+_RAW_KEY_RE = re.compile(r"^[a-z_]+\Z")
 _DIGITS_RE = re.compile(r"^[0-9]{1,10}\Z")
 _ATTEMPT_RE = re.compile(
     rf"^{ATTEMPT_COOKIE}=[A-Za-z0-9_-]{{43}}; Path=/; Max-Age=([1-9][0-9]{{0,2}}); "
     r"Secure; HttpOnly; SameSite=Lax\Z"
 )
 _STATUS_LINE_RE = re.compile(rb"^HTTP/1\.[01] ([0-9]{3})(?: [\x20-\x7E]*)?\Z")
+_AUTH_PARAMS = frozenset(
+    {
+        "response_type",
+        "client_id",
+        "redirect_uri",
+        "scope",
+        "state",
+        "nonce",
+        "code_challenge",
+        "code_challenge_method",
+        "prompt",
+    }
+)
 
 
 class InvalidHomeReplyError(Exception):
@@ -114,9 +134,75 @@ def check_provider_prefix(prefix: str) -> str:
     return prefix
 
 
+def check_google_client_id(client_id: str) -> str:
+    """A configured Google OAuth client_id: non-empty printable ASCII."""
+    if not isinstance(client_id, str) or _PRINTABLE_RE.fullmatch(client_id) is None:
+        raise ValueError("invalid google_client_id")
+    return client_id
+
+
 def _require(condition: bool, message: str) -> None:
     if not condition:
         raise InvalidHomeReplyError(message)
+
+
+def _check_auth_location(
+    location: str,
+    *,
+    provider_prefix: str,
+    google_client_id: str | None,
+    redirect_uri: str | None,
+) -> None:
+    """Validate the full Google OAuth authorization URL (CONTRACT.md 1.1 section 2.3)."""
+    _require(
+        len(location) <= MAX_LOCATION
+        and _LOCATION_RE.fullmatch(location) is not None
+        and location.startswith(provider_prefix)
+        and "#" not in location,
+        "Location",
+    )
+    _require(bool(google_client_id) and bool(redirect_uri), "Location")
+    base, sep, query = location.partition("?")
+    parsed = urlsplit(location)
+    expected = urlsplit(GOOGLE_AUTH_URL)
+    _require(
+        sep == "?"
+        and bool(query)
+        and base == GOOGLE_AUTH_URL
+        and parsed.scheme == expected.scheme
+        and parsed.netloc == expected.netloc
+        and parsed.path == expected.path
+        and parsed.fragment == "",
+        "Location",
+    )
+    # Reject percent-encoded or malformed parameter names before decoding values.
+    raw_parts = query.split("&")
+    _require(len(raw_parts) == len(_AUTH_PARAMS), "Location")
+    for part in raw_parts:
+        raw_key, eq, _raw_val = part.partition("=")
+        _require(eq == "=" and _RAW_KEY_RE.fullmatch(raw_key) is not None, "Location")
+    try:
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True)
+    except ValueError:
+        raise InvalidHomeReplyError("Location") from None
+    _require(len(pairs) == len(_AUTH_PARAMS), "Location")
+    params: dict[str, str] = {}
+    for key, value in pairs:
+        _require(key not in params, "Location")
+        params[key] = value
+    _require(params.keys() == _AUTH_PARAMS, "Location")
+    _require(
+        params["response_type"] == "code"
+        and params["client_id"] == google_client_id
+        and params["redirect_uri"] == redirect_uri
+        and params["scope"] == "openid email profile"
+        and _TOKEN_RE.fullmatch(params["state"]) is not None
+        and _TOKEN_RE.fullmatch(params["nonce"]) is not None
+        and _TOKEN_RE.fullmatch(params["code_challenge"]) is not None
+        and params["code_challenge_method"] == "S256"
+        and params["prompt"] == "select_account",
+        "Location",
+    )
 
 
 def validate_home_reply(
@@ -126,6 +212,8 @@ def validate_home_reply(
     body: bytes,
     *,
     provider_prefix: str = PROVIDER_PREFIX,
+    google_client_id: str | None = None,
+    redirect_uri: str | None = None,
     static_name: str | None = None,
 ) -> ValidatedHomeReply:
     """Accept a reply that the table of section 2.3 allows, or raise InvalidHomeReplyError.
@@ -162,12 +250,12 @@ def validate_home_reply(
     locations = header_values(headers, "Location")
     cookies = header_values(headers, "Set-Cookie")
     if (route_id, status) == ("auth_start", 303):
-        _require(
-            len(locations) == 1
-            and len(locations[0]) <= MAX_LOCATION
-            and _LOCATION_RE.fullmatch(locations[0]) is not None
-            and locations[0].startswith(provider_prefix),
-            "Location",
+        _require(len(locations) == 1, "Location")
+        _check_auth_location(
+            locations[0],
+            provider_prefix=provider_prefix,
+            google_client_id=google_client_id,
+            redirect_uri=redirect_uri,
         )
         _require(len(cookies) <= 1, "more than one Set-Cookie")
         kept.append(("Location", locations[0]))
@@ -210,6 +298,7 @@ class HomeChannelClient:
         provider_prefix: str,
         events: FrontEventLogger,
         *,
+        google_client_id: str | None = None,
         reply_timeout_s: float = REPLY_TIMEOUT_S,
         health_timeout_s: float = HEALTH_TIMEOUT_S,
     ) -> None:
@@ -217,6 +306,10 @@ class HomeChannelClient:
         self._uid = expected_home_uid
         self._host = home_host
         self._prefix = check_provider_prefix(provider_prefix)
+        self._google_client_id = (
+            None if google_client_id is None else check_google_client_id(google_client_id)
+        )
+        self._redirect_uri = f"https://{home_host}/auth/callback"
         self._events = events
         self._reply_timeout_s = reply_timeout_s
         self._health_timeout_s = health_timeout_s
@@ -273,6 +366,8 @@ class HomeChannelClient:
                 reply_headers,
                 body,
                 provider_prefix=self._prefix,
+                google_client_id=self._google_client_id,
+                redirect_uri=self._redirect_uri,
                 static_name=target.rpartition("/")[2] if route_id == "home_static" else None,
             )
         except InvalidHomeReplyError:

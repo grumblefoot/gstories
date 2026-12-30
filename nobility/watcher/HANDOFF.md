@@ -16,9 +16,9 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 ## Where things stand
 
 - **Spec & Contract (2026-12-30 — D6 LGTM, ready for owner final inspection; no code built yet):**
-  - `cells/watcher/SPEC.md` (**v0.8**, SHA-256 `ac99b09a4d416209f28d31361bc0399a2f7d6bd27c72aa4ed79f1b340003a261`) and `cells/CONTRACT_state_file.md` (**v0.7**, SHA-256 `8a5bfad9beb2428a7b1c44c7a9507db489c5833016418c98b6a46f70f3e48ffd`) passed an initial Carbon (High) pre-review plus **6 rounds of Claude Opus D6 security review** (`docs/audits/watcher_spec_review_claude_r1.md`–`r6.md`), reaching a clean **LGTM** (0 blocking, 0 should-fix) at commit `39d0818925096db9dba345c8c005b560ebe153e0` on branch `watcher_spec_and_contract`.
+  - `nobility/watcher/SPEC.md` (**v0.8**) and `nobility/CONTRACT_state_file.md` (**v0.7**) (moved from `cells/` in stage-1 reorg) passed an initial Carbon (High) pre-review plus **6 rounds of Claude Opus D6 security review** (`docs/audits/watcher_spec_review_claude_r1.md`–`r6.md`), reaching a clean **LGTM** (0 blocking, 0 should-fix) at commit `39d0818925096db9dba345c8c005b560ebe153e0` on branch `watcher_spec_and_contract` (updated for `nobility/` paths after merging `main` `fb62bef`).
   - All 6 owner decisions from 2026-12-29 are locked in `SPEC.md` §8 (GPU `mem` > 100 °C / 60 s stop & CPU > 90 °C / 60 s alert, tunable after load logs; ntfy `2586/tcp` tailnet-only + phone grant; W9 diagnostics deferred; `08:00` heartbeat; WG simpler `gh-watcher` read-only group for `output.jsonl` with revisit note; `04:00` aiserver self-watch + extra paths).
-  - **Remaining gates before implementation:** (1) owner final inspection and direct `sha256sum` verification (since `claude-goldfish` runs without a shell); (2) steward chat review of `cells/CONTRACT_state_file.md` v0.7 and owner freeze as **v1.0** before W7/S4 code is written (`W1`–`W3` and `W5` do not block on the contract freeze); (3) owner's go to start building **W1**.
+  - **Remaining gates before implementation:** (1) owner final inspection and direct `sha256sum` verification (since `claude-goldfish` runs without a shell); (2) steward chat review of `nobility/CONTRACT_state_file.md` v0.7 and owner freeze as **v1.0** before W7/S4 code is written (`W1`–`W3` and `W5` do not block on the contract freeze); (3) owner's go to start building **W1**.
 - **AMDServer:** the `gsmon` account exists (E8 H1) and has no outbound access. Nothing else of H2
   exists yet: no status writer, no `gsmon-dump`, no `Match User gsmon` block, no heat guard, no drop
   counter split, no journald caps.
@@ -51,7 +51,7 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
      recorded;
    - `gatehouse/src/gatehouse/watcher.py` and `watcher_collector.py`;
    - `gatehouse/deploy/gatehouse-install.sh`: the watcher's output path.
-6. `cells/steward/HANDOFF.md`: the other cell, the shared update marks (S1) and the state file it reads.
+6. `nobility/steward/HANDOFF.md`: the other cell, the shared update marks (S1) and the state file it reads.
 
 ## Decided: don't reopen
 
@@ -110,7 +110,7 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 ## Settle in the spec (bring to the owner where marked)
 
 1. The exact status schema: keys, types, fixed words, and the ~20 category digests.
-2. **The contract** (`cells/CONTRACT_state_file.md`, README). It also has a section for interface 2:
+2. **The contract** (`nobility/CONTRACT_state_file.md`, README). It also has a section for interface 2:
    S1's update marks and results, which W1 and W4 read. The state file part:
    - which fixed words mean "close the front door", "stop unit X" and "restart unit X", and "alerts
      open / clear" for the update gate;
@@ -138,6 +138,14 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
       timers write what it serves into `/var/lib/gsmon/`. So a root timer copies the output file there.
       Another option: a read-only group for that one file (**owner**, if it bends the decided pattern).
     - Ordering and de-duplication with H2's own alerts in ntfy.
+    - From the Gatehouse security review (`docs/audits/gatehouse_system_review_security.md`, findings
+      5 and 8):
+      - the root timer's copy is atomic (temp file, then rename) and runs at least every 60 s, because
+        the collector alerts after 180 s of silence;
+      - a byte cap per pull: 50,000 lines of up to 4 KiB each would be about 200 MB in memory;
+      - the sequence number is digits only;
+      - the ntfy sink folds more than N single alerts a minute into one "alert flood" message, so a
+        flood can't bury a real alert.
 
 ## Proposed increments (the spec may reorder; each gets one review and the owner's go)
 

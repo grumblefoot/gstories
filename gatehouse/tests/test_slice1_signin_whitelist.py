@@ -204,11 +204,40 @@ def conforms(route: str, status: int, headers: list, body: bytes) -> bool:
     if (route, status) == ("auth_start", 303):
         location = values.pop("Location", "")
         cookie = values.pop("Set-Cookie", None)
+        if (
+            values
+            or len(location) > 4096
+            or "#" in location
+            or (cookie is not None and COOKIE_RE.fullmatch(cookie) is None)
+        ):
+            return False
+        base, sep, query = location.partition("?")
+        if sep != "?" or base != "https://accounts.google.com/o/oauth2/v2/auth":
+            return False
+        parts = query.split("&")
+        if len(parts) != 9:
+            return False
+        parsed = {}
+        for part in parts:
+            k, eq, v = part.partition("=")
+            if eq != "=" or k in parsed or not re.fullmatch(r"[a-z_]+", k):
+                return False
+            parsed[k] = v
+        tok = r"[A-Za-z0-9_-]{43}"
         return (
-            not values
-            and re.fullmatch(r"https://accounts\.google\.com/[\x21-\x7E]*", location) is not None
-            and len(location) <= 4096
-            and (cookie is None or COOKIE_RE.fullmatch(cookie) is not None)
+            parsed.get("response_type") == "code"
+            and parsed.get("client_id") in (CLIENT_ID, "client-sample.apps.googleusercontent.com")
+            and parsed.get("redirect_uri")
+            in (
+                "https%3A%2F%2Fgatehouse.example.com%3A8443%2Fauth%2Fcallback",
+                "https%3A%2F%2Fhome.example.com%2Fauth%2Fcallback",
+            )
+            and parsed.get("scope") == "openid+email+profile"
+            and re.fullmatch(tok, parsed.get("state", "")) is not None
+            and re.fullmatch(tok, parsed.get("nonce", "")) is not None
+            and re.fullmatch(tok, parsed.get("code_challenge", "")) is not None
+            and parsed.get("code_challenge_method") == "S256"
+            and parsed.get("prompt") == "select_account"
         )
     if (route, status) == ("auth_callback", 200):
         verified = values.pop("Gatehouse-Verified", "")
@@ -1190,7 +1219,19 @@ class StubProvider:
 
     def __init__(self, result: object = None, start: object = None) -> None:
         self.result = result
-        self.start = start or AuthStartResult("https://accounts.google.com/x", "A" * 43)
+        self.start = start or AuthStartResult(
+            "https://accounts.google.com/o/oauth2/v2/auth"
+            "?response_type=code"
+            f"&client_id={CLIENT_ID}"
+            "&redirect_uri=https%3A%2F%2Fhome.example.com%2Fauth%2Fcallback"
+            "&scope=openid+email+profile"
+            "&state=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
+            "&nonce=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA"
+            "&code_challenge=DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDA"
+            "&code_challenge_method=S256"
+            "&prompt=select_account",
+            "A" * 43,
+        )
 
     def start_signin(self, source: str) -> AuthStartResult:
         if isinstance(self.start, Exception):

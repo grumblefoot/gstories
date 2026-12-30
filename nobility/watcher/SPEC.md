@@ -19,7 +19,7 @@ AMDServer.
   model if GPU thermals exceed limits;
 - sends fixed-word alerts and one daily heartbeat to the owner's phone via self-hosted `ntfy`;
 - writes the fixed-word state file that the steward cell (`gs-steward`) acts on
-  (`cells/CONTRACT_state_file.md`), latching host-level triggers and Bucket-S stops until owner
+  (`nobility/CONTRACT_state_file.md`), latching host-level triggers and Bucket-S stops until owner
   clear (Interface 4);
 - exports a numbers-only copy of the latest status to a read-only folder for Royalty and other agent
   chats;
@@ -29,7 +29,7 @@ AMDServer.
 
 **Not its job:**
 - acting on AMDServer (stopping/restarting units, closing the front door, running updates) — that is
-  the steward cell (`cells/steward/`);
+  the steward cell (`nobility/steward/`);
 - the outside check of AMDServer port 8000 after closing the front door — waits for B1 step 2
   (aiserver per-account outbound firewall) and the owner's tailnet grant;
 - reading any chat, character card, SPM log, Postgres chat content, unit description, process name,
@@ -53,7 +53,7 @@ regrows the watcher from this repo alone.
     (for Python 3.14 `.venv` + `node_modules`), and armed `forward` chain counter rises latch
     `front_door = "close"` (stricter than E8's alert-only).
 - Seed 0.8 (`docs/plans/drafts/nobility_seed.md`), sections 2a, 2d, 2e, 2f step 6, 4
-- `cells/README.md` and `cells/CONTRACT_state_file.md` (draft v0.7)
+- `nobility/README.md` and `nobility/CONTRACT_state_file.md` (draft v0.7)
 - Gatehouse: `gatehouse/SPEC.md` (GH-R20, GH-R21, GH-R24), `gatehouse/CONTRACT.md` (section 7)
 
 ## 3. Assets, attackers, and trust boundary
@@ -207,7 +207,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     <UTC|null>, "run_started_at": <UTC|null>, "run_finished_at": <UTC|null>, "installed_at":
     <UTC|null>, "last_result": <enum|null>, "packages_count": <int>, "reboot_or_restart_waiting":
     <bool>, "needs_reboot": <bool>, "services_waiting_count": <int> }` (from
-    `cells/CONTRACT_state_file.md` Interface 2; `unreviewed` is `true` if `unreviewed` OR
+    `nobility/CONTRACT_state_file.md` Interface 2; `unreviewed` is `true` if `unreviewed` OR
     `installing` exists, or if `last-run.json` is malformed).
   - `heat_guard`: `{ "tripped": <bool>, "trip_reason": <"gpu_junction"|"gpu_mem"|null>,
     "trip_slot": <2-hex|null>, "trip_peak_c": <int|null>, "trip_at": <UTC|null>,
@@ -418,7 +418,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     `^[0-9a-f]{64}  /(?:[A-Za-z0-9._/+:@~-]|%[0-9A-F]{2})+$` (rejecting `..` path segments both raw
     and `%`-decoded) for hash categories, or `^[A-Za-z0-9._+:~^-]{1,128}$` for `update_packages`,
     under the W-R6 byte caps.
-  - Baseline refresh MUST follow `cells/CONTRACT_state_file.md` Interface 3: always restart
+  - Baseline refresh MUST follow `nobility/CONTRACT_state_file.md` Interface 3: always restart
     `gsmon-hash.service` + `gsmon-status.service` at `T_refresh`, take one snapshot `S` verifying
     `S.hashes.generated_at >= T_refresh` and `sha256(detail) == S.hashes.categories[cat]`, reject
     Bucket-S failure markers (allowing partial acceptance of P/U while leaving failing S latched),
@@ -499,7 +499,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 - **W-R15 (State file, latches, `unit_actions` precedence, and Royalty export):**
   - After every pull cycle (including failed SSH or stale pulls), `gs-watch` atomically writes
     `/var/lib/gs-cells/watcher-state/state.json` (`gs-watch:gs-steward 0640` inside setgid `2750`
-    dir) per the frozen `cells/CONTRACT_state_file.md`, enforcing:
+    dir) per the frozen `nobility/CONTRACT_state_file.md`, enforcing:
     1. **Host-level trigger latch:** any armed host-level trigger outside a valid Interface 4 hold
        and outside the `update_active` exemptions (W-R8) latches `front_door = "close"` with one
        compact lowercase `latch_id` per `(reason, category)`
@@ -636,10 +636,10 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 
 ## 6. Interfaces
 
-- **Watcher → Steward:** `/var/lib/gs-cells/watcher-state/state.json` (`cells/CONTRACT_state_file.md`, Interface 1).
-- **Steward S1 (`gs-update`) → Watcher:** `/run/gs-update.running` and `/var/lib/gs-update/{installing,unreviewed,last-run.json}` (`cells/CONTRACT_state_file.md`, Interface 2).
-- **Owner → Watcher & Steward:** Owner's baseline refresh (`cells/CONTRACT_state_file.md`, Interface 3).
-- **Owner → Watcher:** Change-window hold & unlatch (`/var/lib/gs-watch/control/{hold,unlatch}.json`, `cells/CONTRACT_state_file.md`, Interface 4).
+- **Watcher → Steward:** `/var/lib/gs-cells/watcher-state/state.json` (`nobility/CONTRACT_state_file.md`, Interface 1).
+- **Steward S1 (`gs-update`) → Watcher:** `/run/gs-update.running` and `/var/lib/gs-update/{installing,unreviewed,last-run.json}` (`nobility/CONTRACT_state_file.md`, Interface 2).
+- **Owner → Watcher & Steward:** Owner's baseline refresh (`nobility/CONTRACT_state_file.md`, Interface 3).
+- **Owner → Watcher:** Change-window hold & unlatch (`/var/lib/gs-watch/control/{hold,unlatch}.json`, `nobility/CONTRACT_state_file.md`, Interface 4).
 - **Watcher → Royalty / Agents:** `/var/lib/gs-cells/export/latest_status.json` (read-only numbers, fixed alert codes, active latch IDs).
 - **Gatehouse (`gh-watcher`) → Watcher:** `/var/lib/gatehouse/watcher/output.jsonl` (`0640`, `gh-watcher` group) → `gh-tail` → `WatcherCollector`.
 
@@ -679,7 +679,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
    `~osmonadmin/.ssh/`.
 
 **Still open:**
-1. **Contract freeze:** After the steward chat reviews `cells/CONTRACT_state_file.md` and D6 review
+1. **Contract freeze:** After the steward chat reviews `nobility/CONTRACT_state_file.md` and D6 review
    passes, freeze it as v1.0 before W7 or S4 code is built.
 2. **Gatehouse drop bucket (WG / G1):** When Gatehouse deploys on AMDServer, confirm whether
    `gh-home` and `gh-front` outbound drops count in `drop_service` (default in W-R13) or

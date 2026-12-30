@@ -1,5 +1,5 @@
 # Gatehouse contract between `home` and `front`
-Version 1.0, 2026-12-28. Frozen 2026-12-28 (owner); any change needs a new version and a review (section 12). `SPEC.md` governs; this file fills it in. "MUST" marks what a program has to do. Sample messages are in `contract/examples.json`. There, headers are lists of name and value, bodies are exact strings, `route` is a route id, and the protective headers (4.4) and `Connection: close` are left out.
+Version 1.1 (draft), 2026-12-29. Draft pending cross-family review and owner freeze (section 12). `SPEC.md` governs; this file fills it in. "MUST" marks what a program has to do. Sample messages are in `contract/examples.json`. There, headers are lists of name and value, bodies are exact strings, `route` is a route id, and the protective headers (4.4) and `Connection: close` are left out.
 
 | Word | Meaning |
 |---|---|
@@ -56,7 +56,7 @@ This table is everything `front` accepts.
 | `/static/<name>` | 200 with a body | The body | Run its own script on the home site | As above. The script can end that person's sessions (section 10) |
 | `/api/me` | 200 with a body | The body | Show false services or links | `front` decides from its own copy of the whitelist who reaches what |
 | `/static/<name>`, `/api/me` | 404, empty body: unknown name, or person no longer listed | `refused` (`home_not_found`) | Break its own page | Nothing to gain |
-| `/auth/start` | 303, one `Location`, at most one `Set-Cookie`, empty body | The same redirect and cookie | Start a sign-in of its own choosing | `Location` can only go to the provider; the result is a ticket at most |
+| `/auth/start` | 303, one `Location`, at most one `Set-Cookie`, empty body | The same redirect and cookie | Start a sign-in of its own choosing | `Location` is parsed in full (`client_id`, `redirect_uri`, `scope`, path and parameters); the result is a ticket at most |
 | `/auth/start` | 429, empty body | `try_later` (`too_many_starts`) | Stop sign-in | Accepted (section 10) |
 | `/auth/callback` | 200, one `Gatehouse-Verified: <user id>`, empty body | `front`'s 303 to the confirm site | Claim that Google verified a listed person | A ticket starts no session. It takes the person's own passkey, or the owner's approval of a new one |
 | `/auth/callback` | 403, empty body: no, for any reason | `refused` (`home_refused`) | Stop sign-in | Accepted (section 10) |
@@ -64,7 +64,7 @@ This table is everything `front` accepts.
 - `home` MUST send 403 on `/auth/callback` for every failure, a failed token exchange or key fetch at Google included.
 - Every reply has exactly one `Content-Length`, of plain digits, and no `Transfer-Encoding`. `home` MUST NOT compress.
 - A 200 with a body has exactly one `Content-Type`: `text/html; charset=utf-8` for `/`; `application/json` for `/api/me` and `/internal/health`; for static files, the type matching the extension: `text/css; charset=utf-8` (`.css`), `text/javascript; charset=utf-8` (`.js`), `image/svg+xml` (`.svg`) or `image/png` (`.png`).
-- `Location` begins with the provider prefix in `front`'s configuration, `https://accounts.google.com/`, final slash included. It is at most 4096 characters, each 0x21 to 0x7E. A configured prefix without a slash after the host is invalid, and `front` MUST NOT start with it.
+- `Location` begins with the provider prefix in `front`'s configuration (`https://accounts.google.com/`, final slash included), is at most 4096 characters (each 0x21 to 0x7E), and has no fragment. A configured prefix without a slash after the host is invalid, and `front` MUST NOT start with it. `front` parses `Location` and requires: scheme and host `https://accounts.google.com`, path exactly `/o/oauth2/v2/auth`, and exactly these nine query parameters (each once, plain ASCII parameter names, in any order): `response_type=code`, `client_id` equal to `front`'s configured `google_client_id`, `redirect_uri` equal to `<home origin>/auth/callback`, `scope` equal to `openid email profile`, `state`, `nonce` and `code_challenge` (each a random token, `^[A-Za-z0-9_-]{43}$`), `code_challenge_method=S256`, and `prompt=select_account`. Anything else is `home_reply_invalid`.
 - `Set-Cookie` is exactly this string, with nothing added, left out or reordered. `<value>` is a random token and `<n>` is 1 to 600 in plain digits without a leading zero: `__Host-gh_attempt=<value>; Path=/; Max-Age=<n>; Secure; HttpOnly; SameSite=Lax`
 - `Gatehouse-Verified` is one user id (`^u_[a-z0-9]{8}$`). `home` MUST send it only after every check in GH-R2 and GH-R3 has passed and the Google id is recorded.
 - **Anything else fails the whole reply.** That includes: any other status, 1xx included; a `Location`, `Set-Cookie` or `Gatehouse-*` header where the table has none, or one that breaks its rule; a required header missing or repeated; a `Content-Length` that differs from the body bytes `front` actually read; a body where the table says empty; a body over 1 MiB; malformed HTTP. Nothing of it reaches the browser. `front` writes `home_reply_invalid` and answers `unavailable` (`bad_home_reply`).
@@ -101,7 +101,7 @@ As `stfront` does, `front` also removes `X-Forwarded-For`, `X-Real-IP`, `Forward
 4. Route: raw path, method and query match a row in this section exactly. Otherwise `refused` (`wrong_route`).
 5. The route's own checks, in the order given with it.
 
-Framing (GH-R15, S3-R20) applies on every port. One request per connection. Refused are: any `Transfer-Encoding` or `Expect`; more than one `Content-Length`, `Content-Type` or `Host`, or no `Host`; a `Content-Length` that isn't 1 to 10 plain digits or is over the limit; a body on `GET` or `HEAD`; folded or malformed header lines, bare CR or LF; control characters in the request line or a header value; bytes beyond the declared body; `multipart/*`; a version other than HTTP/1.0 or 1.1. The head is at most 65536 bytes and arrives within 15 seconds; a body never pauses for more than 30 seconds. A stalled one is closed. A body is at most 65536 bytes on the two sites and 32 MiB on the service ports. At most 64 connections are open per port, and any more are closed.
+Framing (GH-R15, S3-R20) applies on every port. One request per connection. Refused are: any `Transfer-Encoding` or `Expect`; more than one `Content-Length`, `Content-Type` or `Host`, or no `Host`; a `Content-Length` that isn't 1 to 10 plain digits or is over the limit; a body on `GET` or `HEAD`; folded or malformed header lines, bare CR or LF; control characters in the request line or a header value; bytes beyond the declared body; `multipart/*`; a version other than HTTP/1.0 or 1.1. The head is at most 65536 bytes and arrives within 15 seconds; a body never pauses for more than 30 seconds; on the home and confirm site ports, head and body together MUST finish within 30 seconds. A stalled one is closed. A body is at most 65536 bytes on the two sites and 32 MiB on the service ports. At most 64 connections are open per port, and at most 8 per source address (configurable, with one configurable exempt source address for step 9c), and any more are closed.
 - On the two sites and the API port, paths match without decoding: an escape, a backslash, a dot segment, a doubled slash, a final slash on a path longer than `/`, or another case doesn't match.
 - On the two sites, only `/auth/callback` and `/key` may have a query (a bare `?` counts as one); the API port allows none; the proxied port follows its allowlist (3.7). `HEAD` and `OPTIONS` are never routes.
 - `/internal/health` from a browser is a wrong path like any other.
@@ -136,7 +136,7 @@ The home page MUST:
 ### 3.3 Home site, answered by `front`
 | Route id | Method and path | Who | Request fields | Reply, 200 `application/json` | Further refusals |
 |---|---|---|---|---|---|
-| `api_session` | `GET /api/session` | signed in | | `csrf`: the session's request token | |
+| `api_session` | `GET /api/session` | signed in | | `csrf`: the session's home-site request token (never the confirm-site token) | |
 | `api_key` | `GET /api/key` | signed in + key service | | `state`, `last_four`, `expires`, `last_used_day` (below) | |
 | `api_session_end` | `POST /api/session/end` | signed in | none, `{}` | `{"ok":true}`; session cookie expired | |
 | `api_session_end_all` | `POST /api/session/end-all` | signed in | none, `{}` | `{"ok":true}`; session cookie expired. The person's key keeps working | |
@@ -152,7 +152,7 @@ All answered by `front` alone. `home` never sees its requests, passkeys, codes o
 | `signin_finish` | `POST /signin/finish` | ticket | `ceremony_id`, `credential` | `next`: `<home origin>/`. Session cookie set, ticket cookie expired | `start_again` |
 | `register_begin` | `POST /register/begin` | ticket | none, `{}` | `ceremony_id`, `public_key` (creation options) | `try_later` |
 | `register_finish` | `POST /register/finish` | ticket | `ceremony_id`, `credential` | `code`: `^[0-9]{6}$`; `expires`: UTC time. Ticket cookie expired | `start_again` |
-| `key_page` | `GET /key?action=<action>` | signed in + key service | `action`: `issue`, `renew`, `replace` or `revoke`; the query has nothing else (`wrong_route`) | Page saying in words what the action will do. `issue` also shows the GH-R12 notice. Carries the session's request token | `conflict` |
+| `key_page` | `GET /key?action=<action>` | signed in + key service | `action`: `issue`, `renew`, `replace` or `revoke`; the query has nothing else (`wrong_route`) | Page saying in words what the action will do. `issue` also shows the GH-R12 notice. Carries the session's confirm-site request token | `conflict` |
 | `key_begin` | `POST /key/begin` | signed in + key service | `action`: `issue`, `renew` or `replace` | `ceremony_id`, `public_key` (request options) | `try_later`, `conflict` |
 | `key_finish` | `POST /key/finish` | signed in + key service | `ceremony_id`, `credential` | `state` (`active`), `last_four`, `expires`; for `issue` and `replace` also `key`, this once only | `start_again`, `conflict` |
 | `key_revoke` | `POST /key/revoke` | signed in + key service | none, `{}` | `state`: `none` | `conflict` |
@@ -224,10 +224,11 @@ All answered by `front` alone. `home` never sees its requests, passkeys, codes o
 - `front` reads the whitelist on every request, and also with every health check, so every 5 seconds. A person not on it loses tickets and sessions at once and for good, also if they are listed again later. Open replies end within one minute. The owner ends anyone's sessions this way: take the person off, wait for `session_ended`, put them back.
 - Cookies ignore ports, so both sites and the proxied port receive them. No Gatehouse cookie is passed to a service.
 ### 4.2 Request tokens
-Each ticket and session has its own request token, a random token. It goes in the `Gatehouse-CSRF` header.
-- `/signin/*` and `/register/*` need the ticket's. The page gets it from `/signin`.
-- `/key/*` needs the session's, from the `/key` page. `/api/*` needs the session's, from `GET /api/session`.
-- One never stands in for the other. A missing one is a wrong one. `front` compares in constant time.
+Each ticket has its own random request token. Each session has two separate request tokens — a random token for the home site, and a confirm-site token derived as HMAC-SHA-256 of the session's HttpOnly cookie value with a fixed label (`gatehouse-csrf-confirm-v1`) so that `home` (which never receives the session cookie) can neither obtain nor compute it. Each is a 43-character base64url token and goes in the `Gatehouse-CSRF` header.
+- `/signin/*` and `/register/*` need the ticket's token. The page gets it from `/signin`.
+- `/api/*` on the home site needs the session's home-site token, from `GET /api/session`.
+- `/key/*` on the confirm site needs the session's confirm-site token, from the `/key` page. `GET /api/session` MUST NOT return it.
+- None stands in for another: each site refuses the other site's token. A missing one is a wrong one. `front` compares in constant time.
 ### 4.3 Known devices
 `front` remembers, per person, each `source` where a session started or their key was used. The first use from a new one writes `session_new_device` or `key_new_device`. The list survives restarts.
 ### 4.4 Protective headers
@@ -362,7 +363,7 @@ One JSON object per line. Every line has `time` (UTC time) and `event`, and exac
 | `signin_limited` | `home` | It answered 429 on `/auth/start` | `source` | no |
 | `signin_check_failed` | `home` | It answered 403 on `/auth/callback`; `outcome` says why | `user`, `source`, `outcome` | no: `signin_refused` alerts |
 | `signin_verified` | `home` | It sent `Gatehouse-Verified` | `user`, `source` | no |
-| `google_id_recorded` | `home` | First sign-in: it recorded the person's Google id | `user`, `source` | no |
+| `google_id_recorded` | `home` | First sign-in: it recorded the person's Google id | `user`, `source` | single |
 | `home_records_unavailable` | `home` | Its whitelist or Google ids stopped loading; `outcome` is `home_records_damaged` | `outcome` | single |
 | `channel_client_refused` | `home` | A wrong account opened the channel | none | summed |
 | `channel_server_refused` | `front` | A wrong account answered on the channel | none | summed |
@@ -450,8 +451,8 @@ Source: `SPEC`, `brief` (the slice 0 brief), `stfront` (today's `front`), or `co
 | `refusal_burst`, `device_limited` repeat | every 5 minutes at most | contract |
 | Request head: size; time | 65536 bytes; 15 seconds | stfront |
 | Request body: pause; size on service ports | 30 seconds; 32 MiB | stfront |
-| Request body: the two sites | 65536 bytes | contract |
-| Connections per port | 64 | stfront |
+| Request body: the two sites; overall head + body deadline | 65536 bytes; 30 seconds | contract |
+| Connections per port; per source (default, one exempt source) | 64; 8 | stfront; contract |
 | Instance: connect; silence | 10 seconds; 600 seconds | stfront |
 | Static file name; whitelist file, `name`, `url`, `email` | 64 characters; 1 MiB, 64, 200, 254 characters | contract |
 | `Strict-Transport-Security` | 31536000 seconds | contract |
@@ -496,4 +497,5 @@ Source: `SPEC`, `brief` (the slice 0 brief), `stfront` (today's `front`), or `co
 | GH-R31 | 3.5, 5.2, 5.3 | 4 |
 ## 12. Changes
 - 1.0 (2026-12-28): first version, from the slice 0 brief and SPEC 0.6. Frozen by the owner after D6 review (`VERDICT: LGTM`).
+- 1.1 (draft, 2026-12-29): whole-system security review fixes (slice 9): `front` parses the full Google OAuth `Location` URL on `/auth/start` against `google_client_id`, `<home origin>/auth/callback`, `scope=openid email profile`, and exact parameters (2.3); overall 30 s head+body deadline on home and confirm site ports and per-source connection cap of 8 with one exempt source (3.1, 9); separate confirm-site request token per session, never returned by `GET /api/session` (3.3, 3.4, 4.2); `google_id_recorded` promoted to a `single` alert (7). Stays a draft until frozen by the owner after cross-family review.
 - Any change needs a new version and a review.

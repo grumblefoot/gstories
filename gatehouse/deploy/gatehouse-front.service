@@ -19,6 +19,7 @@ LoadCredential=tls_cert:/etc/gatehouse/tls/cert.pem
 LoadCredential=tls_key:/etc/gatehouse/tls/key.pem
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PYTHONPATH=/usr/local/lib/gatehouse/src:/usr/local/lib/gatehouse/deps
+ExecStartPre=+/usr/local/lib/gatehouse/bin/check-egress.sh gh-front
 ExecStart=/usr/bin/python3 -sP -m gatehouse.front_main --config /etc/gatehouse/front.json
 Restart=on-failure
 RestartSec=5
@@ -46,6 +47,9 @@ ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# Second wall independent of nftables: tailnet clients and loopback upstreams only; no internet.
+IPAddressDeny=any
+IPAddressAllow=localhost 100.64.0.0/10 fd7a:115c:a1e0::/48
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes

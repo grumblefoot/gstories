@@ -66,6 +66,12 @@ def _digest(token: str) -> str:
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
+def _derive_token(secret: bytes, label: bytes) -> str:
+    """Derive a domain-separated 43-char base64url token from a secret (e.g. the session cookie)."""
+    digest = hmac.new(secret, label, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
 def verify_csrf(presented: str | None, expected: str) -> bool:
     """Compare request tokens in constant time. Anything that isn't a token is wrong."""
     if not _is_token(presented) or not _is_token(expected):
@@ -137,7 +143,8 @@ class SessionRecord:
     session_id: str  # an internal handle, of no use to a visitor
     user_id: str
     device_source: str
-    csrf_token: str = field(repr=False)
+    csrf_token: str = field(repr=False)  # home site only
+    confirm_csrf_token: str = field(repr=False)  # confirm site only
     created_at: float
     last_used: float
 
@@ -213,8 +220,10 @@ class SessionStore:
             ended.append(self._end(key, "over_limit"))
         self._events.emit("session_started", user=user_id, source=device_source)
         raw = new_token()
+        home_csrf = new_token()
+        confirm_csrf = _derive_token(raw.encode("ascii"), b"gatehouse-csrf-confirm-v1")
         record = SessionRecord(
-            secrets.token_hex(16), user_id, device_source, new_token(), now, now
+            secrets.token_hex(16), user_id, device_source, home_csrf, confirm_csrf, now, now
         )
         self._sessions[_digest(raw)] = record
         return raw, record, ended

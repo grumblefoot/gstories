@@ -1,9 +1,13 @@
-# Basic cells: the watcher and the steward
+# Nobility: the management cells
 
-Two small, deterministic programs that look after AMDServer from aiserver: first on today's box,
-then, regrown from this repo, on the rebuilt one. Each is built
-in its **own chat** (owner, 2026-12-29) from its hand-off: [watcher/HANDOFF.md](watcher/HANDOFF.md) and
+Nobility is the castle's management layer (the platform): small, deterministic cells that look after
+the castle services in [`castle/`](../castle/README.md) without being part of them. Today that is two
+basic cells, the watcher and the steward. They look after AMDServer from aiserver: first on today's
+box, then, regrown from this repo, on the rebuilt one. Each is built in its **own chat** (owner,
+2026-12-29) from its hand-off: [watcher/HANDOFF.md](watcher/HANDOFF.md) and
 [steward/HANDOFF.md](steward/HANDOFF.md). Both chats read this file first.
+
+*Moved 2026-12-30 (owner): this folder was `cells/`. Paths in older audit records still say `cells/`.*
 
 ## When: on today's AMDServer, before the wipe (owner, 2026-12-29)
 
@@ -92,7 +96,7 @@ schema; no arguments, no paths, no free text. The most a taken-over watcher can 
 the front door to close or a listed unit to stop or restart, and stop the weekly update (seed 2f; stated
 and accepted). A missing, stale or malformed file means **no update and no action** on the steward side.
 
-**Who writes the contract:** the watcher chat drafts `cells/CONTRACT_state_file.md` in its spec phase.
+**Who writes the contract:** the watcher chat drafts `nobility/CONTRACT_state_file.md` in its spec phase.
 The steward chat reviews it in its own spec round. The owner freezes it before either cell has code that
 writes or reads it. A change after that is a new contract version, reviewed by both chats.
 
@@ -114,7 +118,7 @@ Each chat reads the other's hand-off.
 
 ## Rules for both chats
 
-- **Spec first, then code, each step on the owner's go.** Write `cells/<cell>/SPEC.md`, get one review
+- **Spec first, then code, each step on the owner's go.** Write `nobility/<cell>/SPEC.md`, get one review
   (plan D, D6) **from a different model family than the builder**. If Antigravity (Gemini) builds, the
   review is Claude's, using the security architect's brief in `.claude/agents/security-architect.md`,
   run by the owner or the royal chat. If a Claude chat builds, the review is Gemini's via

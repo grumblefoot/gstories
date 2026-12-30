@@ -261,6 +261,9 @@ class Machine:
             "listen_address": ADDR_A,
             "rp_id": HOST,
             "provider_prefix": "https://accounts.google.com/",
+            "google_client_id": slice1.CLIENT_ID,
+            "max_connections_per_source": 8,
+            "exempt_source_address": None,
             "tls_cert_path": str(self.etc / "cert"),
             "tls_key_path": str(self.etc / "key"),
             "socket_path": str(self.folder / "run" / "home.sock"),
@@ -660,7 +663,10 @@ def test_a_privileged_persons_whole_visit(machine, monkeypatch):
         await browser.google(one)
         code = await browser.register(passkey)
         assert (await browser.ask("home", "/api/me")).body == REFUSED
-        assert alert_names(site.watch()) == [("passkey_waiting", one)]
+        assert alert_names(site.watch()) == [
+            ("passkey_waiting", one),
+            ("google_id_recorded", one),
+        ]
 
         # The owner compares the code and the device. Wrong ones change nothing.
         wrong = "000000" if code != "000000" else "111111"
@@ -789,6 +795,7 @@ def test_a_basic_persons_whole_visit(machine, monkeypatch):
             ("passkey_waiting", BASIC),
             ("session_new_device", BASIC),
             ("key_issued", BASIC),  # and used where the session is, so on no new device
+            ("google_id_recorded", BASIC),
         ]
 
     run(machine, monkeypatch, scenario)
@@ -1321,7 +1328,7 @@ def test_the_installer():
         assert needed in text, needed
     # It leaves the firewall alone, fetches nothing and starts nothing.
     for line in code:
-        assert not re.search(r"\b(?:curl|wget|nft|firewall-cmd|iptables|dnf)\b", line)
+        assert not re.search(r"(?<!\.)\b(?:curl|wget|nft|firewall-cmd|iptables|dnf)\b", line)
         assert not re.search(r"systemctl (?!daemon-reload)", line)
 
 

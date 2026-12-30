@@ -307,7 +307,7 @@ class Stack(slice4.Stack):
 
     def login(self, user=ONE, address=ADDR_A):
         raw, record = self.front.start_session(user, slice4.source_of(address))
-        return Login(raw, record.csrf_token, address)
+        return Login(raw, record.confirm_csrf_token, address)
 
     async def view(self, target, login, *, port="confirm", mode="cors", **more):
         headers = [
