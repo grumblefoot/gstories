@@ -114,7 +114,9 @@ exception** to seed section 5 ("never `su` from the dev user's shell"), recorded
 ends **when `gs-run`, the manifest and `pam_u2f` exist** (B1 steps 4–5), not at go-live: a takeover of
 `osmonadmin` through `su` could edit the manifest, the export or `gs-run` and survive go-live, since 9a
 rebuilds AMDServer, not aiserver. Until then:
-- `kernel.yama.ptrace_scope=1` and the `/dev/uinput` mask **now** (no cost in daily use);
+- `kernel.yama.ptrace_scope=1` and the `/dev/uinput` mask **now** (no cost in daily use). **Done
+  2026-12-29** (`aiserver/hardening/gs_interim_harden.sh`, run by the owner through the root route, held
+  across a reboot);
 - `pam_u2f` with touch (and PIN if the Titans support it) on `su` as soon as it is installed: stops silent
   escalation, not relay (the owner's wish);
 - the controls themselves (`pam_u2f`, `pam_wheel`, `gs-run`, the manifest, aiserver's outbound rules) are
