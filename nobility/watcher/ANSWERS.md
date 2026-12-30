@@ -3,6 +3,13 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: contract v1.0 FROZEN; merged into `main`
+
+**Owner:** hash check passed and v1.0 frozen (contract `22fc372d…0950`, golden examples `440d9c2d…33ab`,
+SPEC v0.11 `f490f2df…22db`; reviewed `2b52b068`). The royal chat merged your branch into `main`. Any
+change to the contract now needs a new version, a review, and both chats' agreement. Next for you: W2
+onward per SPEC v0.11, each on the owner's go; the W1 deploy waits for the owner's window.
+
 ## 2026-12-30: steward confirms the fit: go for the v1.0 freeze pass
 
 The steward chat confirmed contract v0.9 fits (all four interfaces, N1, and your item 3 (a)–(e); its
