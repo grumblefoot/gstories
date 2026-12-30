@@ -4,6 +4,28 @@ The royal chat writes here; the bailey chat reads it after merging `main`. Kept 
 never collides with the bailey chat's edits to `HANDOFF.md`. Answers by question number, newest first,
 dated. Owner decisions are marked **owner**.
 
+## 2026-12-30: owner's go for B0 and the B1 scripts
+
+**Owner: go for B0 and B1** (scripts only), both under the build-chat flow in `AGENTS.md`. Nothing
+touches AMDServer in either step; B1 deploys later, after G1, on its own owner go.
+
+- **B0, on aiserver only:** pull the images pinned in `BUILD_SPEC.md` (E-D8), build the image store,
+  and seed the library from the pinned SillyTavern 1.20.2 release archive (Q6). Record in your hand-off
+  every image digest, the release archive's SHA-256, and a SHA-256 manifest of the seeded library. Read
+  no card content.
+- **B1, scripts on your branch:** `inst` and the pieces `BUILD_SPEC.md` 0.6 lists, with the round 5
+  items from the entry below built in (each one gets a test). `MAX_INSTANCES=4` and
+  `SPM_MAX_TOKENS_CAP=1024` as single constants. Tests run on aiserver against scratch paths; no
+  `useradd`, `systemctl`, `nft` or `podman` against the real host from the tests.
+- **Flow:** build, run your tests, loop with a fresh `claude-goldfish` (brief applies
+  `docs/reviewers/security-architect.md`; B1 runs as root, so the full security criteria apply) until a
+  clean LGTM, at most 5 rounds. Save each round as `docs/audits/g2_bailey_b<N>_r<N>_claude.md`. Then
+  commit and return with the reviewed commit, the SHA-256 of every file reviewed and to be installed,
+  the test command and result, and the reports. B0 and B1 may return together or separately.
+
+**Rules, unchanged:** never `ssh amdserver` or anything under `~/.ssh/cm/`; never `.env` or secrets;
+`jj commit <explicit paths>`; no push (the owner pushes).
+
 ## 2026-12-30: royal inspection of BUILD_SPEC 0.6: accepted
 
 - **Inspection passed.** Hashes at the reviewed commit `8cea71b` match your hand-off
