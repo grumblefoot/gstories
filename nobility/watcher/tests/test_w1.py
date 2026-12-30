@@ -500,11 +500,13 @@ def test_kernel_errors_json_anchored_and_spoof_resistant() -> None:
     counts = status_mod.collect_kernel_errors(fake_journal)
     assert seen_cmd[0] == "/usr/bin/journalctl"
     assert "_TRANSPORT=kernel" in seen_cmd
+    assert "-q" in seen_cmd
     assert "-o" in seen_cmd and "json" in seen_cmd
     assert "--output-fields=MESSAGE" in seen_cmd
     assert "-g" in seen_cmd
     assert seen_kwargs.get("max_stdout_bytes") == status_mod.KERNEL_JOURNAL_CAP_BYTES
     assert seen_kwargs.get("truncate_on_cap") is True
+    assert seen_kwargs.get("capture_stderr") is True
     assert counts == {"mce": 1, "aer": 2, "gpu_ring_timeout": 1, "gpu_reset": 1}
 
 
@@ -522,13 +524,23 @@ def test_kernel_errors_no_matches_and_carry_forward_on_failure(tmp_path: Path) -
         )
     )
 
-    # Exit code 1 with empty stdout means "no matches" -> zeros (NS3)
+    # Exit code 1 with empty stdout AND empty stderr means "no matches" -> zeros (NS3, R2 note 2)
     no_match = status_mod.collect_kernel_errors(
         lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr=""),
         base_dir=base_dir,
         boot_id=prior_boot,
     )
     assert no_match == {"mce": 0, "aer": 0, "gpu_ring_timeout": 0, "gpu_reset": 0}
+
+    # Exit code 1 with non-empty stderr is a journalctl error -> carry forward (R2 note 2)
+    err_rc1 = status_mod.collect_kernel_errors(
+        lambda cmd, **kw: subprocess.CompletedProcess(
+            cmd, 1, stdout="", stderr="Failed to open journal: Permission denied\n"
+        ),
+        base_dir=base_dir,
+        boot_id=prior_boot,
+    )
+    assert err_rc1 == {"mce": 2, "aer": 1, "gpu_ring_timeout": 0, "gpu_reset": 3}
 
     # Timeout / error on same boot_id carries forward prior counts (NS2)
     def boom(cmd, **kw):
@@ -862,3 +874,38 @@ restore_or_remove "{untracked}" "untracked.conf"
     # With neither backup nor .absent marker, restore_or_remove warns and leaves file untouched (R1 note 2).
     assert untracked.exists()
     assert "leaving untouched" in cp.stderr
+
+
+def test_w1_build_sh_validate_status_json() -> None:
+    import datetime
+
+    def _run_val(doc: dict) -> subprocess.CompletedProcess[str]:
+        script = f'W1_BUILD_LIB_ONLY=1 source "{W1_BUILD_SH}"; validate_status_json'
+        return subprocess.run(
+            ["bash", "-c", script],
+            input=json.dumps(doc),
+            capture_output=True,
+            text=True,
+        )
+
+    now_str = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    good = {
+        "schema_version": 1,
+        "generated_at": now_str,
+        "drops": {"egress_rules_active": True},
+        "units": {"spm-postgres": {"active": "active", "sub": "running", "restarts": 0}},
+        "time_sync": {"synced": True, "offset_ms": 1},
+    }
+    res_good = _run_val(good)
+    assert res_good.returncode == 0, res_good.stderr
+    assert "age=" in res_good.stdout
+    assert "spm-postgres=" in res_good.stdout
+    assert "time_sync=" in res_good.stdout
+
+    # Stale generated_at (> 600s old) MUST fail (R2-B1)
+    stale = dict(good, generated_at="2020-01-01T00:00:00Z")
+    assert _run_val(stale).returncode != 0
+
+    # egress_rules_active == False MUST fail (R2-B1)
+    bad_egress = dict(good, drops={"egress_rules_active": False})
+    assert _run_val(bad_egress).returncode != 0

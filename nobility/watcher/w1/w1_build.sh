@@ -113,6 +113,22 @@ verify_sshd_t_outputs() {
   return "$fail"
 }
 
+validate_status_json() {
+  # Pure verification helper (unit-tested offline via W1_BUILD_LIB_ONLY=1; R2-B1).
+  # Reads status.json from stdin, checks schema_version == 1, generated_at within 600s,
+  # and drops.egress_rules_active is True, and prints a one-line summary.
+  /usr/bin/python3 -IB -c '
+import datetime, json, sys
+d = json.load(sys.stdin)
+assert d["schema_version"] == 1, "bad schema_version"
+gen = datetime.datetime.strptime(d["generated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.UTC)
+age = (datetime.datetime.now(datetime.UTC) - gen).total_seconds()
+assert -60 <= age <= 600, "stale generated_at (age=%ds)" % age
+assert d["drops"]["egress_rules_active"] is True, "egress_rules_active is not true"
+print("age=%ds" % age, "spm-postgres=%s" % d["units"].get("spm-postgres"), "time_sync=%s" % d.get("time_sync"))
+'
+}
+
 save_if_exists() {
   # Record original state once using .absent markers so a second `apply` never overwrites
   # the original pre-W1 state (S4).
@@ -145,6 +161,7 @@ restore_or_remove() {
 
 do_rollback() {
   set +e
+  trap '' PIPE
   trap - ERR INT TERM HUP
   echo "rollback: starting"
   systemctl disable --now gsmon-status.timer 2>/dev/null || true
@@ -208,7 +225,7 @@ do_apply() {
   chmod 0700 /root/w1_build.sh
 
   # Roll back automatically if any step fails or SSH drops before the dead-man timer is armed (S4).
-  trap 'echo "ERROR: apply failed or interrupted mid-run; rolling back" >&2; do_rollback; exit 1' ERR INT TERM HUP
+  trap 'trap "" PIPE; echo "ERROR: apply failed or interrupted mid-run; rolling back" >&2; do_rollback; exit 1' ERR INT TERM HUP
 
   # 1. Directories and empty root-owned authorized_keys/gsmon (key added at W2).
   install -d -o root -g gsmon -m 0750 "${GSMON_DIR}"
@@ -333,10 +350,10 @@ do_check() {
   if [[ "$ak_stat" == "root:gsmon 640" ]]; then
     if [[ ! -s "${AUTH_KEYS_FILE}" ]]; then
       pass "authorized_keys/gsmon is root:gsmon 640 (empty, pre-W2)"
-    elif ! grep -vE '^(restrict,from="[^"]+"|[[:space:]]*$)' "${AUTH_KEYS_FILE}" >/dev/null; then
-      pass "authorized_keys/gsmon is root:gsmon 640 (all keys restricted)"
+    elif awk -v pfx="restrict,from=\"${ip}\" " 'NF && index($0, pfx) != 1 { exit 1 }' "${AUTH_KEYS_FILE}"; then
+      pass "authorized_keys/gsmon is root:gsmon 640 (all keys restricted to ${ip})"
     else
-      err "authorized_keys/gsmon contains unrestricted key line"
+      err "authorized_keys/gsmon contains key line not restricted to ${ip}"
     fi
   else
     err "authorized_keys/gsmon: ${ak_stat}"
@@ -366,16 +383,7 @@ do_check() {
 
   # 4. Functional gsmon-dump checks as gsmon (valid v1 JSON, fresh generated_at, egress active)
   local dump_summary
-  if dump_summary="$(sudo -u gsmon SSH_ORIGINAL_COMMAND="status" "${DUMP_BIN}" -c "${DUMP_BIN}" | /usr/bin/python3 -IB -c '
-import datetime, json, sys
-d = json.load(sys.stdin)
-assert d["schema_version"] == 1, "bad schema_version"
-gen = datetime.datetime.strptime(d["generated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.UTC)
-age = (datetime.datetime.now(datetime.UTC) - gen).total_seconds()
-assert -60 <= age <= 600, f"stale generated_at (age={age:.0f}s)"
-assert d["drops"]["egress_rules_active"] is True, "egress_rules_active is not true"
-print(f"age={age:.0f}s spm-postgres={d[\"units\"].get(\"spm-postgres\")} time_sync={d.get(\"time_sync\")}")
-')"; then
+  if dump_summary="$(sudo -u gsmon SSH_ORIGINAL_COMMAND="status" "${DUMP_BIN}" -c "${DUMP_BIN}" | validate_status_json)"; then
     pass "gsmon-dump status valid/fresh/egress-ok (${dump_summary})"
   else
     err "gsmon-dump status failed freshness/egress validation"
@@ -429,7 +437,7 @@ fi
 [[ "$(id -u)" -eq 0 ]] || { echo "run as root"; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LOG=/root/w1_build.log
-exec > >(tee -a "${LOG}") 2>&1
+exec > >(trap '' HUP INT TERM; exec tee -a "${LOG}") 2>&1
 echo "=== $(date -Is) w1_build.sh ${1:-}"
 
 case "${1:-}" in

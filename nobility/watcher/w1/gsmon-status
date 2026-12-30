@@ -307,6 +307,7 @@ def _default_runner(
     extra_groups: list[int] | None = None,
     max_stdout_bytes: int | None = None,
     truncate_on_cap: bool = False,
+    capture_stderr: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     run_env = _SAFE_ENV if env is None else env
     if max_stdout_bytes is None:
@@ -328,7 +329,7 @@ def _default_runner(
     # Bounded Popen stdout reader (B2, NS3): kills child immediately on overflow or timeout.
     popen_kwargs: dict[str, Any] = {
         "stdout": subprocess.PIPE,
-        "stderr": subprocess.DEVNULL,
+        "stderr": subprocess.PIPE if capture_stderr else subprocess.DEVNULL,
         "env": run_env,
     }
     if user is not None:
@@ -340,35 +341,54 @@ def _default_runner(
 
     proc = subprocess.Popen(cmd, **popen_kwargs)
     assert proc.stdout is not None
-    fd = proc.stdout.fileno()
-    os.set_blocking(fd, False)
+    out_fd = proc.stdout.fileno()
+    os.set_blocking(out_fd, False)
+    err_fd: int | None = None
+    if capture_stderr and proc.stderr is not None:
+        err_fd = proc.stderr.fileno()
+        os.set_blocking(err_fd, False)
+
+    open_fds = [out_fd] + ([err_fd] if err_fd is not None else [])
     deadline = time.monotonic() + timeout
     buf = bytearray()
+    err_buf = bytearray()
+    max_stderr_bytes = 4096
     truncated = False
     try:
-        while True:
+        while open_fds:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 proc.kill()
                 proc.wait()
                 raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
-            ready, _, _ = select.select([fd], [], [], remaining)
+            ready, _, _ = select.select(open_fds, [], [], remaining)
             if not ready:
                 proc.kill()
                 proc.wait()
                 raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
-            chunk = os.read(fd, max_stdout_bytes - len(buf) + 1)
-            if not chunk:
-                break
-            buf.extend(chunk)
-            if len(buf) > max_stdout_bytes:
-                proc.kill()
-                proc.wait()
-                if truncate_on_cap:
-                    del buf[max_stdout_bytes:]
-                    truncated = True
-                    break
-                raise ValueError("stdout_oversize")
+            for fd in ready:
+                if fd == out_fd:
+                    chunk = os.read(out_fd, max_stdout_bytes - len(buf) + 1)
+                    if not chunk:
+                        open_fds.remove(out_fd)
+                        continue
+                    buf.extend(chunk)
+                    if len(buf) > max_stdout_bytes:
+                        proc.kill()
+                        proc.wait()
+                        if truncate_on_cap:
+                            del buf[max_stdout_bytes:]
+                            truncated = True
+                            open_fds.clear()
+                            break
+                        raise ValueError("stdout_oversize")
+                elif err_fd is not None and fd == err_fd:
+                    chunk = os.read(err_fd, 4096)
+                    if not chunk:
+                        open_fds.remove(err_fd)
+                        continue
+                    if len(err_buf) < max_stderr_bytes:
+                        err_buf.extend(chunk[: max_stderr_bytes - len(err_buf)])
         if truncated:
             rc = 0
         else:
@@ -386,8 +406,16 @@ def _default_runner(
             proc.stdout.close()
         except OSError:
             pass
+        if proc.stderr is not None:
+            try:
+                proc.stderr.close()
+            except OSError:
+                pass
     return subprocess.CompletedProcess(
-        cmd, rc, stdout=buf.decode("utf-8", errors="replace"), stderr=""
+        cmd,
+        rc,
+        stdout=buf.decode("utf-8", errors="replace"),
+        stderr=err_buf.decode("utf-8", errors="replace"),
     )
 
 
@@ -1141,6 +1169,7 @@ def collect_kernel_errors(
                 BIN_JOURNALCTL,
                 "-b",
                 "_TRANSPORT=kernel",
+                "-q",
                 "--no-pager",
                 "-o",
                 "json",
@@ -1151,8 +1180,9 @@ def collect_kernel_errors(
             timeout=10.0,
             max_stdout_bytes=KERNEL_JOURNAL_CAP_BYTES,
             truncate_on_cap=True,
+            capture_stderr=True,
         )
-        if cp.returncode == 1 and not cp.stdout.strip():
+        if cp.returncode == 1 and not cp.stdout.strip() and not cp.stderr.strip():
             return counts
         if cp.returncode != 0:
             return _load_prior_kernel_errors(base_dir, boot_id)
