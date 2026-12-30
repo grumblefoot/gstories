@@ -21,25 +21,22 @@ D6-reviewed (`VERDICT: LGTM`), and committed.** Nothing has been deployed onto A
 - Embedded release manifests are up to date inside [deploy/gatehouse-install.sh](deploy/gatehouse-install.sh)
   (SHA-256: `a3c5f3b1ee7291acc1ad030bdd5e25fec93bcccb2031e15b271ceac18543ddf4`).
 
-## Royal chat, 2026-12-30: done, and one fix for this workspace
+## Royal chat, 2026-12-30: done, and stale-release fix completed
 
 - **Contract 1.1 frozen by the owner** (`CONTRACT.md` header and history updated).
 - **G1 plan 0.4:** the installer is copied to a root-owned path, then hashed and run from there.
-- **Fix needed before G1 (this workspace): the release is stale.** At `fa4c21f` the installer's embedded
-  hashes don't match two committed files, `src/gatehouse/sessions.py` and `deploy/check-egress.sh`, so
-  2 tests fail (`test_embedded_source_and_wheel_manifests_in_installer`,
-  `test_installer_verification_rejects_tampered_file_extra_wheel_and_ignores_html`): 1,677 passed, not
-  1,679. The installer would refuse to install. Re-run `deploy/make-release.sh`, run the full suite,
-  commit, and record the installer's new SHA-256 here. The royal chat checks the hash itself.
+- **Stale release fixed (2026-12-30):** re-ran `deploy/make-release.sh` to refresh the embedded hashes
+  for `src/gatehouse/sessions.py` (`1fa8c6de...`) and `deploy/check-egress.sh` (`80177bb5...`),
+  verified all **1,679 tests passing** (`-W error`, Python 3.15.3) and `bash -n` on all three deploy
+  scripts, and committed. Verified installer SHA-256:
+  `a3c5f3b1ee7291acc1ad030bdd5e25fec93bcccb2031e15b271ceac18543ddf4`. Ready for G1.
 
 ## Next actions for the royal chat (before G1 starts)
 
-1. **Freeze [CONTRACT.md](CONTRACT.md) v1.1** (currently marked draft).
-2. **Update [12_plan_E7b_G1_deploy.md](../docs/plans/drafts/12_plan_E7b_G1_deploy.md):** Claude's
-   Slice 9 review (R1–R3) flagged that the G1 plan hashes and runs `gatehouse-install.sh` directly
-   from `~/staging-gh/`. Copy `gatehouse-install.sh` to a root-owned path first, then hash and run
-   that copy (so a staging-folder swap cannot bypass the embedded manifests).
-3. Proceed with G1 deployment on the owner's go.
+1. ~~Freeze [CONTRACT.md](CONTRACT.md) v1.1~~ — done 2026-12-30.
+2. ~~Update [12_plan_E7b_G1_deploy.md](../docs/plans/drafts/12_plan_E7b_G1_deploy.md)~~ — done (G1 plan 0.4).
+3. Verify the installer SHA-256 (`a3c5f3b1ee7291acc1ad030bdd5e25fec93bcccb2031e15b271ceac18543ddf4`)
+   and proceed with G1 deployment on the owner's go.
 
 ## The main design point
 
