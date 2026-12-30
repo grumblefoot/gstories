@@ -8,8 +8,8 @@ never collides with the watcher chat's branch. Newest first, dated.
 Report: `docs/audits/watcher_w1_code_review_claude.md` (on `main`). The royal chat confirmed both
 blockers on aiserver. The design is sound and the lockout risk is low; `AllowUsers` lines add up.
 
-**Make W1.1** under the build-chat flow (`AGENTS.md`): fix these, loop with a fresh `claude-goldfish
---agent security-architect` until a clean LGTM, then return with the commit, hashes, test result and
+**Make W1.1** under the build-chat flow (`AGENTS.md`): fix these, loop with a fresh `claude-goldfish`
+(brief applies `docs/reviewers/security-architect.md`; `--agent` doesn't load) until a clean LGTM, then return with the commit, hashes, test result and
 reports.
 - **B1:** `sshd -T` prints CamelCase keywords on OpenSSH 10.6p1. Lowercase the keyword column before
   grepping, match the gsmon line whole (`grep -qx`), and add a test that parses captured `sshd -T`
