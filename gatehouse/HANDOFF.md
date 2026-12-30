@@ -13,13 +13,24 @@ D6-reviewed (`VERDICT: LGTM`), and committed.** Nothing has been deployed onto A
   [R3 `LGTM`](../docs/audits/gatehouse_slice9_code_review_r3_claude.md)). Fixes whole-system review
   findings **1 (per-service wall + `ExecStartPre=+` unconditional-drop check), 2, 3, 4, 6 and 7**.
 - [SPEC.md](SPEC.md) is unchanged at **0.7** (per [castle_layers.md](../docs/plans/drafts/castle_layers.md): basic user = SPM key only; SillyTavern and Personal Agent = privileged services).
-- [CONTRACT.md](CONTRACT.md) is at **1.1 (draft)** with matching [contract/examples.json](contract/examples.json) — ready for owner freeze.
+- [CONTRACT.md](CONTRACT.md) is at **1.1, frozen by the owner 2026-12-30**, with matching [contract/examples.json](contract/examples.json).
 - All implementation slices (**Slices 1–9**) are built under `src/gatehouse/`, `deploy/`, and `tests/`, packaged via [pyproject.toml](pyproject.toml).
 - Full test suite passes in air-gapped `goldfish-test` on **Python 3.15.3** (`cryptography 51.0.1`,
   `httpx 0.29.0`): **`1,679 passed`** (`-W error`, 0 failures, 0 skipped). `bash -n` passes on
   `deploy/gatehouse-install.sh`, `deploy/check-egress.sh`, and `deploy/make-release.sh`.
 - Embedded release manifests are up to date inside [deploy/gatehouse-install.sh](deploy/gatehouse-install.sh)
   (SHA-256: `a3c5f3b1ee7291acc1ad030bdd5e25fec93bcccb2031e15b271ceac18543ddf4`).
+
+## Royal chat, 2026-12-30: done, and one fix for this workspace
+
+- **Contract 1.1 frozen by the owner** (`CONTRACT.md` header and history updated).
+- **G1 plan 0.4:** the installer is copied to a root-owned path, then hashed and run from there.
+- **Fix needed before G1 (this workspace): the release is stale.** At `fa4c21f` the installer's embedded
+  hashes don't match two committed files, `src/gatehouse/sessions.py` and `deploy/check-egress.sh`, so
+  2 tests fail (`test_embedded_source_and_wheel_manifests_in_installer`,
+  `test_installer_verification_rejects_tampered_file_extra_wheel_and_ignores_html`): 1,677 passed, not
+  1,679. The installer would refuse to install. Re-run `deploy/make-release.sh`, run the full suite,
+  commit, and record the installer's new SHA-256 here. The royal chat checks the hash itself.
 
 ## Next actions for the royal chat (before G1 starts)
 
