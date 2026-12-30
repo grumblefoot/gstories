@@ -90,6 +90,38 @@ can be written and reviewed before then. Deploying B1 can't start until G1 is li
 
 *(Antigravity: newest first, dated.)*
 
+- **2026-12-30 (B1 — Round 5 cap reached, `LGTM with changes`, 0 blockers, returning to Royalty; reviewed commit `84f8c392`):** Completed the 5-round D6 review loop on Bailey Step B1 (`castle/bailey/b1/*`, `castle/bailey/tests/test_b1.py`) with cross-family `claude-goldfish` (`docs/reviewers/security-architect.md`) on the final rounds per updated `AGENTS.md`:
+  - **Reviewed commit:** `84f8c392` (tip commit adds only `docs/audits/g2_bailey_b1_r5_claude.md` and this `HANDOFF.md` entry; zero code changes since `84f8c392`).
+  - **SHA-256 of every B1 file reviewed and to be installed (at `84f8c392`, verified with `sha256sum`):**
+    - `castle/bailey/b1/b1_build.sh`: `69879a2890f775a4e4f7378dd6c6308767c6c16ab47f6e8c10a07168ec6ed4a8`
+    - `castle/bailey/b1/check-egress.sh`: `92d4ff903632487c9925b679cc0928daca564b0d6515841e5edd23368d580830`
+    - `castle/bailey/b1/egress.bailey.nft`: `c17c536f4238d20906402595cfe720b64a36a31d609739a4526a8c6d2b97fe3b`
+    - `castle/bailey/b1/egress.nft.patch`: `815a9d5bf24ad0047ec33c2c9563758c174d967264f20159b799f6319def6c62`
+    - `castle/bailey/b1/inst`: `8c56b3a243e2fa283b98aecdb97739d166de2750fc9266a9d13f855e767f6de6`
+    - `castle/bailey/b1/postgres-init-role.sh`: `073108dd59cf7129cc8cc3f176f8edc7b5d54f27e06bba0f6530aa3d67bb86c6`
+    - `castle/bailey/b1/st-config.yaml`: `730c4beee1d3edbf68647860d8ad41ced57afe31b74c0a3216dafeb58834d6a6`
+    - `castle/bailey/b1/uds-relay.py`: `4d7b9d1d64524a3f9fe8b9b93d36a41d423db6633864d20d8fea5a5feeb0dfe5`
+    - `castle/bailey/b1/user-bailey.conf.tmpl`: `bd9d1bdfb44847077c18dc512ccac8b27cf8fda8726a4dfde2cae90a0f618028`
+    - `castle/bailey/tests/test_b1.py`: `321c1897ea35ab59d6a8008aa396505b465ed4eef08ba203501004e6d8bc8c27`
+  - **Test command & result:**
+    - `python3 -I castle/bailey/tests/test_b1.py -v` — **14/14 PASS** (refuses `euid == 0`; scratch `BAILEY_TEST_ROOT` + stubbed tools; zero host mutations; verifies `Key=Value` `systemctl show` in systemd service-first order, `front_pid` increment on `create`/`stop`/`delete`, 150 s stop + isolation kept when stop fails, `SIGHUP` mid-create cleanup, and `pasta -T,8081,-T,8082`).
+    - `python3 -I castle/bailey/tests/test_b0.py -v` — **11/11 PASS** (B0 intact at `e4fbb4c8` / reviewed `a9a70ea8`).
+  - **Review reports (all 5 rounds committed):**
+    - R1 (Claude Opus, `3a5236c9`, `Not ready` — 3 blockers + 9 should-fix): `docs/audits/g2_bailey_b1_r1_claude.md` (`f49439dd4b6539cacf7c740827314a1077ff4752448acd26bae463f7add468ff`)
+    - R2 (Hermes Goldfish, `a4961d5c`, `LGTM with changes` — 0 blockers, 3 hardening items): `docs/audits/g2_bailey_b1_r2_hermes.md` (`08502da1978e401dfc131a2b618d78600b61e24754509038d849ad79f75de06e`)
+    - R3 (Hermes Goldfish, `2068b8dc`, clean `LGTM`): `docs/audits/g2_bailey_b1_r3_hermes.md` (`373952d297c54696e493ecf1554e7f51732c802e06ec58c5a1fcd34c23571b73`)
+    - R4 (Claude Opus, `2068b8dc`, `Not ready` — 1 blocker on `systemctl show --value` ordering/unreadable status + 3 should-fix + 5 notes): `docs/audits/g2_bailey_b1_r4_claude.md` (`71ff2e4864398ec3aa82b53303eea9e30955d2d0bd9adcecae53952bdaf6acb3`)
+    - R5 (Claude Opus, `84f8c392`, **`LGTM with changes`**, **0 blockers**, 3 small `inst` should-fix items + notes): `docs/audits/g2_bailey_b1_r5_claude.md` (`c9fd1109b04b6b5e3db8f8c3a2ad054a37fa22e14a175b43017269f77fb29e6a`)
+  - **Open Round 5 findings (0 blockers; stopping at the 5-round cap per `AGENTS.md`):**
+    1. `inst:1100-1108`: use `systemctl show --property=ActiveState` (not `is-active`) for the `delete` stopped-unit guard and continue only when both `user@<uid>.service` and `user-<uid>.slice` explicitly report `inactive` or `failed` (so timeouts/D-Bus errors/`deactivating` never read as stopped).
+    2. `inst:1093-1111`: poll both `user@<uid>.service` and `user-<uid>.slice` for ~10 s after `systemctl stop`, sending `SIGKILL` only if still up, then polling again (avoids racing `user-runtime-dir@<uid>.service` teardown).
+    3. `inst:1031-1036`: in `_nft_delete_if_present`, if `nft list table inet egress` succeeds and the set isn't in it (after a B1 rollback), treat the element as absent so `delete` exits 0 without `nft_delete_*_failed` errors; update rollback test stub to drop sets.
+    - Plus R5 notes (keep `uid` in `render_egress_bailey` for `deleting` rows while omitting `p_st`; set `started_anything = True` before `enable-linger` in `cmd_start`; check `b1-deadman.service` and `set bailey_uids` in `b1_build.sh cancel`).
+  - **Notes for Royal chat inspection:**
+    - Confirm R1 item 5 (`stop`/`delete` keeps reduced `front.json` rather than restoring a removed user's route to a freed port).
+    - Pre-deploy checks on AMDServer (per R5): run `create`, `stop`, `start`, and `delete` confirming `gatehouse-front.service`'s `MainPID` changes each time; delete a running instance to exercise slice teardown; verify pinned Quadlet handles spaces in unquoted `Volume=` lines (`User Avatars`).
+  - **Next:** Stopped at the 5-round cap per `AGENTS.md` (`personal-agent.service` remains off) and returning B0 (`a9a70ea8` / `e4fbb4c8`) and B1 (`84f8c392`) to Royalty for inspection and go on whether to apply the 3 small R5 should-fix items in a follow-up diff.
+
 - **2026-12-30 (B1 complete — clean LGTM in Round 3, reviewed commit `2068b8dc`):** Implemented all Bailey Step B1 scripts, templates, nftables patch/include, relay, and offline tests (`castle/bailey/b1/*`, `castle/bailey/tests/test_b1.py`) with all Round 5 `ANSWERS.md` items, owner constants (`MAX_INSTANCES = 4`, `SPM_MAX_TOKENS_CAP = 1024`), and 3 D6 review rounds (R1 Claude Opus `Not ready` -> R2 Hermes `LGTM with changes` -> R3 Hermes clean **`LGTM`**):
   - **Reviewed commit:** `2068b8dc` (tip commit adds only `docs/audits/g2_bailey_b1_r3_hermes.md` and this `HANDOFF.md` entry; zero code changes since `2068b8dc`).
   - **SHA-256 of every B1 file reviewed and to be installed (all verified with `sha256sum`):**
