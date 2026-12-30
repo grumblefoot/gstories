@@ -210,7 +210,8 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     `nobility/CONTRACT_state_file.md` Interface 2; `unreviewed` is `true` if `unreviewed` OR
     `installing` exists, or if `last-run.json` is malformed).
   - `front_closed`: `<bool>` (M3, N7: `true` if `/var/lib/gs-front/closed` exists on AMDServer;
-    emitted by W1.1 `gsmon-status`, falling back to `true` on error).
+    emitted by W1.1 `gsmon-status` — next increment replaces `os.path.lexists` with `os.lstat`
+    treating only `FileNotFoundError` as absent so disk errors fail closed to `true`; N-e).
   - `heat_guard`: `{ "tripped": <bool>, "trip_reason": <"gpu_junction"|"gpu_mem"|null>,
     "trip_slot": <2-hex|null>, "trip_peak_c": <int|null>, "trip_at": <UTC|null>,
     "cpu_high_60s_at": <UTC|null>, "last_sample_at": <UTC|null> }`.
@@ -293,9 +294,9 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
         after new `boot_id` → alert, and if armed (and no valid hold), latch `front_door = "close"`.
     - For `drop_service` and `kernel_mcast`: treat rises as events that close automatically on the
       next pull without a rise; deliver `drop_service` as a 4-hour summary and do NOT let
-      `drop_service`, `kernel_mcast`, or `steward_update_overdue` (S1) latch `front_door` or block
-      `update_gate`.
-  - **Thresholds & alert closing (R2-S3, R3-S4, Note 4, S1, S2):** Raise alerts on: any
+      `drop_service`, `kernel_mcast`, `steward_update_overdue`, or `update_failed` (S1, F4) latch
+      `front_door` or block `update_gate`.
+  - **Thresholds & alert closing (R2-S3, R3-S4, Note 4, S1, S2, F2–F4):** Raise alerts on: any
     `required_units` entry not `active`; `len(gpus) != 2` (`gpu_count_mismatch`); `root_used_pct >=
     85` or `models_used_pct >= 90` or `mem_used_pct >= 90`; `sensors_ok == false`; `time_sync.synced
     == false` or `|offset_ms| > 1000`; `tailscale.online == false`; `kernel_errors` delta > 0
@@ -309,25 +310,37 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     enabled) `hashes.generated_at` is `null` or `> 108000` s (30 h) old (`hashes_stale`);
     `hashes.perm_checks_ok == false` (latches `front_door = "close"`, `bucket_p_mismatch`); (once
     WG enabled) `/var/lib/gs-watch/data/gatehouse/last_cycle_at` missing or `> 600` s (10 min) old
-    (`gh_collector_stale`, blocks `HEARTBEAT: all_green`); `state_file_perm_bad` if W7's `fstat`
-    check before renaming `state.json` sees `st_gid != gs-steward` (S6); **silent-steward and
-    containment alerts (M7, S1, S2):**
-    - `steward_update_overdue` (**non-blocking**, listed with `drop_service`/`kernel_mcast` so it
-      never blocks `update_gate` or flaps; S1): armed by root-owned `steward_armed_at` (UTC or
-      `null`) in `/etc/gs-watch/config.json`; fires when `steward_armed_at` is non-null,
-      `max(update.run_finished_at, steward_armed_at)` is `> 8 days` (`> 691200` s) before
-      `status.generated_at` (`null` `run_finished_at` counts as old), AND `update_gate` has been
-      `"clear"` continuously for `>= 7 days` (`>= 604800` s, tracked via `gate_clear_since` in
-      `/var/lib/gs-watch/data/`); runbook includes checking aiserver-side
-      `/var/lib/gs-steward/unreviewed`;
-    - `containment_stfront_still_up` (S2): `front_door == "close"` latched and
-      `units["stfront"].active ∈ {"active", "activating", "reloading", "deactivating"}` on the
-      first fresh pull whose `status.generated_at` is `> 60` s after the emit time;
-    - `containment_unit_still_up unit=<key>` (S2): `unit_actions[key] == "stop"` emitted and
-      `units[key].active ∈ {"active", "activating", "reloading", "deactivating"}` on the first
-      fresh pull whose `status.generated_at` is `> 60` s after the emit time;
-    - `containment_mark_missing` (S2): `front_door == "close"` latched and `front_closed == false`
-      on that same pull (`status.generated_at` `> 60` s after the emit time).
+    (`gh_collector_stale`, blocks `HEARTBEAT: all_green`); `state_file_perm_bad` /
+    `state_file_schema_invalid` if W7's pre-rename `fstat` or strict-validator check fails (S6,
+    N-c); `config_invalid_steward_armed_at` if `steward_armed_at > now_utc + 60` s (F2);
+    **silent-steward, update-failure, and containment alerts (M7, S1, S2, F2–F4):**
+    - `steward_update_overdue` (**non-blocking**, listed with `drop_service`/`kernel_mcast`/
+      `update_failed` so it never blocks `update_gate` or flaps; S1, F2): armed by root-owned
+      `steward_armed_at` (UTC or `null`) in `/etc/gs-watch/config.json`; fires when
+      `steward_armed_at` is non-null, the reference timestamp (`steward_armed_at` alone when
+      `update.run_finished_at` is `null`, else `max(update.run_finished_at, steward_armed_at)`) is
+      `> 8 days` (`> 691200` s) before `status.generated_at`, AND `update_gate` has been `"clear"`
+      for `>= 7 days` (`>= 604800` s, tracked via `gate_clear_since` in `/var/lib/gs-watch/data/`,
+      resetting `gate_clear_since` ONLY after `update_gate` has been `"blocked"` for `> 2 hours` in
+      a row); once open, closes ONLY when `update.run_finished_at` is `<= 8 days` old or
+      `steward_armed_at` becomes `null` (gate changes must not close it); runbook includes checking
+      aiserver-side `/var/lib/gs-steward/unreviewed`;
+    - `update_failed result=<enum>` (**non-blocking**, listed with `drop_service`/`kernel_mcast`/
+      `steward_update_overdue`; F4): fires when `update.last_result` is any `failed_*` or
+      `refused_egress_inactive`, staying open until a later `ok_*` result;
+    - `containment_stfront_still_up` (S2, F3): evaluated on **every** fresh pull whose
+      `status.generated_at` is `> 60` s after the **first** emission of the `front_door == "close"`
+      latch while latched; fires if `units["stfront"].active ∈ {"active", "activating", "reloading",
+      "deactivating"}` and closes when false on a fresh pull or when the latch is cleared;
+    - `containment_unit_still_up unit=<key>` (S2, F3): evaluated on **every** fresh pull whose
+      `status.generated_at` is `> 60` s after the **first** emission of the `unit_actions[key] ==
+      "stop"` latch while latched; fires if `units[key].active ∈ {"active", "activating",
+      "reloading", "deactivating"}` and closes when false on a fresh pull or when the latch is
+      cleared;
+    - `containment_mark_missing` (S2, F3): evaluated on **every** fresh pull whose
+      `status.generated_at` is `> 60` s after the **first** emission of the `front_door == "close"`
+      latch while latched; fires if `front_closed == false` and closes when `front_closed == true`
+      on a fresh pull or when the latch is cleared.
 
 - **W-R9 (ntfy, Unix-socket publish, tailnet-only HTTP, de-dup, and heartbeat — R2-B4, R2-S2):**
   - Self-hosted `ntfy` on aiserver runs under system account `ntfy` with
@@ -519,10 +532,12 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 
 - **W-R15 (State file, latches, `unit_actions` precedence, and Royalty export):**
   - After every pull cycle (including failed SSH or stale pulls), `gs-watch` atomically writes
-    `/var/lib/gs-cells/watcher-state/state.json` (calling `fchmod(fd, 0o640)` on the open temp fd
-    before rename inside the `gs-watch:gs-steward 2750` setgid dir, then `fstat(fd)` to verify
-    `st_gid == gs-steward` — if that fails, do NOT rename and raise `state_file_perm_bad`; M2, S6)
-    per the frozen `nobility/CONTRACT_state_file.md`, enforcing:
+    `/var/lib/gs-cells/watcher-state/state.json` (validating the serialized bytes against the
+    strict contract validator before rename, calling `fchmod(fd, 0o640)` on the open temp fd inside
+    the `gs-watch:gs-steward 2750` setgid dir, and calling `fstat(fd)` to verify
+    `st_gid == gs-steward` — on any failure, unlink the temporary file, do NOT rename, and raise
+    `state_file_schema_invalid` or `state_file_perm_bad`; M2, S6, N-c) per the frozen
+    `nobility/CONTRACT_state_file.md`, enforcing:
     1. **Host-level trigger latch:** any armed host-level trigger outside a valid Interface 4 hold
        and outside the `update_active` exemptions (W-R8) latches `front_door = "close"` with one
        compact lowercase `latch_id` per `(reason, category)`
@@ -542,11 +557,14 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
        `spm-proxy`, `spm-engine`, `llm-chat`, `llm-embed`) that is **also in `required_units`**
        (S4) reports `"failed"` or `"inactive"` on **two consecutive fresh, valid pulls**. (To close
        the front door by hand without automation reopening it, the owner runs
-       `/usr/local/sbin/gs-stop-front`; S4.)
-  - `gs-watch` atomically writes a numbers-only copy of the latest validated status + open fixed
-    alert codes + active `latch_id`s (never raw exception strings) to
-    `/var/lib/gs-cells/export/latest_status.json` (`gs-watch:gs-watch 0644`, directory
-    `gs-watch:gs-watch 0755`), readable by `osmon`, writable only by `gs-watch`.
+       `/usr/local/sbin/gs-stop-front`; while `stfront` stays in `required_units`, this raises the
+       required-unit alert and blocks `update_gate` until reopened or removed from
+       `required_units`; S4, N-g.)
+  - **Only after `state.json` is atomically renamed** (N-b), `gs-watch` atomically writes a
+    numbers-only copy of the latest validated status + open fixed alert codes + active `latch_id`s
+    (never raw exception strings; a latch is shown as cleared ONLY if the `state.json` rename
+    succeeded) to `/var/lib/gs-cells/export/latest_status.json` (`gs-watch:gs-watch 0644`,
+    directory `gs-watch:gs-watch 0755`), readable by `osmon`, writable only by `gs-watch`.
 
 - **W-R16 (aiserver self-watch):**
   - A daily root timer on aiserver at **04:00 local time** (`Persistent=true`,
@@ -650,7 +668,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 | ID | Proves | What must be observed |
 |---|---|---|
 | W-C1 | W-R8, W-R9 | Each threshold (unit down, `gpu_count_mismatch`, disk/mem, time offset, tailscale offline, kernel error from `_TRANSPORT=kernel` only, `cpu_high_60s_at` closing after 1 h, `heat_guard_stale`, `status_stale`, `hashes_stale`) fires on a synthetic test value and reaches the owner's phone via ntfy with fixed words only. |
-| W-C2 | W-R8, W-R10, W-R13, W-R15 | Stopping a `required_units` unit (two fresh pulls → `"restart"`, while a unit not in `required_units` gets no `"restart"`; S4), `front_closed == true` suppressing `stfront` restart (S7), raising a drop counter (`drop_service`, `drop_other`, `forward`, `spm` subuid `200000-265535` → `drop_service`, `st` multicast join → `kernel_mcast` with `drop_other == 0`, >6 pkt/min still drops in `egress.nft`), flushing `table inet egress` (`egress_rules_active == false` → `live_rules_mismatch` within ~20 min / one status+pull cycle), changing a hashed file in P, U (during and outside an update window), and S (`s_st_perms` stops only `sillytavern`; `s_stfront` emits `front_door = "close"` with `front_door_reason = "stfront_s_mismatch"` and NEVER `unit_actions["stfront"] = "stop"`; `spm-postgres` never appears in `unit_actions`; S7), and changing a live egress rule each produce the exact expected alert and latched state-file word; a subsequent clean pull does NOT unlatch `front_door = "close"` or emit `"restart"` for `stfront`; `steward_update_overdue` neither blocks `update_gate` nor flaps and fires on `run_finished_at == null` after `steward_armed_at + 8 days` with 7 continuous clear days (S1, S7); `containment_stfront_still_up` (for `active`/`activating`/`reloading`/`deactivating`), `containment_unit_still_up`, and `containment_mark_missing` fire on the first fresh pull with `status.generated_at > emit_time + 60s` (S2, S7); `state_file_perm_bad` fires if `fstat` sees wrong `st_gid` (S6); an Interface 4 hold suppresses all latches without hiding `change_window` alerts; a generated lowercase `latch_id` passes `unlatch.json` validation and clears exactly that one latch. |
+| W-C2 | W-R8, W-R10, W-R13, W-R15 | Stopping a `required_units` unit (two fresh pulls → `"restart"`, including a second `llm-chat@*` enabled profile that has failed, while a unit not in `required_units` gets no `"restart"`; S4, F1), `front_closed == true` suppressing `stfront` restart (S7), raising a drop counter (`drop_service`, `drop_other`, `forward`, `spm` subuid `200000-265535` → `drop_service`, `st` multicast join → `kernel_mcast` with `drop_other == 0`, >6 pkt/min still drops in `egress.nft`), flushing `table inet egress` (`egress_rules_active == false` → `live_rules_mismatch` within ~20 min / one status+pull cycle), changing a hashed file in P, U (during and outside an update window), and S (`s_st_perms` stops only `sillytavern`; `s_stfront` emits `front_door = "close"` with `front_door_reason = "stfront_s_mismatch"` and NEVER `unit_actions["stfront"] = "stop"`; `spm-postgres` never appears in `unit_actions`; S7), and changing a live egress rule each produce the exact expected alert and latched state-file word; a subsequent clean pull does NOT unlatch `front_door = "close"` or emit `"restart"` for `stfront`; `steward_update_overdue` neither blocks `update_gate` nor flaps, fires on `run_finished_at == null` after `steward_armed_at + 8 days` with 7 clear days, does not reset `gate_clear_since` on a `< 2 h` block, does not falsely resolve on a gate block once open, and future `steward_armed_at > now + 60 s` alerts `config_invalid_steward_armed_at` (S1, S7, F2); `update_failed` fires on `failed_*`/`refused_egress_inactive`, does not block `update_gate`, and clears only on `ok_*` (F4); `containment_stfront_still_up` (for `active`/`activating`/`reloading`/`deactivating`), `containment_unit_still_up` (including after a reboot while latched), and `containment_mark_missing` evaluate on every fresh pull with `status.generated_at > first_emit + 60s` and close only when cleared or false (S2, S7, F3); `state_file_perm_bad` / `state_file_schema_invalid` unlink the temp file and keep `latest_status.json` from showing a latch as cleared (S6, N-b, N-c); an Interface 4 hold suppresses all latches without hiding `change_window` alerts; a generated lowercase `latch_id` passes `unlatch.json` validation and clears exactly that one latch. |
 | W-C3 | W-R8 | Stopping the pull (or freezing `status.json` `generated_at`) for 60 minutes raises `pull_missed`. |
 | W-C4 | W-R6, W-R8 | An oversize (>16 KB) or malformed `status.json` (or missing hash category after W4) is refused with a fixed-code alert (no raw exception text) and latches `front_door = "close"`; a hung/garbage `spm` user D-Bus clamps cleanly to `spm-postgres` `failed` without poisoning `status.json`. |
 | W-C5 | W-R2, W-R6 | `sshd -T -C user=gsmon,addr=<aiserver>` and `user=amdserveradmin,addr=<aiserver>` both show expected settings; `gsmon` from any other address is refused; `ssh gsmon@ 'id'`, shell, TCP/streamlocal forward, and unknown commands return 0 bytes and non-zero exit; `gsmon` has no `sudo`, no `systemd-journal`, and zero outbound/loopback access. |
@@ -715,9 +733,10 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
    before W7 or S4 code is built.
 2. **Gatehouse drop bucket (WG / G1):** Decided (`nobility/watcher/ANSWERS.md`, 2026-12-30):
    `gh-home` and `gh-front` count in `drop_service`; `gh-watcher` counts in `drop_other`.
-3. **Next watcher code increment notes (from v0.8 review):** Reject unknown keys in `gsmon-status`'s
-   `last-run.json` parser (W1.1 gap), and follow N3 (`cgroup.procs`, `/usr/` + `(deleted)` match,
-   byte/time cap) for any `/proc/<pid>/maps` scan.
+3. **Next watcher code increment notes (from v0.8 & v0.9 reviews):**
+   - Reject unknown keys in `gsmon-status`'s `last-run.json` parser (W1.1 gap).
+   - Align `gsmon-status`'s `llm-chat@*` discovery with Contract §1.3 / F1 (active/activating/reloading/deactivating first, else single enabled instance).
+   - Replace `os.path.lexists` with `os.lstat` (treating only `FileNotFoundError` as absent) for `front_closed`, `unreviewed`, and `installing` so disk errors fail closed to `true` (N-e).
 
 ## 9. Found on the live box (DNA discovery log)
 
@@ -730,19 +749,25 @@ from this repo alone (including `p_egress_live` digest before/after an `nftables
 
 ## 10. Changelog
 
-- `0.10` (2026-12-30): Aligned with `CONTRACT_state_file.md` v0.9 (royal D6 review S1–S7 and notes
-  N1–N10, `docs/audits/contract_state_file_0.8_review_claude.md`): made `steward_update_overdue`
-  non-blocking and defined it via `steward_armed_at` + 7-day `gate_clear_since` + null-as-old (S1);
-  added `containment_unit_still_up` and `containment_mark_missing` and widened
-  `containment_stfront_still_up` to `{active, activating, reloading, deactivating}` using
-  `status.generated_at > emit_time + 60s` (S2); aligned front-door reopen order (S3); restricted
-  `"restart"` to `required_units` and noted `gs-stop-front` hand-close (S4); added `fchmod 0640` +
-  `fstat` `st_gid` check + `state_file_perm_bad` (S6); expanded W-C2 and W-C9 checks (S7); updated
-  `front_closed` W-R5 wording, kept `gsmon-hash && gsmon-status` chained in `s_st_perms` add-user
-  flow, added W4 `timeout 120` discovery item, noted `s_spm` runbook for `spm-postgres`, golden
-  `state.json` examples for W7, and W1.1 unknown-key/N3 follow-ups (N2, N3, N7, N9, N10). Also
-  records two `0.9`/W1.1 items omitted from the `0.9` entry: 5→10-minute `20-gsmon.conf` dead-man
-  (W-R2) and always-present `gatehouse-*` `not-found` keys (W-R5).
+- `0.10` (2026-12-30): Aligned with `CONTRACT_state_file.md` v0.9 (royal D6 review S1–S7, notes
+  N1–N10, and Round 1 D6 findings F1–F4, N-a–N-g, `docs/audits/contract_state_file_0.9_r1_claude.md`):
+  made `steward_update_overdue` and `update_failed` non-blocking, defined `steward_update_overdue`
+  via `steward_armed_at` (alerting if `> now + 60 s`) + `gate_clear_since` (reset only after `> 2 h`
+  blocked, never falsely resolved by gate changes) + `null` using `steward_armed_at` alone (S1, F2,
+  F4); added `containment_unit_still_up` and `containment_mark_missing` and widened
+  `containment_stfront_still_up` to `{active, activating, reloading, deactivating}` evaluated on
+  every fresh pull with `status.generated_at > first_emit + 60 s` until false or cleared (S2, F3);
+  aligned front-door reopen order including hand-close skip and `state.json`-before-export rename
+  order (S3, N-a, N-b); restricted `"restart"` to `required_units` and noted `gs-stop-front`
+  hand-close side effect (S4, N-g); aligned `llm-chat@*` per-purpose rule (stop all loaded, restart
+  single enabled, status/scan active-like else enabled; S5, F1); added pre-rename strict validation
+  + `fchmod 0640` + `fstat` `st_gid` check + temp unlink on failure (S6, N-c); expanded W-C2 and
+  W-C9 checks (S7, F1–F4); updated `front_closed` W-R5 wording, kept `gsmon-hash && gsmon-status`
+  chained in `s_st_perms` add-user flow, added W4 `timeout 120` discovery item, noted `s_spm`
+  runbook for `spm-postgres`, golden `state.json` examples for W7, and W1.1 unknown-key / `lstat` /
+  `llm-chat@*` follow-ups (N2, N3, N7, N9, N10, N-d, N-e, N-f). Also records two `0.9`/W1.1 items
+  omitted from the `0.9` entry: 5→10-minute `20-gsmon.conf` dead-man (W-R2) and always-present
+  `gatehouse-*` `not-found` keys (W-R5).
 
 - `0.9` (2026-12-30): Aligned with `CONTRACT_state_file.md` v0.8 (Steward review M1–M8) and E8 rev
   0.13: removed `spm-postgres` from `unit_actions` and restricted `stfront` in `unit_actions` to
