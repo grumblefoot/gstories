@@ -3,6 +3,16 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: owner's go to BUILD W2
+
+**Owner: go for W2**, built on your branch per SPEC v0.11 section 7: the `gs-watch` account, the
+`root:gs-watch 0750` parent, the key made inside it, the 15-minute pull job, 16 KB cap, freshness and
+strict schema check, 30-day history, and the missed-pull alert (logged until W3). Tests run offline
+against captured `gsmon-dump` output; nothing touches AMDServer or aiserver's system state. W2 sets up
+an account on aiserver, so its install runs through the owner's root route: deliver it as a script with
+`apply`/`check`/`rollback`. Flow: Hermes for early rounds; **the final round is `claude-goldfish`** (root
+install, SSH key), brief naming `docs/reviewers/security-architect.md`. Return as before.
+
 ## 2026-12-30: contract v1.0 FROZEN; merged into `main`
 
 **Owner:** hash check passed and v1.0 frozen (contract `22fc372d…0950`, golden examples `440d9c2d…33ab`,
