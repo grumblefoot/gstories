@@ -1,0 +1,31 @@
+[Unit]
+Description=gstories Watcher (gs-watch) 10-minute pull liveness check
+
+[Service]
+Type=oneshot
+User=gs-watch
+Group=gs-watch
+ExecStart=/usr/local/lib/gs-watch/gs-watch-liveness
+TimeoutStartSec=30s
+MemoryMax=64M
+TasksMax=8
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+InaccessiblePaths=/var/lib/gs-watch/ssh
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/etc/gs-watch /var/lib/gs-watch/data /usr/local/lib/gs-watch
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=gs-watch-liveness
+

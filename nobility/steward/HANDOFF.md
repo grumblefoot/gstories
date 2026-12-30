@@ -17,6 +17,136 @@ No shell, no ntfy token. Results show in the watcher's next status pull.
 
 ## Where things stand
 
+### S1 build complete (2026-12-30, Steward chat — Antigravity/Gemini)
+
+- **Status:** Increment **S1** built on `steward_spec_and_handoff` per `SPEC.md` v0.10, `PLAN.md`
+  v0.9, and frozen `CONTRACT_state_file.md` v1.0 — **Claude Opus D6 clean `LGTM` (Round 5)**.
+  **Nothing has touched AMDServer** (royal chat deploys S1 with W1 in an owner Titan window after
+  inspection and deploy go).
+- **Reviewed commit:** `xukvswrv` / `92578d4b` (`steward_spec_and_handoff`; tip differs only by
+  adding `docs/audits/steward_s1_r5_claude.md` and recording the final verdict here).
+- **Installable & reviewed files (SHA-256s):**
+  - [`amdserver/e8/h1/gs-update`](../../amdserver/e8/h1/gs-update) — `sha256: 72187d3e1571259bf205c5f63b9c9b34db6f8d252e9e81d0f4e0397b209df7f2`
+  - [`amdserver/e8/s1_gs_update_deploy.sh`](../../amdserver/e8/s1_gs_update_deploy.sh) — `sha256: e195befb427ed143b38c4ac1ca8c8932a03cd24d97edbea4d96cb7dab1a989de`
+  - [`nobility/steward/tests/test_s1.py`](tests/test_s1.py) — `sha256: c4dd2b578521f6cdf434da7132df8935c224b70dc138616bdf1adf989b32a0c3`
+- **Tests:**
+  - Command: `bash -n amdserver/e8/s1_gs_update_deploy.sh && /usr/bin/python3 -B -m unittest -v nobility/steward/tests/test_s1.py`
+  - Result: **26 tests PASS** (`0.141s`), including direct wire-compatibility check against Watcher
+    W1's `gsmon-status.collect_update()`.
+- **Review trail (`docs/audits/`):**
+  - Round 1 (Hermes Goldfish): [`docs/audits/steward_s1_r1_hermes.md`](../../docs/audits/steward_s1_r1_hermes.md) — `LGTM with minor notes` (0 blockers).
+  - Round 2 (Claude Opus D6): [`docs/audits/steward_s1_r2_claude.md`](../../docs/audits/steward_s1_r2_claude.md) — `LGTM with minor notes` (0 blockers; Notes 1–3, 5–10 applied).
+  - Round 3 (Claude Opus D6): [`docs/audits/steward_s1_r3_claude.md`](../../docs/audits/steward_s1_r3_claude.md) — `LGTM with minor notes` (Notes A, B, C, E applied).
+  - Round 4 (Claude Opus D6): [`docs/audits/steward_s1_r4_claude.md`](../../docs/audits/steward_s1_r4_claude.md) — `LGTM with minor notes` (all code notes resolved; docstring, signal tests, and interim clearing warning below added for Round 5).
+  - Round 5 (Claude Opus D6): [`docs/audits/steward_s1_r5_claude.md`](../../docs/audits/steward_s1_r5_claude.md) — **clean `LGTM`**.
+- **Interim owner-only mark-clearing warning (Claude R3 Note D / R4 Note 1; applies until W4 Interface 3 lands):**
+  > Before clearing, confirm no `dnf` or `rpm` process is running. If `/var/lib/gs-update/installing`
+  > exists, with or without `/var/lib/gs-update/unreviewed`, check `dnf history info last` and
+  > `journalctl -t gs-update`, and finish or undo the transaction first.
+- **Notes for Royalty / Owner / Watcher:**
+  1. **Contract §2.2 stricter interrupted-install rule (confirm with owner/Royalty):** On an
+     interrupted offline install (1800 s timeout, signal kill `install_rc < 0`, or failed second
+     `rpm -qa`), S1 writes `unreviewed` and `last-run.json` (`failed_install`) AND **leaves
+     `/var/lib/gs-update/installing` in place** so Interface 3 warns the owner to finish/undo the
+     transaction (Contract §3.2 already checks `installing` regardless of `unreviewed`).
+  2. **Watcher chat heads-up (from Claude R2):** W1's `gsmon-status:520` still falls back to
+     `llm-chat@hauhau.service`, whereas Contract v1.0 §1.3 forbids guessing `hauhau`.
+  3. **S3 note (from Claude R4 Note 4):** Worst-case download (3000 s) + install (1800 s) + grace
+     (300 s) totals 5100 s vs `SPEC.md`'s 3900 s SSH timeout (fails closed to aiserver `unreviewed`);
+     revisit when building S3.
+
+### SPEC v0.10 & PLAN v0.9 alignment update (2026-12-30, Steward chat — Antigravity/Gemini)
+
+- **Status:** All four Contract v0.9 alignment items folded into `SPEC.md` **v0.10** and `PLAN.md`
+  **v0.9** (per `ANSWERS.md`, 2026-12-30), reviewed by **Hermes Goldfish Round 1** under the
+  build-chat flow (`docs/reviewers/security-architect.md`). **No code has been built or deployed.**
+- **Reviewed commit:** `urqzlxkr` / `9ff1fd7a` (`steward_spec_and_handoff`; tip differs only by
+  adding the review report and this hand-off entry).
+- **Reviewed file SHA-256s:**
+  - [`nobility/steward/SPEC.md`](SPEC.md) **v0.10** — `sha256: 4f700486ece0aad35c6f66fd427707ece03d0c84c4346c27cf0e114fa07cfbf1`
+  - [`nobility/steward/PLAN.md`](PLAN.md) **v0.9** — `sha256: 587248487bd07381591f9ec6562f7289198fdfd10a94ffcbfb2dc716a096039e`
+- **Tests:** N/A (spec/plan text update only; stale-token grep confirmed zero leftover `llm-chat@hauhau` rules, `0o027`, `.claude/agents/security-architect.md`, or pending-E8 claims).
+- **Review report:** [`docs/audits/steward_spec_0.10_r1_hermes.md`](../../docs/audits/steward_spec_0.10_r1_hermes.md)
+  (brief: [`docs/audits/steward_spec_0.10_review_brief.md`](../../docs/audits/steward_spec_0.10_review_brief.md)) —
+  verdict: **`LGTM with minor notes`** (all 5 items **PASS**, 0 blocking findings).
+  - *Minor note 1 (cosmetic, deferred to preserve reviewed hashes):* `SPEC.md:63` (§2 item 5) still
+    says "pending v0.8 reconciliation and owner freeze as v1.0" rather than "pending owner freeze as
+    v1.0".
+  - *Minor note 2 (operational observation, no change requested):* `gs-svc restart llm-chat` exit
+    `83` on `!= 1` enabled profiles consumes the 24 h budget per Decision 2 (only `77`/`78`/`79`
+    refund), which avoids looping on a misconfigured host until the owner fixes the profile state.
+- **Remaining gates before S1:** Owner freezes `nobility/CONTRACT_state_file.md` as **v1.0** (with
+  golden `state.json` examples), verifies the `SPEC.md` v0.10 / `PLAN.md` v0.9 hashes above, and
+  gives the **go** for increment S1.
+
+### Contract v0.9 fit confirmation (2026-12-30, Steward chat — Antigravity/Gemini)
+
+- **Verdict: FITS (ready for owner v1.0 freeze).** Reviewed `nobility/CONTRACT_state_file.md` v0.9 on
+  `watcher_spec_and_contract` (`50014d7f` / `totmpplm`,
+  `sha256: c46b61fc6fe39100fb0b5944b75ee43fcb92f0c1a8f05c4fa140b9c0c7ace66e`) against Steward
+  [`SPEC.md`](SPEC.md) v0.9, [`PLAN.md`](PLAN.md) v0.8, E8 rev 0.14, and [`ANSWERS.md`](ANSWERS.md).
+  All four interfaces (paths, permissions, schemas, exit codes, stdout words, lock/mark ordering,
+  and post-install `gsmon` refresh) fit with zero mismatches.
+- **Owner N1 (approved in `ANSWERS.md`):** Confirmed. `gs-svc stop llm-chat` stops every loaded
+  `llm-chat@*.service`; `gs-svc restart llm-chat` restarts the single enabled `llm-chat@*.service`
+  instance (refusing if not exactly one enabled, never guessing `hauhau`); `gs-update`'s `(deleted)`
+  scan uses the same §1.3 active/enabled rule.
+- **Confirmation of "Pending before v1.0" item 3 (a)–(e):**
+  - **(a) R2-2 (invoke `gs-stop` / `gs-stop-front` on every new `generated_at` while latched without
+    checking unit state first):** **Confirmed** — already required in `SPEC.md` ST-R14 and ST-R15;
+    both wrappers are idempotent on already-stopped units.
+  - **(b) N-f / N5 (suppress `spm-proxy` restarts while `spm-engine` is stopped at its 24 h limit or
+    latched `"stop"`):** **Confirmed** — Steward will proactively skip `spm-proxy` restarts without
+    SSH whenever `unit_actions["spm-engine"] == "stop"` or `spm-engine` is at its 24 h limit in
+    `restarts.json`.
+  - **(c) N7 (act within 60 s of a new `state.json`):** **Confirmed** — already satisfied by
+    `gs-steward-act.path` (`PathChanged=/var/lib/gs-cells/watcher-state/state.json`), priority order
+    (`close` → `stop` → `restart`), and re-reads before each action and before exit (`SPEC.md`
+    ST-R16).
+  - **(d) N6 (set `steward_armed_at` in `/etc/gs-watch/config.json` as part of S4 deploy/check):**
+    **Confirmed** — S4's root-route script (`aiserver/steward/gs_steward_s4.sh`) will set
+    `steward_armed_at` to current UTC on `apply`/`check` and reset it to `null` on
+    `disarm`/`rollback`.
+  - **(e) R3 Note 5 (honour `front_door == "close"` and ignore `"restart"` on combined inputs in the
+    v1.0 golden examples):** **Confirmed** — already matches `SPEC.md` ST-R14 / ST-R16 and `PLAN.md`
+    S4 check 3 (`ST-C11`). For v1.0 golden examples, a `state.json` with valid structural/cross-field
+    fields combining `front_door == "close"` with a `"restart"` entry is treated as valid for
+    containment (honour `close` and any `"stop"` entries; ignore `"restart"` entries), while
+    `source_status_at == null` cross-field violations (N4) and `"stfront": "stop"` (M1) remain strict
+    rejections.
+- **Steward-side SPEC/PLAN alignment items to fold in with S1–S4 (no contract edits needed):**
+  1. `llm-chat@*` discovery per Owner N1 (`SPEC.md` ST-R6, ST-R7, ST-R10; `PLAN.md` S1, S2).
+  2. Exact `gid == gs-steward` and `(st_mode & 0o7777) == 0o640` predicate (S6) plus `source_status_at`
+     cross-field checks (N4) in `SPEC.md` ST-R13 / `ST-C10`.
+  3. Proactive `spm-proxy` restart suppression when `spm-engine` is latched `"stop"` or at its 24 h
+     limit (N-f/N5) in `SPEC.md` ST-R15 / `ST-C12`.
+  4. `steward_armed_at` management in `PLAN.md` S4 (`apply`/`check`/`disarm`/`rollback`; N6).
+- **Remaining gates before starting S1:**
+  1. **Closed:** E8 rev 0.14 (`installing` mark in update-drift relaxation) is in (`ANSWERS.md`).
+  2. **Owner:** Freeze `nobility/CONTRACT_state_file.md` as **v1.0** (with golden `state.json`
+     examples), verify the `SPEC.md` / `PLAN.md` hashes below, and give the **go** for increment S1.
+
+### Progress update (2026-12-30, Steward chat — Antigravity/Gemini)
+
+- **Spec and build plan complete — Claude Opus D6 clean `LGTM` on v0.9/v0.8 (aligned with `ANSWERS.md`, E8 rev 0.13, and Watcher Contract v0.7).** No code has been built or deployed.
+  - [`nobility/steward/SPEC.md`](SPEC.md) **v0.9** (`sha256: 66e4ae11c9fd6efd88b6fb8b1cedc8b5914c6231b277f31c723c81e4ff75e17c`)
+  - [`nobility/steward/PLAN.md`](PLAN.md) **v0.8** (`sha256: 322965387997b8183fbdc1831f1712df08e7a9468891ab6e7526d186b57ec2f6`)
+  - [`docs/audits/contract_state_file_0.7_review_steward.md`](../../docs/audits/contract_state_file_0.7_review_steward.md) (`sha256: 3354f0985185c517ba36cf7a4889f2009ecb28aa1472dbd6782a1f976c12ad99`) — single authoritative Steward review of Watcher's `nobility/CONTRACT_state_file.md` v0.7 (`fits with changes`, 8 mismatches M1–M8).
+- **Approved decisions & E8 sign-off ([`ANSWERS.md`](ANSWERS.md), 2026-12-30):**
+  - All 5 owner decisions in `SPEC.md §8` approved as written (`spm-postgres` excluded, 1 restart/24 h with refusal refunds + fresh-status-guarded stop-at-limit, Sunday 04:00 weekly update, no auto-reboot/restart, Option A package-list delivery).
+  - Royal sign-off on both E8 edits accepted in **E8 rev 0.13** (`gs-update` stdout polling + `RuntimeMaxSec=3000`; `25-gsstew.conf` and `20-gsmon.conf` in bucket P). One additional small E8 H2 edit proposed for the royal chat before W4/S4: relaxing bucket-U update drift for `installing` as well as `unreviewed`.
+- **Audit trail (all in `docs/audits/`):**
+  - Gemini Carbon (High) internal pre-review → folded into v0.2.
+  - Hermes (`gufo-flash`): `LGTM with minor notes` (`docs/audits/steward_spec_0.2_review_hermes.md`).
+  - Claude Opus D6 (initial 5 rounds on v0.2–v0.6): `steward_spec_0.{2,3,4,5,6}_review_claude.md` → **clean `LGTM`** on v0.6/v0.5 (`steward_spec_0.6_review_claude.md`).
+  - Claude Opus D6 (post-alignment rechecks on v0.7–v0.9): `steward_spec_0.7_review_claude.md` (`Not ready`), `steward_spec_0.8_review_claude.md` (`LGTM with minor notes`), **`steward_spec_0.9_review_claude.md` (clean `LGTM`)**. *(Note: `claude-goldfish` runs in `--safe-mode` without a shell, so the owner verifies the `sha256sum` values above directly per Plan E rev 0.5 §8 gap 2.)*
+- **Remaining gates before starting S1 (follow-ups noted in `steward_spec_0.9_review_claude.md` §3):**
+  1. **Watcher chat:** resolve M1–M8 from [`docs/audits/contract_state_file_0.7_review_steward.md`](../../docs/audits/contract_state_file_0.7_review_steward.md) in `nobility/CONTRACT_state_file.md` (v0.8), including defining `source_status_at` as AMDServer's `status.json` `generated_at` (sending `null` + alert if >60 s ahead of aiserver's clock), then owner freezes as **v1.0**.
+  2. **Royal chat:** add "or `installing`" to E8 H2 update-drift relaxation (before W4 and S4).
+  3. **Owner:** verify the `SPEC.md` / `PLAN.md` / contract-review hashes above and give the **go** for increment S1 (deployed by the royal chat in an owner Titan window).
+
+### Baseline castle & aiserver state (unchanged)
+
 - **`gs-update` exists** on AMDServer (`/usr/local/sbin/gs-update`, repo `amdserver/e8/h1/gs-update`).
   What it does today:
   - holds a `flock` and refuses unless `egress-rules` is active;
