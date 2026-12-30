@@ -368,9 +368,16 @@ class TestInstLifecycleAndRound5(unittest.TestCase):
                     "linger": [],
                     "nft_c_fail": "none",  # none | pre | post | all
                     "nft_c_calls": 0,
+                    "nft_sets_removed": False,
+                    "nft_table_fail": False,
                     "fail_systemd_run_match": "",
                     "sleep_systemd_run_match": "",
                     "refuse_stop_unit": "",
+                    "show_fail_unit": "",
+                    "show_state_override": {},
+                    "slice_delay_polls": 0,
+                    "slice_needs_sigkill": False,
+                    "fail_enable_linger": False,
                     "hang_cmd": "",
                     "log": [],
                 }
@@ -428,9 +435,12 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             "st = load_st()\n"
             "if st.get('hang_cmd') == 'loginctl': time.sleep(5)\n"
             "act, acct = sys.argv[1], sys.argv[2]\n"
+            "st['log'].append(['loginctl', act, acct])\n"
+            "if act == 'enable-linger' and st.get('fail_enable_linger'):\n"
+            "  save_st(st); sys.exit(1)\n"
             "if act == 'enable-linger' and acct not in st['linger']: st['linger'].append(acct)\n"
             "if act == 'disable-linger' and acct in st['linger']: st['linger'].remove(acct)\n"
-            "st['log'].append(['loginctl', act, acct]); save_st(st)\n",
+            "save_st(st)\n",
             encoding="utf-8",
         )
         # systemctl (accurate ActiveState/MainPID/NRestarts, reset-failed, try-restart no-op on failed, --user tracking)
@@ -490,6 +500,26 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             "    st['front_pid'] = st.get('front_pid', 5000) + 1; save_st(st); sys.exit(0)\n"
             "  if 'is-active' in args:\n"
             "    save_st(st); sys.exit(0 if st['front_state'] == 'active' else 3)\n"
+            "if args[:1] == ['show']:\n"
+            "  u = args[1]\n"
+            "  if st.get('show_fail_unit') == u:\n"
+            "    save_st(st); sys.exit(1)\n"
+            "  if u in st.get('show_state_override', {}):\n"
+            "    print(f'ActiveState={st[\"show_state_override\"][u]}')\n"
+            "    save_st(st); sys.exit(0)\n"
+            "  if u.startswith('user-') and u.endswith('.slice'):\n"
+            "    if st.get('slice_needs_sigkill'):\n"
+            "      print('ActiveState=active'); save_st(st); sys.exit(0)\n"
+            "    if st.get('slice_delay_polls', 0) > 0:\n"
+            "      st['slice_delay_polls'] -= 1\n"
+            "      print('ActiveState=active'); save_st(st); sys.exit(0)\n"
+            "    print('ActiveState=inactive'); save_st(st); sys.exit(0)\n"
+            "  print(f'ActiveState={\"active\" if u in st[\"active_units\"] else \"inactive\"}')\n"
+            "  save_st(st); sys.exit(0)\n"
+            "if args[:1] == ['kill']:\n"
+            "  if st.get('slice_needs_sigkill') and '--signal=SIGKILL' in args:\n"
+            "    st['slice_needs_sigkill'] = False\n"
+            "  save_st(st); sys.exit(0)\n"
             "if args[:1] == ['start']:\n"
             "  u = args[1]\n"
             "  if u not in st['active_units']: st['active_units'].append(u)\n"
@@ -540,12 +570,21 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             "  if elem in st[sname]: st[sname].remove(elem)\n"
             "  save_st(st); sys.exit(0)\n"
             "if args[:4] == ['get', 'element', 'inet', 'egress']:\n"
+            "  if st.get('nft_sets_removed'): sys.exit(1)\n"
             "  sname, elem = args[4], int(re.search(r'\\d+', args[5]).group())\n"
             "  sys.exit(0 if elem in st[sname] else 1)\n"
             "if args[:4] == ['-nn', 'list', 'set', 'inet']:\n"
+            "  if st.get('nft_sets_removed'): sys.exit(1)\n"
             "  sname = args[5]\n"
             "  elems = ', '.join(str(x) for x in st[sname])\n"
             "  print(f'set {sname} {{ elements = {{ {elems} }} }}' if elems else f'set {sname} {{}}')\n"
+            "  sys.exit(0)\n"
+            "if args[:4] == ['-nn', 'list', 'table', 'inet']:\n"
+            "  if st.get('nft_table_fail'): sys.exit(1)\n"
+            "  if st.get('nft_sets_removed'):\n"
+            "    print('table inet egress {\\n  chain output {\\n    oifname \"lo\" accept\\n  }\\n}')\n"
+            "  else:\n"
+            "    print('table inet egress {\\n  set bailey_uids { type uid; }\\n  set front_ports { type inet_service; }\\n}')\n"
             "  sys.exit(0)\n"
             "if args[:4] == ['-nn', 'list', 'chain', 'inet']:\n"
             "  print('table inet egress {\\n  chain output {\\n    meta skuid @bailey_uids counter packets 0 bytes 0 drop\\n    oifname \"lo\" accept\\n  }\\n}')\n"
@@ -560,6 +599,7 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
         env = os.environ.copy()
         env["BAILEY_TEST_ROOT"] = str(fx["root"])
         env["BAILEY_TEST_FRONT_WAIT_S"] = "0.05"
+        env["BAILEY_TEST_DELETE_POLL_S"] = "0.15"
         env["PATH"] = f"{fx['bin']}:{env.get('PATH', '')}"
         if extra_env:
             env.update(extra_env)
@@ -799,6 +839,63 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             self.assertEqual(self._run_inst(fx, "delete", "u_eeeeeeee").returncode, 0)
             self.assertEqual(json.loads((root / "etc/bailey/instances.json").read_text())["instances"], [])
 
+            # 1b. B1.1 R5-1: systemctl show failure (D-Bus error/timeout) or 'deactivating' MUST count as running (fail-closed)
+            self.assertEqual(self._run_inst(fx, "create", "u_eeeeeeee").returncode, 0)
+            row = json.loads((root / "etc/bailey/instances.json").read_text())["instances"][0]
+            uid = row["uid"]
+            st = json.loads(fx["state"].read_text())
+            st["show_fail_unit"] = f"user-{uid}.slice"
+            fx["state"].write_text(json.dumps(st))
+            res_show_err = self._run_inst(fx, "delete", "u_eeeeeeee")
+            self.assertNotEqual(res_show_err.returncode, 0)
+            self.assertIn("instance_still_running", res_show_err.stderr)
+            self.assertTrue((root / f"etc/systemd/system/user@{uid}.service.d/bailey.conf").is_file())
+
+            # B1.1 R5 Note 1: while u_eeeeeeee is stuck in 'deleting', creating another user keeps u_eeeeeeee's uid in egress.bailey.nft
+            # (omitting its p_st), and inst check does NOT report extra_bailey_uid for it!
+            self.assertEqual(self._run_inst(fx, "create", "u_12345678").returncode, 0)
+            bailey_nft_text = (root / "etc/nftables/egress.bailey.nft").read_text()
+            self.assertIn(str(uid), bailey_nft_text)
+            self.assertNotIn(str(row["p_st"]), bailey_nft_text)
+            chk = self._run_inst(fx, "check")
+            self.assertNotIn(f"extra_bailey_uid:{uid}", chk.stdout)
+
+            # B1.1 R5-2a: slice delays 2 polls then stops cleanly -> delete succeeds WITHOUT sending SIGKILL
+            st = json.loads(fx["state"].read_text())
+            st["show_fail_unit"] = ""
+            st["slice_delay_polls"] = 2
+            log_before = len(st["log"])
+            fx["state"].write_text(json.dumps(st))
+            res_delay_ok = self._run_inst(fx, "delete", "u_eeeeeeee")
+            self.assertEqual(res_delay_ok.returncode, 0, res_delay_ok.stderr)
+            st_after = json.loads(fx["state"].read_text())
+            self.assertFalse(any("kill" in c for c in st_after["log"][log_before:]), "should not SIGKILL when slice stops during poll")
+
+            # B1.1 R5-2b: slice stays active until SIGKILL -> delete sends SIGKILL, polls again, and succeeds
+            st = json.loads(fx["state"].read_text())
+            st["slice_needs_sigkill"] = True
+            log_before = len(st["log"])
+            fx["state"].write_text(json.dumps(st))
+            res_kill_ok = self._run_inst(fx, "delete", "u_12345678")
+            self.assertEqual(res_kill_ok.returncode, 0, res_kill_ok.stderr)
+            st_after = json.loads(fx["state"].read_text())
+            self.assertTrue(any("kill" in c and "--signal=SIGKILL" in c for c in st_after["log"][log_before:]))
+
+            # B1.1 R5 Note 2: enable-linger failure during start still runs rollback (disable-linger + stop)
+            self.assertEqual(self._run_inst(fx, "create", "u_99999999").returncode, 0)
+            self.assertEqual(self._run_inst(fx, "stop", "u_99999999").returncode, 0)
+            st = json.loads(fx["state"].read_text())
+            st["fail_enable_linger"] = True
+            log_before = len(st["log"])
+            fx["state"].write_text(json.dumps(st))
+            res_st_fail = self._run_inst(fx, "start", "u_99999999")
+            self.assertNotEqual(res_st_fail.returncode, 0)
+            st_after = json.loads(fx["state"].read_text())
+            self.assertIn(["loginctl", "disable-linger", "bu-99999999"], st_after["log"][log_before:])
+            st_after["fail_enable_linger"] = False
+            fx["state"].write_text(json.dumps(st_after))
+            self.assertEqual(self._run_inst(fx, "delete", "u_99999999").returncode, 0)
+
             # 2. B1 R4-3: SIGHUP mid-create triggers cleanup (removes partial account, home, and row)
             st = json.loads(fx["state"].read_text())
             st["sleep_systemd_run_match"] = "init"
@@ -848,16 +945,36 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             self.assertNotEqual(res.returncode, 0)
             self.assertEqual((root / "etc/nftables/egress.bailey.nft").read_text(), orig_bailey)
 
-            # Create normally, then simulate B1 rollback (egress.nft loses include line) -> delete still works (B1 R1-9)
+            # Create normally, then simulate real B1 rollback (egress.nft loses include line AND sets removed from live table)
+            # -> delete still exits 0 (B1.1 R5-3)
             st = json.loads(fx["state"].read_text())
             st["nft_c_fail"] = "none"
             fx["state"].write_text(json.dumps(st))
             self.assertEqual(self._run_inst(fx, "create", "u_cccccccc").returncode, 0)
             (root / "etc/nftables/egress.nft").write_text("table inet egress { chain output { oifname \"lo\" accept } }\n")
+            st = json.loads(fx["state"].read_text())
+            st["nft_sets_removed"] = True
+            fx["state"].write_text(json.dumps(st))
             res_del = self._run_inst(fx, "delete", "u_cccccccc")
             self.assertEqual(res_del.returncode, 0, res_del.stderr)
             self.assertFalse((root / "var/lib/bailey/users/bu-cccccccc").exists())
             self.assertEqual(json.loads((root / "etc/bailey/instances.json").read_text())["instances"], [])
+
+            # Real nft error (table unreadable) MUST still fail delete with nft_delete_uid_failed (B1.1 R5-3)
+            st = json.loads(fx["state"].read_text())
+            st["nft_sets_removed"] = False
+            fx["state"].write_text(json.dumps(st))
+            (root / "etc/nftables/egress.nft").write_text(
+                'table inet egress {\n  set bailey_uids { type uid; }\n  set front_ports { type inet_service; }\n  chain output {\n    meta skuid "gh-front" counter drop\n    oifname "lo" accept\n  }\n}\ninclude "/etc/nftables/egress.bailey.nft"\n'
+            )
+            self.assertEqual(self._run_inst(fx, "create", "u_cccccccc").returncode, 0)
+            st = json.loads(fx["state"].read_text())
+            st["nft_sets_removed"] = True
+            st["nft_table_fail"] = True
+            fx["state"].write_text(json.dumps(st))
+            res_del_err = self._run_inst(fx, "delete", "u_cccccccc")
+            self.assertNotEqual(res_del_err.returncode, 0)
+            self.assertIn("nft_delete_uid_failed", res_del_err.stderr)
 
     def test_check_reports_all_mismatches_and_extras(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -1039,6 +1156,8 @@ class TestB1BuildScript(unittest.TestCase):
             (bin_dir / "systemctl").write_text(
                 f"#!/usr/bin/env bash\n"
                 f'echo "$*" >> {str(ctl_log)!r}\n'
+                f'if [[ "$1" == "show" && "$4" == "b1-deadman.service" && -f {str(td_path / "deadman_svc_active")!r} ]]; then echo "ActiveState=active"; exit 0; fi\n'
+                f'if [[ "$1" == "show" ]]; then echo "ActiveState=inactive"; exit 0; fi\n'
                 f'if [[ "$1" == "is-active" ]]; then exit 0; fi\n'
                 f'if [[ "$1" == "restart" && "$2" == "egress-rules.service" && -f {str(fail_egress_flag)!r} ]]; then exit 1; fi\n'
                 "exit 0\n",
@@ -1067,6 +1186,16 @@ class TestB1BuildScript(unittest.TestCase):
             self.assertIn("start user@2001.service", ctl_lines)
             self.assertNotIn("start user@2002.service", ctl_lines)
 
+            # 1b. B1.1 R5 Note 3: cancel succeeds when deadman timer+service are inactive and egress.nft has set bailey_uids;
+            #     fails if b1-deadman.service is running!
+            can_ok = subprocess.run(["bash", str(B1_DIR / "b1_build.sh"), "cancel"], env=env, capture_output=True, text=True)
+            self.assertEqual(can_ok.returncode, 0, can_ok.stderr + can_ok.stdout)
+            (td_path / "deadman_svc_active").write_text("1")
+            can_busy = subprocess.run(["bash", str(B1_DIR / "b1_build.sh"), "cancel"], env=env, capture_output=True, text=True)
+            self.assertNotEqual(can_busy.returncode, 0)
+            self.assertIn("b1-deadman.service is not stopped", can_busy.stderr)
+            (td_path / "deadman_svc_active").unlink()
+
             # 2. Rollback continues restoring tailscaled + stack + Gatehouse even if egress-rules fails & instances.json is corrupt (B1 R1-3)
             ctl_log.write_text("")
             fail_egress_flag.write_text("1")
@@ -1079,6 +1208,11 @@ class TestB1BuildScript(unittest.TestCase):
             self.assertIn("start gatehouse-front.service", rb_lines)
             self.assertIn("stop b1-deadman.timer", rb_lines)
             self.assertEqual((root / "etc/nftables/egress.nft").read_text(encoding="utf-8"), post_g1)
+
+            # B1.1 R5 Note 3: cancel AFTER rollback (egress.nft no longer has set bailey_uids) MUST fail!
+            can_post_rb = subprocess.run(["bash", str(B1_DIR / "b1_build.sh"), "cancel"], env=env, capture_output=True, text=True)
+            self.assertNotEqual(can_post_rb.returncode, 0)
+            self.assertIn("does not contain Bailey rules", can_post_rb.stderr)
 
             # 3. Fresh backup on re-apply after a Gatehouse rule edit (B1 R1-8)
             fail_egress_flag.unlink()

@@ -51,6 +51,7 @@ POSTGRES_READY_TIMEOUT_S = 60
 DEFAULT_CMD_TIMEOUT_S = 30.0
 ONESHOT_CMD_TIMEOUT_S = 60.0
 STOP_TIMEOUT_S = 150.0
+DELETE_STOP_POLL_S = 10.0
 LOCK_TIMEOUT_S = 30.0
 FRONT_SETTLE_S = 3.0
 FRONT_POLL_INTERVAL_S = 0.5
@@ -201,6 +202,13 @@ class Paths:
             if raw:
                 return max(0.1, float(raw))
         return default
+
+    def delete_stop_poll_s(self) -> float:
+        if not self.is_root:
+            raw = os.environ.get("BAILEY_TEST_DELETE_POLL_S", "").strip()
+            if raw:
+                return max(0.05, float(raw))
+        return DELETE_STOP_POLL_S
 
 
 def account_name(u_id: str) -> str:
@@ -371,7 +379,9 @@ def render_egress_bailey(rows: list[dict[str, Any]]) -> str:
         "# Managed by /usr/local/sbin/inst (Plan E7b step G2, Bailey).",
         "# Valid when empty; included after table inet egress in /etc/nftables/egress.nft.",
     ]
-    uids = sorted({int(r["uid"]) for r in rows if r.get("uid") is not None and r.get("state") != "deleting"})
+    # Keep uid for deleting rows too so an aborted delete never loses saved isolation
+    # on a subsequent create/delete for another user; still omit p_st for deleting rows.
+    uids = sorted({int(r["uid"]) for r in rows if r.get("uid") is not None})
     ports = sorted({int(r["p_st"]) for r in rows if r.get("p_st") is not None and r.get("state") != "deleting"})
     if uids:
         uid_list = ", ".join(str(u) for u in uids)
@@ -1018,8 +1028,44 @@ def clean_user_journals(paths: Paths, uid: int) -> None:
                             pass
 
 
+def _get_unit_active_state(paths: Paths, unit: str) -> str | None:
+    """Return systemd ActiveState for unit via `systemctl show`, or None on error/timeout."""
+    res = run_cmd(
+        ["systemctl", "show", unit, "--property=ActiveState"],
+        check=False,
+        timeout=paths.cmd_timeout_s(),
+    )
+    if res.returncode != 0:
+        return None
+    for line in res.stdout.decode(errors="replace").splitlines():
+        k, sep, v = line.partition("=")
+        if sep and k.strip() == "ActiveState":
+            val = v.strip()
+            return val if val else None
+    return None
+
+
+def _wait_units_stopped(paths: Paths, units: tuple[str, ...], timeout_s: float) -> bool:
+    """Poll units up to timeout_s; return True ONLY when every unit reports inactive or failed."""
+    stopped_states = frozenset({"inactive", "failed"})
+    poll_s = min(0.5, max(0.01, timeout_s / 4.0)) if timeout_s > 0 else 0.0
+    deadline = time.monotonic() + timeout_s
+    while True:
+        states = [_get_unit_active_state(paths, u) for u in units]
+        if all(s in stopped_states for s in states):
+            return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(poll_s, remaining))
+
+
 def _nft_delete_if_present(paths: Paths, set_name: str, elem: int) -> bool:
-    """Remove elem from live nft set if present; returns False on timeout/error or failed delete."""
+    """Remove elem from live nft set if present; returns False on timeout/error or failed delete.
+
+    After a B1 rollback, `inet egress` exists without `bailey_uids`/`front_ports`; if
+    `nft -nn list table inet egress` succeeds and the set is not in it, counts elem as absent.
+    """
     cmd_to = paths.cmd_timeout_s()
     chk = run_cmd(
         ["nft", "get", "element", "inet", "egress", set_name, f"{{ {elem} }}"],
@@ -1029,10 +1075,14 @@ def _nft_delete_if_present(paths: Paths, set_name: str, elem: int) -> bool:
     if chk.returncode == 124:
         return False
     if chk.returncode != 0:
-        # Confirm set is actually readable and elem is absent (do not treat nft errors as absent).
         try:
             current = parse_nft_set_ints(paths, set_name)
         except InstError:
+            tbl = run_cmd(["nft", "-nn", "list", "table", "inet", "egress"], check=False, timeout=cmd_to)
+            if tbl.returncode == 0:
+                tbl_text = tbl.stdout.decode(errors="replace")
+                if not re.search(rf"\bset\s+{re.escape(set_name)}\b", tbl_text):
+                    return True
             return False
         if elem not in current:
             return True
@@ -1057,6 +1107,7 @@ def _delete_unlocked(paths: Paths, u_id: str) -> list[str]:
     passwd_map = parse_passwd(paths)
     cmd_to = paths.cmd_timeout_s()
     stop_to = paths.cmd_timeout_s(STOP_TIMEOUT_S)
+    poll_s = paths.delete_stop_poll_s()
     errors: list[str] = []
 
     # 1. Mark row state="deleting" first and regenerate front.json (never re-exposes port; R5-5).
@@ -1086,26 +1137,25 @@ def _delete_unlocked(paths: Paths, u_id: str) -> list[str]:
     if uid is not None and not uid_safe:
         log_event(paths, "delete_uid_reused_skip", user_id=u_id, uid=uid)
 
-    # 2. Stop linger/user manager/slice & confirm empty BEFORE removing any isolation (B1 R4-2).
+    # 2. Stop linger/user manager/slice, poll ~10s, SIGKILL only if still up, poll again;
+    #    continue ONLY when both units explicitly report inactive/failed (B1.1 R5-1 & R5-2).
     if uid_safe and uid is not None:
         if run_cmd(["loginctl", "disable-linger", acct], check=False, timeout=cmd_to).returncode != 0:
             errors.append("disable_linger_failed")
         if run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False, timeout=stop_to).returncode != 0:
             errors.append("stop_user_service_failed")
-        run_cmd(
-            ["systemctl", "kill", "--kill-who=all", "--signal=SIGKILL", f"user-{uid}.slice"],
-            check=False,
-            timeout=cmd_to,
-        )
-        svc_still_up = (
-            run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"], check=False, timeout=cmd_to).returncode
-            == 0
-        )
-        slice_still_up = (
-            run_cmd(["systemctl", "is-active", "--quiet", f"user-{uid}.slice"], check=False, timeout=cmd_to).returncode
-            == 0
-        )
-        if svc_still_up or slice_still_up:
+
+        target_units = (f"user@{uid}.service", f"user-{uid}.slice")
+        stopped = _wait_units_stopped(paths, target_units, poll_s)
+        if not stopped:
+            run_cmd(
+                ["systemctl", "kill", "--kill-who=all", "--signal=SIGKILL", f"user-{uid}.slice"],
+                check=False,
+                timeout=cmd_to,
+            )
+            stopped = _wait_units_stopped(paths, target_units, poll_s)
+
+        if not stopped:
             errors.append("instance_still_running")
             log_event(paths, "delete_aborted_still_running", user_id=u_id, uid=uid, error_count=len(errors))
             return errors
@@ -1509,8 +1559,8 @@ def cmd_start(paths: Paths, u_id: str) -> int:
     started_anything = False
     try:
         if not user_up:
-            run_cmd(["loginctl", "enable-linger", acct], timeout=cmd_to)
             started_anything = True
+            run_cmd(["loginctl", "enable-linger", acct], timeout=cmd_to)
             run_cmd(["systemctl", "start", f"user@{uid}.service"], timeout=cmd_to)
             run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"], timeout=cmd_to)
         else:
@@ -1673,11 +1723,17 @@ def cmd_check(paths: Paths, target_u_id: str | None) -> int:
     try:
         live_uids = parse_nft_set_ints(paths, "bailey_uids")
         live_ports = parse_nft_set_ints(paths, "front_ports")
-        expected_uids = {int(r["uid"]) for r in non_deleting_rows if r.get("uid") is not None}
+        # Matches render_egress_bailey: deleting rows keep their uid in bailey_uids until
+        # delete finishes, while their p_st is omitted from front_ports.
+        expected_uids = {int(r["uid"]) for r in rows if r.get("uid") is not None}
         expected_ports = {int(r["p_st"]) for r in non_deleting_rows if r.get("p_st") is not None}
 
+        uid_check_rows = [r for r in rows if target_u_id is None or r["user_id"] == target_u_id]
+        for r in uid_check_rows:
+            if r.get("uid") is not None and int(r["uid"]) not in live_uids:
+                issues.append(f"missing_bailey_uid:{r['user_id']}")
         for r in check_rows:
-            if r.get("uid") is None or int(r["uid"]) not in live_uids:
+            if r.get("uid") is None:
                 issues.append(f"missing_bailey_uid:{r['user_id']}")
             if r.get("p_st") is not None and int(r["p_st"]) not in live_ports:
                 issues.append(f"missing_front_port:{r['user_id']}")

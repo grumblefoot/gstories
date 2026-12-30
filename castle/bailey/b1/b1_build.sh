@@ -287,8 +287,18 @@ case "${MODE}" in
   cancel)
     require_root_or_test
     systemctl stop b1-deadman.timer 2>/dev/null || true
-    if systemctl is-active --quiet b1-deadman.timer 2>/dev/null; then
-      echo "error: b1-deadman.timer is still active" >&2
+    timer_state="$(systemctl show -p ActiveState b1-deadman.timer 2>/dev/null | sed -n 's/^ActiveState=//p')"
+    if [[ "${timer_state}" != "inactive" && "${timer_state}" != "failed" ]]; then
+      echo "error: b1-deadman.timer not stopped (ActiveState=${timer_state:-unknown})" >&2
+      exit 1
+    fi
+    svc_state="$(systemctl show -p ActiveState b1-deadman.service 2>/dev/null | sed -n 's/^ActiveState=//p')"
+    if [[ "${svc_state}" != "inactive" && "${svc_state}" != "failed" ]]; then
+      echo "error: b1-deadman.service is not stopped (ActiveState=${svc_state:-unknown})" >&2
+      exit 1
+    fi
+    if [[ ! -f "${NFT}" ]] || ! grep -q 'set bailey_uids' "${NFT}"; then
+      echo "error: ${NFT} does not contain Bailey rules (rollback may have already run)" >&2
       exit 1
     fi
     echo "b1 dead-man's switch cancelled; B1 kept"
