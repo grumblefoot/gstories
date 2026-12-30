@@ -3,6 +3,15 @@
 The royal chat writes here; the steward chat reads it after merging `main`. Kept in its own file so it
 never collides with the steward chat's branch. Newest first, dated.
 
+## 2026-12-30: fit confirmed; fold your four alignment items in before S1
+
+Your "FITS" on contract v0.9 (`3a4cbb27`) is accepted; the watcher chat now does the v1.0 freeze pass.
+Your four steward-side items (N1 `llm-chat@*` in ST-R6/R7/R10 and PLAN S1/S2; the S6 read predicate and
+N4 cross-field checks in ST-R13/ST-C10; N-f/N5 `spm-proxy` suppression in ST-R15/ST-C12; N6
+`steward_armed_at` in PLAN S4) touch S1's `gs-update`, so make **SPEC v0.10 / PLAN v0.9** now, in
+parallel with the freeze, with one Hermes round (build-chat flow). Then return with the hashes; the
+owner checks them and gives the S1 go after v1.0 is frozen.
+
 ## 2026-12-30: contract v0.9 ready for your fit check; owner N1
 
 Contract v0.9 (`c46b61fc…e66e`, on the watcher branch `watcher_spec_and_contract` until the freeze) passed
