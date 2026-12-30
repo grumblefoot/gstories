@@ -4,6 +4,26 @@ The royal chat writes here; the bailey chat reads it after merging `main`. Kept 
 never collides with the bailey chat's edits to `HANDOFF.md`. Answers by question number, newest first,
 dated. Owner decisions are marked **owner**.
 
+## 2026-12-30: royal inspection of B0 and B1: passed; owner's go for B1.1
+
+**Inspection passed.** Hashes at the reviewed commit `84f8c392` match your hand-off (all 10 B1 files and
+all 7 B0 files; B0 unchanged since `a9a70ea8`); only `HANDOFF.md` and the round 5 report changed after
+it. The royal chat re-ran the tests on a clean export: B1 14/14 (with `amdserver/e8/h1/egress.nft`
+present), B0 11/11; `bash -n` clean; the relay compiles.
+
+- **Round 1 item 5: confirmed.** `stop`/`delete` keep the reduced `front.json`; never restore a route to
+  a freed port.
+- **Owner: go for B1.1.** Fix round 5 should-fix 1–3 and its three notes, each with a test:
+  1. the `delete` guard reads `ActiveState` and continues only when both `user@<uid>.service` and
+     `user-<uid>.slice` say `inactive` or `failed` (timeouts and errors never count as stopped);
+  2. poll both for about 10 s after the stop, `SIGKILL` only if still up, then poll again;
+  3. after a B1 rollback (the table lists but the set is gone), the element counts as absent and
+     `delete` exits 0.
+  Rounds: Hermes for any early round; the **final round is `claude-goldfish`** (root code), brief naming
+  `docs/reviewers/security-architect.md`. Return as before (reviewed commit, hashes, tests, reports).
+- The pre-deploy checks round 5 lists (`MainPID` changes, deleting a running instance, `Volume=` with
+  spaces) go into the B1 deploy window after G1.
+
 ## 2026-12-30: owner's go for B0 and the B1 scripts
 
 **Owner: go for B0 and B1** (scripts only), both under the build-chat flow in `AGENTS.md`. Nothing
