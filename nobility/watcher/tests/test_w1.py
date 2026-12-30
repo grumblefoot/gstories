@@ -619,6 +619,96 @@ def test_collect_units_batched_systemctl_show(monkeypatch: pytest.MonkeyPatch) -
     assert units["spm-postgres"] == {"active": "active", "sub": "running", "restarts": 1}
 
 
+def test_discover_llm_chat_unit_contract_v1_0_rules() -> None:
+    """W1.2: Contract v1.0 §1.3 llm-chat@* discovery (never guessing hauhau)."""
+    # 1. Multiple running instances: active beats activating; tie-break lexicographically.
+    def r_multi_active(cmd, **kwargs):
+        if "show" in cmd:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout=(
+                    "Id=llm-chat@alpha.service\nActiveState=activating\n\n"
+                    "Id=llm-chat@zeta.service\nActiveState=active\n"
+                ),
+                stderr="",
+            )
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+
+    assert status_mod._discover_llm_chat_unit(r_multi_active) == "llm-chat@zeta.service"
+
+    def r_tie_activating(cmd, **kwargs):
+        if "show" in cmd:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout=(
+                    "Id=llm-chat@beta.service\nActiveState=activating\n\n"
+                    "Id=llm-chat@alpha.service\nActiveState=reloading\n"
+                ),
+                stderr="",
+            )
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+
+    assert status_mod._discover_llm_chat_unit(r_tie_activating) == "llm-chat@alpha.service"
+
+    # 2. Failed instance (not in running set) falls through to single enabled instance.
+    def r_single_enabled(cmd, **kwargs):
+        if "show" in cmd:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout="Id=llm-chat@other.service\nActiveState=failed\n",
+                stderr="",
+            )
+        if "list-unit-files" in cmd:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout="llm-chat@.service enabled\nllm-chat@other.service enabled\n",
+                stderr="",
+            )
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+
+    assert status_mod._discover_llm_chat_unit(r_single_enabled) == "llm-chat@other.service"
+
+    # 3. Zero enabled instances -> None (never guesses hauhau).
+    def r_zero_enabled(cmd, **kwargs):
+        if "show" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        if "list-unit-files" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+
+    assert status_mod._discover_llm_chat_unit(r_zero_enabled) is None
+
+    # 4. Two enabled instances -> ambiguous -> None (never guesses hauhau).
+    def r_two_enabled(cmd, **kwargs):
+        if "show" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        if "list-unit-files" in cmd:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout="llm-chat@a.service enabled\nllm-chat@b.service enabled\n",
+                stderr="",
+            )
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+
+    assert status_mod._discover_llm_chat_unit(r_two_enabled) is None
+
+    # 5. collect_units maps None -> active="not-found", sub="dead", restarts=0.
+    def r_collect_none(cmd, **kwargs):
+        if "list-unit-files" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        if "llm-chat@*.service" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    units = status_mod.collect_units(r_collect_none)
+    assert units["llm-chat"] == {"active": "not-found", "sub": "dead", "restarts": 0}
+
+
 # --- 5. Full status.json v1 schema, isolation (S1), stale cleanup (N5), hash allowlist (N4) -----
 
 
