@@ -1,43 +1,1054 @@
-#!/usr/bin/env bash
-# Plan E step 8, H1: the weekly update. Download with internet access inside a transient unit whose
-# cgroup is the only thing the rules let out (update_cg), then install offline.
-# Standing approval (owner, 2026-12-28): the steward may run it weekly; not while an alert is open.
-#   gs-update            download, then install offline
-#   gs-update download   download only (test)
-# Locked: kernel, ROCm, tailscale (dnf versionlock). Logs to the journal (tag gs-update).
-set -euo pipefail
-[[ "$(id -u)" -eq 0 ]] || { echo "run as root"; exit 1; }
-MODE="${1:-run}"
-log() { logger -t gs-update -- "$*"; echo "gs-update: $*"; }
+#!/usr/bin/python3 -IB
+"""Plan E step 8, H1 / Steward S1: guarded weekly OS update on AMDServer.
 
-exec 9>/run/gs-update.lock
-flock -n 9 || { log "another run is active; refused"; exit 75; }
-systemctl is-active --quiet egress-rules.service || { log "egress-rules not active; refused"; exit 1; }
+Implements SPEC.md v0.10 (ST-R9, ST-R10), PLAN.md v0.9 (S1), and Contract v1.0
+(Interface 2: /run/gs-update.lock, /run/gs-update.running, /var/lib/gs-update/
+{installing,unreviewed,last-run.json}).
 
-# install_weak_deps=False: a weak dependency must not bring back what H1 removed (cockpit-packagekit,
-# found 2026-12-29 when the cockpit upgrade pulled it in).
-REPO=(--repo=fedora --repo=updates --setopt=pkg_gpgcheck=1 --setopt=install_weak_deps=False)
-cleanup() { systemctl kill -s SIGKILL gs-update-dl.service >/dev/null 2>&1 || true; }
-trap cleanup EXIT INT TERM HUP
+Usage (as root):
+  gs-update            download inside update_cg, then install offline
+  gs-update download   download only (manual test mode; writes no marks)
 
-log "start (${MODE})"
-systemd-run --wait --collect --pipe --quiet -u gs-update-dl.service \
-  -p RuntimeMaxSec=3600 -p TimeoutStopSec=10s -p KillMode=control-group \
-  -p NFTSet=cgroup:inet:egress:update_cg \
-  dnf upgrade -y --downloadonly "${REPO[@]}" &
-if ! wait "$!"; then log "download failed; nothing installed"; exit 1; fi
+Stdout is strictly reserved for a single uppercase status word (<= 64 bytes)
+paired with an exact exit code (Contract §2.5). All operational details and raw
+dnf output go exclusively to the local journal (tag gs-update).
+"""
 
-for _ in $(seq 1 20); do
-  nft list set inet egress update_cg | grep -q 'elements' || break
-  sleep 0.5
-done
-if nft list set inet egress update_cg | grep -q 'elements'; then
-  log "update_cg not empty after download; nothing installed"; exit 1
-fi
-log "download done; update_cg empty"
-[[ "${MODE}" == "download" ]] && { log "download-only run; done"; exit 0; }
+from __future__ import annotations
 
-dnf upgrade -y --cacheonly "${REPO[@]}" 2>&1 | logger -t gs-update -s 2>&1 | tail -40
-dnf history list --reverse 2>/dev/null | tail -1 | logger -t gs-update
-if dnf needs-restarting -r >/dev/null 2>&1; then log "result ok; no reboot needed"
-else log "result ok; REBOOT or service restarts waiting"; fi
+import dataclasses
+import datetime
+import errno
+import fcntl
+import json
+import os
+import re
+import secrets
+import select
+import signal
+import stat
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+# Exit codes (Contract §2.5 / SPEC.md ST-R10)
+EXIT_OK = 0
+EXIT_NOT_ROOT = 1
+EXIT_REFUSED_ARGS = 64
+EXIT_REFUSED_LOCKED = 75
+EXIT_REFUSED_UNREVIEWED = 76
+EXIT_REFUSED_EGRESS_INACTIVE = 77
+EXIT_FAILED_DOWNLOAD = 78
+EXIT_FAILED_CG_NOT_EMPTY = 79
+EXIT_FAILED_INSTALL = 80
+
+# Hard caps (Contract §2.2, §2.3, N3)
+UNREVIEWED_MAX_BYTES = 65536
+UNREVIEWED_MAX_PACKAGES = 500
+LAST_RUN_MAX_BYTES = 4096
+MAPS_PER_FILE_MAX_BYTES = 4 * 1024 * 1024
+MAPS_SCAN_MAX_SECONDS = 10.0
+
+# Validation regexes (Contract §1.3, §2.2)
+NEVRA_RE = re.compile(r"\A[A-Za-z0-9._+:~^-]{1,128}\Z")
+LLM_CHAT_UNIT_RE = re.compile(r"\Allm-chat@[A-Za-z0-9._-]+\.service\Z")
+NFT_ELEMENTS_RE = re.compile(r"\belements\s*=\s*\{")
+ACTIVE_STATES = frozenset({"active", "activating", "reloading", "deactivating"})
+
+# Static hand-written stack units to scan for deleted /usr/ mappings (Contract §2.3)
+STATIC_STACK_UNITS = (
+    "stfront.service",
+    "sillytavern.service",
+    "spm-proxy.service",
+    "spm-engine.service",
+    "llm-embed.service",
+)
+
+# DNF repository flags (E8 H1: fedora + updates only, GPG check, no weak deps)
+REPO_ARGS = (
+    "--repo=fedora",
+    "--repo=updates",
+    "--setopt=pkg_gpgcheck=1",
+    "--setopt=install_weak_deps=False",
+)
+
+# Absolute binary paths
+BIN_LOGGER = "/usr/bin/logger"
+BIN_SYSTEMCTL = "/usr/bin/systemctl"
+BIN_SYSTEMD_RUN = "/usr/bin/systemd-run"
+BIN_NFT = "/usr/sbin/nft"
+BIN_DNF = "/usr/bin/dnf"
+BIN_RPM = "/usr/bin/rpm"
+BIN_TIMEOUT = "/usr/bin/timeout"
+
+DL_UNIT = "gs-update-dl.service"
+GSMON_UNITS = ("gsmon-hash.service", "gsmon-status.service")
+
+
+@dataclasses.dataclass(frozen=True)
+class Config:
+    """Runtime paths and injectable hooks (hardcoded defaults in production)."""
+
+    lock_path: Path = Path("/run/gs-update.lock")
+    running_path: Path = Path("/run/gs-update.running")
+    update_dir: Path = Path("/var/lib/gs-update")
+    cgroup_root: Path = Path("/sys/fs/cgroup")
+    proc_root: Path = Path("/proc")
+    stdout_fd: int = 1
+    poll_interval_sec: float = 5.0
+    cg_wait_attempts: int = 20
+    cg_wait_sleep_sec: float = 0.5
+    install_timeout_sec: float = 1800.0
+    install_term_grace_sec: float = 300.0
+    maps_file_cap_bytes: int = MAPS_PER_FILE_MAX_BYTES
+    maps_scan_cap_sec: float = MAPS_SCAN_MAX_SECONDS
+    get_euid: Callable[[], int] = os.geteuid
+    now_utc: Callable[[], datetime.datetime] = lambda: datetime.datetime.now(
+        datetime.timezone.utc
+    )
+    monotonic: Callable[[], float] = time.monotonic
+    sleep: Callable[[float], None] = time.sleep
+    run_cmd: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+    popen_cmd: Callable[..., subprocess.Popen[str]] = subprocess.Popen
+    stdout_stream: Any = None  # Defaults to sys.stdout
+
+
+def utc_iso(dt: datetime.datetime) -> str:
+    return dt.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def journal_log(cfg: Config, message: str) -> None:
+    """Log strictly to the local journal (never to stdout)."""
+    try:
+        cfg.run_cmd(
+            [BIN_LOGGER, "-t", "gs-update", "--", message],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=10,
+        )
+    except Exception:
+        pass
+
+
+def emit_status(cfg: Config, word: str) -> None:
+    """Write the single uppercase status word to stdout (<= 64 bytes)."""
+    stream = cfg.stdout_stream if cfg.stdout_stream is not None else sys.stdout
+    try:
+        stream.write(f"{word}\n")
+        stream.flush()
+    except OSError:
+        # Peer may have disconnected (BrokenPipeError); exit code still reflects result.
+        pass
+
+
+def atomic_write_json(
+    path: Path, payload: dict[str, Any], *, mode: int = 0o644, max_bytes: int
+) -> None:
+    """Atomically write compact UTF-8 JSON per Contract R3-1 (O_EXCL + fsync + dir fsync)."""
+    data = (json.dumps(payload, separators=(",", ":"), allow_nan=False) + "\n").encode(
+        "utf-8"
+    )
+    if len(data) > max_bytes:
+        raise ValueError(f"payload for {path.name} exceeds {max_bytes} bytes")
+
+    parent = path.parent
+    tmp_path = parent / f".{path.name}.tmp.{os.getpid()}.{secrets.token_hex(8)}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = -1
+    try:
+        fd = os.open(tmp_path, flags, mode)
+        os.fchmod(fd, mode)
+        view = memoryview(data)
+        written = 0
+        while written < len(view):
+            n = os.write(fd, view[written:])
+            if n <= 0:
+                raise OSError("short write")
+            written += n
+        os.fsync(fd)
+        os.close(fd)
+        fd = -1
+        os.replace(tmp_path, path)
+        dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except Exception:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def build_unreviewed_payload(
+    *,
+    run_id: str,
+    installed_at: str,
+    packages_count: int,
+    changed_nevras: list[str],
+) -> tuple[dict[str, Any], int]:
+    """Build Contract §2.2 unreviewed JSON enforcing 500-entry and 65536-byte caps.
+
+    Returns (payload, dropped_invalid_count).
+    """
+    unique_input = set(changed_nevras)
+    valid = sorted(p for p in unique_input if NEVRA_RE.match(p))
+    dropped_invalid = len(unique_input) - len(valid)
+    truncated = packages_count > UNREVIEWED_MAX_PACKAGES or len(valid) > UNREVIEWED_MAX_PACKAGES
+    pkgs = valid[:UNREVIEWED_MAX_PACKAGES]
+
+    while True:
+        payload: dict[str, Any] = {
+            "version": 1,
+            "run_id": run_id,
+            "installed_at": installed_at,
+            "packages_count": packages_count,
+            "packages_truncated": truncated,
+            "packages": pkgs,
+        }
+        encoded = (
+            json.dumps(payload, separators=(",", ":"), allow_nan=False) + "\n"
+        ).encode("utf-8")
+        if len(encoded) <= UNREVIEWED_MAX_BYTES:
+            return payload, dropped_invalid
+        if not pkgs:
+            raise ValueError("unreviewed metadata alone exceeds 65536 bytes")
+        pkgs = pkgs[:-1]
+        truncated = True
+
+
+def write_last_run(
+    cfg: Config,
+    *,
+    run_id: str,
+    result: str,
+    installed_at: str | None = None,
+    packages_count: int = 0,
+    needs_reboot: bool = False,
+    services_waiting_count: int = 0,
+) -> None:
+    """Atomically write /var/lib/gs-update/last-run.json (Contract §2.3)."""
+    finished_at = utc_iso(cfg.now_utc())
+    reboot_or_restart_waiting = bool(needs_reboot or services_waiting_count > 0)
+    payload: dict[str, Any] = {
+        "version": 1,
+        "run_id": run_id,
+        "finished_at": finished_at,
+        "installed_at": installed_at,
+        "result": result,
+        "packages_count": int(packages_count),
+        "reboot_or_restart_waiting": reboot_or_restart_waiting,
+        "needs_reboot": bool(needs_reboot),
+        "services_waiting_count": int(services_waiting_count),
+    }
+    atomic_write_json(
+        cfg.update_dir / "last-run.json",
+        payload,
+        mode=0o644,
+        max_bytes=LAST_RUN_MAX_BYTES,
+    )
+
+
+def stdout_disconnected(fd: int) -> bool:
+    """Return True if stdout peer closed/errored (works with or without a TTY)."""
+    try:
+        poller = select.poll()
+        poller.register(fd, select.POLLERR | select.POLLHUP)
+        events = poller.poll(0)
+        for _ev_fd, mask in events:
+            if mask & (select.POLLERR | select.POLLHUP | select.POLLNVAL):
+                return True
+        return False
+    except OSError:
+        return True
+
+
+def kill_dl_unit(cfg: Config) -> None:
+    """Best-effort SIGKILL of gs-update-dl.service."""
+    try:
+        cfg.run_cmd(
+            [BIN_SYSTEMCTL, "kill", "-s", "SIGKILL", DL_UNIT],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=15,
+        )
+    except Exception:
+        pass
+
+
+def update_cg_is_empty(cfg: Config) -> bool:
+    """Return True iff nft set inet egress update_cg has no elements."""
+    try:
+        res = cfg.run_cmd(
+            [BIN_NFT, "list", "set", "inet", "egress", "update_cg"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+        if res.returncode != 0:
+            return False
+        return NFT_ELEMENTS_RE.search(res.stdout or "") is None
+    except Exception:
+        return False
+
+
+def wait_for_update_cg_empty(cfg: Config) -> bool:
+    """Poll nft update_cg up to cfg.cg_wait_attempts times until empty."""
+    for _ in range(cfg.cg_wait_attempts):
+        if update_cg_is_empty(cfg):
+            return True
+        cfg.sleep(cfg.cg_wait_sleep_sec)
+    return update_cg_is_empty(cfg)
+
+
+def egress_is_active(cfg: Config) -> bool:
+    """Verify egress-rules.service is active AND table inet egress is present."""
+    try:
+        svc = cfg.run_cmd(
+            [BIN_SYSTEMCTL, "is-active", "--quiet", "egress-rules.service"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=15,
+        )
+        if svc.returncode != 0:
+            return False
+        tbl = cfg.run_cmd(
+            [BIN_NFT, "list", "table", "inet", "egress"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=15,
+        )
+        return tbl.returncode == 0
+    except Exception:
+        return False
+
+
+def snapshot_rpms(cfg: Config) -> set[tuple[str, str]]:
+    """Return set of (NAME.ARCH, NEVRA) pairs for all installed RPMs."""
+    res = cfg.run_cmd(
+        [BIN_RPM, "-qa", "--qf", "%{NAME}.%{ARCH}\t%{NEVRA}\n"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(f"rpm -qa failed with rc={res.returncode}")
+    pairs: set[tuple[str, str]] = set()
+    for line in (res.stdout or "").splitlines():
+        if "\t" not in line:
+            continue
+        name_arch, nevra = line.split("\t", 1)
+        if name_arch and nevra:
+            pairs.add((name_arch, nevra))
+    return pairs
+
+
+def diff_rpm_snapshots(
+    before: set[tuple[str, str]], after: set[tuple[str, str]]
+) -> tuple[int, list[str]]:
+    """Return (distinct changed NAME.ARCH count, sorted changed NEVRA list)."""
+    added = after - before
+    removed = before - after
+    changed_name_arches = {na for na, _ in (added | removed)}
+    after_name_arches = {na for na, _ in after}
+
+    nevras = {nevra for _, nevra in added}
+    nevras.update(nevra for na, nevra in removed if na not in after_name_arches)
+    return len(changed_name_arches), sorted(nevras)
+
+
+def run_offline_dnf_install(cfg: Config) -> tuple[int, bool]:
+    """Run offline dnf upgrade, streaming output to journal.
+
+    Returns (dnf_exit_code, timed_out). On timeout, sends SIGTERM with a
+    cfg.install_term_grace_sec (default 300 s) grace period before falling back
+    to SIGKILL (Claude R2 Note 1, R3 Note B).
+    """
+    cmd = [BIN_DNF, "upgrade", "-y", "--cacheonly", *REPO_ARGS]
+    dnf_proc = cfg.popen_cmd(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    logger_proc = None
+    timed_out = False
+    try:
+        logger_proc = cfg.popen_cmd(
+            [BIN_LOGGER, "-t", "gs-update"],
+            stdin=dnf_proc.stdout,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        if dnf_proc.stdout is not None:
+            dnf_proc.stdout.close()
+        try:
+            install_rc = dnf_proc.wait(timeout=cfg.install_timeout_sec)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            journal_log(
+                cfg,
+                f"offline dnf upgrade timed out after {int(cfg.install_timeout_sec)}s; sending SIGTERM",
+            )
+            dnf_proc.terminate()
+            try:
+                dnf_proc.wait(timeout=cfg.install_term_grace_sec)
+            except subprocess.TimeoutExpired:
+                journal_log(
+                    cfg,
+                    f"offline dnf upgrade ignored SIGTERM after {int(cfg.install_term_grace_sec)}s; sending SIGKILL",
+                )
+                dnf_proc.kill()
+                dnf_proc.wait()
+            install_rc = 124
+    finally:
+        if dnf_proc.poll() is None:
+            dnf_proc.kill()
+            dnf_proc.wait()
+        if logger_proc is not None:
+            try:
+                logger_proc.wait(timeout=30)
+            except Exception:
+                logger_proc.kill()
+                logger_proc.wait()
+
+    # Best-effort journal record of the latest dnf history line
+    try:
+        hist = cfg.run_cmd(
+            [BIN_DNF, "-C", "history", "list", "--reverse"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+        lines = [ln for ln in (hist.stdout or "").splitlines() if ln.strip()]
+        if lines:
+            journal_log(cfg, f"dnf-history: {lines[-1]}")
+    except Exception:
+        pass
+
+    return int(install_rc), timed_out
+
+
+def select_llm_chat_unit(cfg: Config) -> str | None:
+    """Select llm-chat@* unit per Contract §1.3 / §2.3 (never guessing hauhau)."""
+    try:
+        res = cfg.run_cmd(
+            [
+                BIN_SYSTEMCTL,
+                "list-units",
+                "--type=service",
+                "--all",
+                "--no-legend",
+                "--plain",
+                "llm-chat@*.service",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+        candidates: list[tuple[int, str]] = []
+        if res.returncode == 0:
+            for line in (res.stdout or "").splitlines():
+                parts = line.split()
+                if len(parts) < 3:
+                    continue
+                unit, _load, active_state = parts[0], parts[1], parts[2]
+                if LLM_CHAT_UNIT_RE.match(unit) and active_state in ACTIVE_STATES:
+                    rank = 0 if active_state == "active" else 1
+                    candidates.append((rank, unit))
+        if candidates:
+            candidates.sort()
+            return candidates[0][1]
+    except Exception:
+        pass
+
+    # Fallback: single enabled instance (refuse/skip if != 1 enabled)
+    try:
+        res = cfg.run_cmd(
+            [
+                BIN_SYSTEMCTL,
+                "list-unit-files",
+                "--type=service",
+                "--state=enabled",
+                "--no-legend",
+                "--plain",
+                "llm-chat@*.service",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+        enabled: list[str] = []
+        if res.returncode == 0:
+            for line in (res.stdout or "").splitlines():
+                parts = line.split()
+                if not parts:
+                    continue
+                unit = parts[0]
+                if LLM_CHAT_UNIT_RE.match(unit):
+                    enabled.append(unit)
+        if len(enabled) == 1:
+            return enabled[0]
+    except Exception:
+        pass
+
+    return None
+
+
+def _maps_has_deleted_usr(maps_path: Path, byte_cap: int) -> bool:
+    """Return True if /proc/<pid>/maps has a /usr/... (deleted) mapping within byte_cap."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = -1
+    try:
+        fd = os.open(maps_path, flags)
+        chunks: list[bytes] = []
+        total = 0
+        while total < byte_cap:
+            chunk = os.read(fd, min(65536, byte_cap - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        text = b"".join(chunks).decode("utf-8", errors="replace")
+    except OSError:
+        return False
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    for line in text.splitlines():
+        parts = line.split(None, 5)
+        if len(parts) < 6:
+            continue
+        pathname = parts[5]
+        if pathname.startswith("/usr/") and pathname.endswith(" (deleted)"):
+            return True
+    return False
+
+
+def scan_stack_deleted_usr(cfg: Config) -> int:
+    """Count monitored stack units whose cgroup PIDs map deleted /usr/ files (N3 caps)."""
+    units: list[str] = list(STATIC_STACK_UNITS)
+    llm_chat = select_llm_chat_unit(cfg)
+    if llm_chat is not None:
+        units.append(llm_chat)
+
+    deadline = cfg.monotonic() + cfg.maps_scan_cap_sec
+    affected_units = 0
+
+    for unit in units:
+        if cfg.monotonic() >= deadline:
+            journal_log(cfg, "deleted-usr scan hit wall-clock cap")
+            break
+        try:
+            res = cfg.run_cmd(
+                [BIN_SYSTEMCTL, "show", "-p", "ControlGroup", "--value", unit],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+            cg_rel = (res.stdout or "").strip()
+        except Exception:
+            continue
+
+        if not cg_rel or not cg_rel.startswith("/") or ".." in Path(cg_rel).parts:
+            continue
+
+        procs_file = cfg.cgroup_root / cg_rel.lstrip("/") / "cgroup.procs"
+        try:
+            raw_pids = procs_file.read_text(encoding="ascii", errors="ignore")
+        except OSError:
+            continue
+
+        unit_affected = False
+        for pid_str in raw_pids.splitlines():
+            if cfg.monotonic() >= deadline:
+                journal_log(cfg, "deleted-usr scan hit wall-clock cap")
+                break
+            pid_str = pid_str.strip()
+            if not pid_str.isdigit():
+                continue
+            maps_path = cfg.proc_root / pid_str / "maps"
+            if _maps_has_deleted_usr(maps_path, cfg.maps_file_cap_bytes):
+                unit_affected = True
+                break
+        if unit_affected:
+            affected_units += 1
+
+    return affected_units
+
+
+def check_needs_restarting(cfg: Config) -> tuple[bool, int]:
+    """Run strictly offline dnf5 needs-restarting (-s) + stack deleted-/usr/ scan.
+
+    Advisory check errors fail conservatively (needs_reboot=True, >=1 service)
+    so they never abort recording last-run.json or printing the status word.
+    """
+    offline_prefix = [BIN_DNF, "-C", "--repo=fedora", "--repo=updates", "needs-restarting"]
+
+    # 1. Reboot check (exit 0 = no reboot needed; non-zero or error = conservative True)
+    try:
+        reb = cfg.run_cmd(
+            offline_prefix,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=60,
+        )
+        needs_reboot = reb.returncode != 0
+        journal_log(cfg, f"needs-restarting rc={reb.returncode} needs_reboot={needs_reboot}")
+    except Exception as exc:
+        needs_reboot = True
+        journal_log(cfg, f"needs-restarting error={type(exc).__name__} needs_reboot=True")
+
+    # 2. RPM-owned services check (-s)
+    try:
+        svc = cfg.run_cmd(
+            [*offline_prefix, "-s"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        non_empty_lines = [ln for ln in (svc.stdout or "").splitlines() if ln.strip()]
+        rpm_services_waiting = len(non_empty_lines)
+        if svc.returncode != 0 and rpm_services_waiting == 0:
+            rpm_services_waiting = 1
+        journal_log(
+            cfg,
+            f"needs-restarting -s rc={svc.returncode} rpm_services_waiting={rpm_services_waiting}",
+        )
+    except Exception as exc:
+        rpm_services_waiting = 1
+        journal_log(cfg, f"needs-restarting -s error={type(exc).__name__} rpm_services_waiting=1")
+
+    # 3. Hand-written stack unit cgroup scan for deleted /usr/ mappings
+    try:
+        stack_services_waiting = scan_stack_deleted_usr(cfg)
+    except Exception as exc:
+        stack_services_waiting = 1
+        journal_log(cfg, f"stack scan error={type(exc).__name__} stack_services_waiting=1")
+    journal_log(cfg, f"stack_services_waiting={stack_services_waiting}")
+
+    return needs_reboot, rpm_services_waiting + stack_services_waiting
+
+
+def refresh_gsmon_units(cfg: Config) -> None:
+    """Independently refresh gsmon-hash and gsmon-status if present (bounded 120s each)."""
+    for unit in GSMON_UNITS:
+        try:
+            cat = cfg.run_cmd(
+                [BIN_SYSTEMCTL, "cat", unit],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=15,
+            )
+            if cat.returncode != 0:
+                continue
+            rst = cfg.run_cmd(
+                [BIN_TIMEOUT, "120", BIN_SYSTEMCTL, "restart", unit],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=135,
+            )
+            if rst.returncode != 0:
+                journal_log(cfg, f"{unit} refresh failed rc={rst.returncode}")
+        except Exception:
+            journal_log(cfg, f"{unit} refresh exception")
+
+
+def _safe_unlink(path: Path) -> None:
+    try:
+        if os.path.lexists(path):
+            os.unlink(path)
+    except OSError:
+        pass
+
+
+def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
+    """Execute gs-update workflow; return exact Contract §2.5 exit code."""
+    if cfg is None:
+        cfg = Config()
+
+    os.environ["LC_ALL"] = "C"
+    os.environ["PATH"] = "/usr/sbin:/usr/bin"
+
+    # 0. Root check
+    if cfg.get_euid() != 0:
+        journal_log(cfg, "run as root; refused")
+        return EXIT_NOT_ROOT
+
+    # 1. Argument validation (only 0 args or single "download")
+    args = argv[1:]
+    if len(args) == 0:
+        mode = "run"
+    elif len(args) == 1 and args[0] == "download":
+        mode = "download"
+    else:
+        journal_log(cfg, "invalid arguments; refused")
+        emit_status(cfg, "REFUSED_ARGS")
+        return EXIT_REFUSED_ARGS
+
+    # 2. In-place lock acquisition + mode 0600 hardening (M6, Claude R2 Notes 3 & 5)
+    lock_fd = -1
+    created_running = False
+    created_installing = False
+    dl_started = False
+    interrupted = False
+
+    def _on_signal(_signum: int, _frame: Any) -> None:
+        nonlocal interrupted
+        interrupted = True
+        if dl_started:
+            kill_dl_unit(cfg)
+
+    prev_handlers: dict[int, Any] = {}
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        try:
+            prev_handlers[sig] = signal.signal(sig, _on_signal)
+        except ValueError:
+            # Not main thread (e.g., some test runners)
+            pass
+
+    try:
+        lock_flags = (
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_APPEND
+            | os.O_NOFOLLOW
+            | os.O_NONBLOCK
+            | os.O_CLOEXEC
+        )
+        old_umask = os.umask(0o077)
+        try:
+            lock_fd = os.open(cfg.lock_path, lock_flags, 0o600)
+        except OSError as exc:
+            if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.ENXIO):
+                journal_log(cfg, f"lock open refused errno={exc.errno}")
+            else:
+                journal_log(cfg, f"lock error errno={exc.errno}; refused")
+            emit_status(cfg, "REFUSED_LOCKED")
+            return EXIT_REFUSED_LOCKED
+        finally:
+            # Restore umask immediately so dnf and /var/lib/gs-update never inherit 077 (R2 Note 3)
+            os.umask(old_umask)
+
+        try:
+            st = os.fstat(lock_fd)
+            if not stat.S_ISREG(st.st_mode):
+                journal_log(cfg, "lock path is not a regular file; refused")
+                emit_status(cfg, "REFUSED_LOCKED")
+                return EXIT_REFUSED_LOCKED
+            os.fchmod(lock_fd, 0o600)
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                journal_log(cfg, "another run is active; refused")
+            else:
+                journal_log(cfg, f"lock error errno={exc.errno}; refused")
+            emit_status(cfg, "REFUSED_LOCKED")
+            return EXIT_REFUSED_LOCKED
+
+        # 3. Clear any stale /run/gs-update.running immediately under lock (M8)
+        _safe_unlink(cfg.running_path)
+
+        # Ensure /var/lib/gs-update exists with exact 0755 permissions (R2 Note 3)
+        if not cfg.update_dir.exists():
+            cfg.update_dir.mkdir(parents=True, mode=0o755, exist_ok=True)
+            os.chmod(cfg.update_dir, 0o755)
+
+        unreviewed_path = cfg.update_dir / "unreviewed"
+        installing_path = cfg.update_dir / "installing"
+
+        # 4. Unreviewed / installing refusal check (lstat, BEFORE egress-rules)
+        if os.path.lexists(unreviewed_path) or os.path.lexists(installing_path):
+            journal_log(cfg, "unreviewed or installing mark exists; refused")
+            emit_status(cfg, "REFUSED_UNREVIEWED")
+            return EXIT_REFUSED_UNREVIEWED
+
+        run_id = utc_iso(cfg.now_utc())
+
+        # 5. Egress rules active check
+        if not egress_is_active(cfg):
+            journal_log(cfg, "egress-rules not active or table missing; refused")
+            if mode == "run":
+                write_last_run(cfg, run_id=run_id, result="refused_egress_inactive")
+            emit_status(cfg, "REFUSED_EGRESS_INACTIVE")
+            return EXIT_REFUSED_EGRESS_INACTIVE
+
+        # 6. Write ephemeral /run/gs-update.running
+        atomic_write_json(
+            cfg.running_path,
+            {"version": 1, "run_id": run_id, "started_at": run_id},
+            mode=0o644,
+            max_bytes=1024,
+        )
+        created_running = True
+        journal_log(cfg, f"start mode={mode} run_id={run_id}")
+
+        # 7. Download inside transient unit gs-update-dl.service with stdout POLLERR/POLLHUP polling
+        dl_cmd = [
+            BIN_SYSTEMD_RUN,
+            "--wait",
+            "--collect",
+            "--quiet",
+            "-u",
+            DL_UNIT,
+            "-p",
+            "RuntimeMaxSec=3000",
+            "-p",
+            "TimeoutStopSec=10s",
+            "-p",
+            "KillMode=control-group",
+            "-p",
+            "StandardOutput=journal",
+            "-p",
+            "StandardError=journal",
+            "-p",
+            "NFTSet=cgroup:inet:egress:update_cg",
+            BIN_DNF,
+            "upgrade",
+            "-y",
+            "--downloadonly",
+            *REPO_ARGS,
+        ]
+        dl_started = True
+        dl_proc = cfg.popen_cmd(
+            dl_cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+
+        aborted_disconnect = False
+        while True:
+            if interrupted or stdout_disconnected(cfg.stdout_fd):
+                aborted_disconnect = True
+                journal_log(cfg, "stdout disconnect or signal during download; aborting")
+                kill_dl_unit(cfg)
+                if dl_proc.poll() is None:
+                    dl_proc.terminate()
+                    try:
+                        dl_proc.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        dl_proc.kill()
+                        dl_proc.wait()
+                wait_for_update_cg_empty(cfg)
+                break
+            try:
+                dl_proc.wait(timeout=cfg.poll_interval_sec)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+
+        if aborted_disconnect or dl_proc.returncode != 0:
+            if not aborted_disconnect:
+                journal_log(
+                    cfg,
+                    f"download failed rc={dl_proc.returncode}; nothing installed",
+                )
+                kill_dl_unit(cfg)
+                wait_for_update_cg_empty(cfg)
+            if mode == "run":
+                write_last_run(cfg, run_id=run_id, result="failed_download")
+            emit_status(cfg, "FAILED_DOWNLOAD")
+            return EXIT_FAILED_DOWNLOAD
+
+        # 8. Verify update_cg is empty
+        if not wait_for_update_cg_empty(cfg):
+            journal_log(cfg, "update_cg not empty after download; nothing installed")
+            if mode == "run":
+                write_last_run(cfg, run_id=run_id, result="failed_cg_not_empty")
+            emit_status(cfg, "FAILED_CG_NOT_EMPTY")
+            return EXIT_FAILED_CG_NOT_EMPTY
+
+        journal_log(cfg, "download done; update_cg empty")
+        if mode == "download":
+            _safe_unlink(cfg.running_path)
+            created_running = False
+            journal_log(cfg, "download-only run; done")
+            emit_status(cfg, "DOWNLOAD_ONLY_OK")
+            return EXIT_OK
+
+        # 9. Pre-install RPM snapshot, final disconnect check, and mark recheck (ST-R9, R2 Notes 6-7)
+        before_rpms = snapshot_rpms(cfg)
+        if interrupted or stdout_disconnected(cfg.stdout_fd):
+            journal_log(cfg, "stdout disconnect before offline install; aborting")
+            write_last_run(cfg, run_id=run_id, result="failed_download")
+            emit_status(cfg, "FAILED_DOWNLOAD")
+            return EXIT_FAILED_DOWNLOAD
+
+        if os.path.lexists(unreviewed_path) or os.path.lexists(installing_path):
+            journal_log(cfg, "unreviewed or installing mark appeared during download; refused")
+            emit_status(cfg, "REFUSED_UNREVIEWED")
+            return EXIT_REFUSED_UNREVIEWED
+
+        # 10. Write atomic installing mark immediately before offline dnf upgrade
+        atomic_write_json(
+            installing_path,
+            {"version": 1, "run_id": run_id, "started_at": utc_iso(cfg.now_utc())},
+            mode=0o644,
+            max_bytes=1024,
+        )
+        created_installing = True
+
+        # 11. Offline dnf upgrade (capture exit code independently of logger)
+        install_rc, install_timed_out = run_offline_dnf_install(cfg)
+        installed_at = utc_iso(cfg.now_utc())
+        rpm_after_failed = False
+        try:
+            after_rpms = snapshot_rpms(cfg)
+            packages_count, changed_nevras = diff_rpm_snapshots(before_rpms, after_rpms)
+        except Exception as exc:
+            rpm_after_failed = True
+            packages_count = 0
+            changed_nevras = []
+            journal_log(cfg, f"post-install rpm snapshot error={type(exc).__name__}")
+
+        # 12. Determine outcome & write unreviewed BEFORE needs-restarting
+        if install_rc != 0 or install_timed_out or rpm_after_failed:
+            result = "failed_install"
+            stdout_word = "FAILED_INSTALL"
+            exit_code = EXIT_FAILED_INSTALL
+            need_unreviewed = True
+        elif packages_count > 0:
+            result = "ok_installed"
+            stdout_word = "OK_INSTALLED"
+            exit_code = EXIT_OK
+            need_unreviewed = True
+        else:
+            result = "ok_none"
+            stdout_word = "OK_NONE"
+            exit_code = EXIT_OK
+            need_unreviewed = False
+
+        if need_unreviewed:
+            unrev_payload, dropped_invalid = build_unreviewed_payload(
+                run_id=run_id,
+                installed_at=installed_at,
+                packages_count=packages_count,
+                changed_nevras=changed_nevras,
+            )
+            if dropped_invalid > 0:
+                journal_log(cfg, f"dropped_invalid_nevra_count={dropped_invalid}")
+            atomic_write_json(
+                unreviewed_path,
+                unrev_payload,
+                mode=0o644,
+                max_bytes=UNREVIEWED_MAX_BYTES,
+            )
+
+        # 13. Offline needs-restarting + deleted-/usr/ stack cgroup scan
+        needs_reboot, services_waiting_count = check_needs_restarting(cfg)
+
+        # 14. Write last-run.json, remove THIS run's installing mark (unless interrupted
+        #     by timeout, signal kill install_rc < 0, or rpm-snapshot failure, R2/R3 Notes)
+        #     & running, refresh gsmon
+        write_last_run(
+            cfg,
+            run_id=run_id,
+            result=result,
+            installed_at=installed_at,
+            packages_count=packages_count,
+            needs_reboot=needs_reboot,
+            services_waiting_count=services_waiting_count,
+        )
+
+        if (
+            created_installing
+            and not install_timed_out
+            and not rpm_after_failed
+            and install_rc >= 0
+        ):
+            _safe_unlink(installing_path)
+            created_installing = False
+
+        if created_running:
+            _safe_unlink(cfg.running_path)
+            created_running = False
+
+        if result in ("ok_installed", "failed_install"):
+            refresh_gsmon_units(cfg)
+
+        journal_log(
+            cfg,
+            f"done result={result} packages_count={packages_count} "
+            f"needs_reboot={needs_reboot} services_waiting_count={services_waiting_count}",
+        )
+        emit_status(cfg, stdout_word)
+        return exit_code
+
+    except Exception as exc:
+        journal_log(cfg, f"fatal error={type(exc).__name__}")
+        return EXIT_NOT_ROOT
+
+    finally:
+        if dl_started:
+            kill_dl_unit(cfg)
+        if created_running:
+            _safe_unlink(cfg.running_path)
+        if lock_fd >= 0:
+            try:
+                os.close(lock_fd)
+            except OSError:
+                pass
+        for sig, handler in prev_handlers.items():
+            try:
+                signal.signal(sig, handler)
+            except ValueError:
+                pass
+
+
+if __name__ == "__main__":
+    os.environ.clear()
+    os.environ.update({"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin", "HOME": "/root"})
+    sys.exit(run_gs_update(sys.argv))
