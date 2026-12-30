@@ -1,0 +1,146 @@
+# Steward cell hand-off, 2026-12-29
+
+For the chat that builds the steward (`gs-steward`). Read [../README.md](../README.md) first: the shared
+rules, which document governs, and the state file. **Nothing is built. The owner's go is needed for the
+spec review and for each build increment.**
+
+## The job
+
+Run AMDServer's routine jobs under the owner's standing approvals, with no model and no judgement beyond
+fixed rules:
+- **the weekly update** (`gs-update`), on the steward's own timer, never on the watcher's word;
+- **close the front door** (`gs-stop-front`: stop `stfront` and report its state) on a host-level trigger;
+- **stop or restart a listed unit**, read from the watcher's state file. One restart, then a cooldown,
+  counted by the steward itself; it doesn't trust the watcher's counts.
+
+No shell, no ntfy token. Results show in the watcher's next status pull.
+
+## Where things stand
+
+- **`gs-update` exists** on AMDServer (`/usr/local/sbin/gs-update`, repo `amdserver/e8/h1/gs-update`).
+  What it does today:
+  - holds a `flock` and refuses unless `egress-rules` is active;
+  - downloads in the transient unit `gs-update-dl` (cgroup in `update_cg`), then installs offline;
+  - runs with `install_weak_deps=False`; a dnf-wide exclude keeps `cockpit-packagekit` out;
+  - leaves kernel, ROCm and Tailscale versionlocked.
+
+  It has **none** of the castle-side guards yet:
+  - no "unreviewed" mark, and no refusal while one is set;
+  - no result recorded for the status file.
+
+  It also sends raw `dnf` output back over SSH (`... | logger -s | tail -40`). That doesn't fit a
+  numbers-only channel. The open-alert check isn't `gs-update`'s job: the steward makes it on aiserver
+  from the state file (Settle #7).
+- The owner or the royal chat runs updates by hand today, in a Titan window. That stays the route until
+  the steward is deployed.
+- No `gsstew` account on AMDServer, no wrappers, no `sudoers.d` entry; no `gs-steward` account on
+  aiserver.
+- **The steward starts on today's AMDServer, before the wipe** (README, "When"). Internal testers use the
+  box, so a front-door close or a stop really takes their service away. Test the actions in a quiet
+  window the owner picks, and arm them only after the watcher's idle-counter week. Record what you
+  discover in the spec as DNA:
+  - how long `gs-update` really runs;
+  - what an install leaves waiting;
+  - how each listed unit behaves on a stop or restart.
+
+## Read
+
+1. `docs/plans/drafts/11_plan_E_rev_admin_seat.md`, sections 3 and **5.8** (`gsstew`), 5.2 (walls) and 5.3.
+2. `docs/plans/drafts/nobility_seed.md`:
+   - section 4, the weekly update's rules and limited self-healing;
+   - section 2d, the host-level triggers vs contained in place;
+   - section 2f step 1(b), the steward's keys.
+3. `docs/plans/drafts/09_plan_E8_controls_v0.1.md`:
+   - H1, "The update download" and the standing approval;
+   - H2, "Update drift vs a trigger", "Accounts on aiserver" and "After closing the front door";
+   - H3.
+4. `amdserver/e8/h1/gs-update` and `amdserver/AGENT.md` (units, accounts, update history).
+5. `cells/watcher/HANDOFF.md`: the other cell. It writes the state file, reads S1's marks, and
+   specifies the owner's baseline refresh.
+
+## Decided: don't reopen
+
+- **Standing approval for the weekly update** (owner, 2026-12-28 and 2026-12-29). It lives in fixed code,
+  so editing a document doesn't widen it.
+  - The steward starts `gs-update` only when no alert or trigger is open and no earlier run is
+    unreviewed.
+  - After the install, the castle marks the run unreviewed, and the steward records the same on aiserver.
+    Either mark stops the next run.
+  - Only the owner clears the mark, by refreshing the baseline. The steward's wrappers can never clear
+    `/var/lib/gs-update/unreviewed` or refresh H2's baselines.
+  - Anything outside E8 H1's allowance needs the owner's go: kernel, ROCm, Tailscale, the engine, another
+    repository.
+- **Fail closed:** a missing, stale or malformed state file means no update and no action.
+- **On a host-level trigger** the front door closes at once (owner, 2026-12-28; narrowed 2026-12-29).
+  Faults contained in place stop one listed service. The list is in seed 2d.
+- **`gsstew` on AMDServer** (revision 5.8, E8 H3):
+  - `authorized_keys` is root-owned: `/etc/ssh/authorized_keys/gsstew`, `0640`;
+  - one key per job, each with `restrict` and a forced command;
+  - each forced command calls `sudo -n` on one exact root-owned wrapper with fixed arguments, matched by
+    one exact `NOPASSWD` line in `/etc/sudoers.d/` and nothing wider;
+  - `from=` is aiserver's address (tailnet after 9b), and `AllowUsers` gains `gsstew`;
+  - no outbound or loopback access (H1 rule 2);
+  - its keys file, `sudoers.d` file and wrappers sit in H2's bucket P.
+- **The steward's keys are made inside `gs-steward`**; only the public halves leave. `osmon` can't read
+  them.
+- **A taken-over watcher** can at most close the front door, stop or restart a listed unit, or hold back
+  the update. That is accepted.
+- **Closing the front door is best effort.** Until the watcher's outside check of port 8000 exists (after
+  B1 step 2 and the owner's grant), the steward confirms the stop over SSH only.
+
+## Settle in the spec (bring to the owner where marked)
+
+1. **The unit lists** for `gs-stop` and `gs-restart`: **owner**. A starting point: the stack units in
+   `amdserver/AGENT.md`'s services table. Never `egress-rules`, `tailscaled`, `sshd` or the heat guard.
+2. **Cooldown and counts:** how long after one restart, and what happens at the limit (the unit stays
+   stopped and the watcher reports it).
+3. **The weekly timer:** day and time, and a randomised delay. **Owner** (it briefly loads the box).
+4. **After an install:** the recommendation is that the steward never reboots and never restarts services
+   for updates. It records "restart or reboot waiting" for the status file, and the owner decides. Confirm
+   with the **owner**.
+5. **How the run's package list reaches the owner** without giving the steward an ntfy token. E8 H1 says
+   it "goes to the owner afterwards (ntfy)". Options:
+   - the status file carries counts and a fixed result word, and the owner reads the list through the
+     owner-only `detail` pull;
+   - the watcher relays fixed fields.
+
+   Package names come from Fedora's signed repositories, but treat them as text all the same.
+6. **The `gs-update` changes** (the unreviewed mark, refusal while it is set, the result for the status
+   file) are an AMDServer change to a bucket-P file. Write them as a reviewed diff to
+   `amdserver/e8/h1/gs-update`, deployed by the royal chat. On the steward's SSH channel it returns
+   fixed words and an exit code only. The full `dnf` output stays in AMDServer's journal. The marks
+   and results are interface 2 in the README; settle the format with the watcher chat.
+7. **How the steward learns that alerts are open:** from the state file only. An absent or stale "clear"
+   means "open". Agree the words with the watcher chat in the contract review.
+8. **The interim install path** for the steward's code until the export exists. How its keys are made
+   before `gs-run` exists (the root route, run by the owner).
+
+## Proposed increments (the spec may reorder; each gets one review and the owner's go)
+
+| # | Increment | Where | Deployed by |
+|---|---|---|---|
+| S1 | `gs-update`: unreviewed mark, refusal while set, result recorded for the status file | AMDServer | royal chat, in a window |
+| S2 | `gsstew`: account, root-owned `authorized_keys`, `Match User gsstew`, exact wrappers, `sudoers.d`, H1 rule-2 entry (jumping to `drop_other` once watcher W6 lands); tested with a key the owner adds | AMDServer | royal chat |
+| S3 | `gs-steward` account, keys made inside it, the weekly timer for `gs-update` (installed but off until S4), the aiserver-side unreviewed record | aiserver | owner, root route |
+| S4 | State-file reader (after the contract is frozen and the watcher's W7 is in): wires the "alerts open" gate into the weekly update and turns the timer on; front door, stop, restart, own counts and cooldown | aiserver | owner |
+
+Depends on the watcher: W1 and W2 so results are visible, and W7 for the state file. S1 to S3 can go ahead
+of them. Until S4 the timer stays off, and the owner or the royal chat runs updates by hand.
+
+## Checks (at least)
+
+- **Forced commands:**
+  - a command with extra arguments, a shell or a forward gets nothing;
+  - `sudo -l -U gsstew` lists only the exact wrappers;
+  - each wrapper refuses a unit not on its list.
+- **The update gate:**
+  - an unreviewed mark blocks the next run;
+  - a missing, stale or malformed state file blocks both the update and every action;
+  - the timer can't start a second run while `gs-update`'s lock is held;
+  - no wrapper can clear the mark.
+- **Restarts:** one restart, then a cooldown; at the limit the unit stays stopped.
+- **Access:**
+  - `gsstew` from any other address is refused;
+  - `osmon` can't read `gs-steward`'s keys or write anything under its folders.
+- **The front door:** it closes on the trigger word and the stop is confirmed over SSH; nothing else
+  stops with it.

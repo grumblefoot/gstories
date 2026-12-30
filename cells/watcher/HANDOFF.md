@@ -1,0 +1,129 @@
+# Watcher cell hand-off, 2026-12-29
+
+For the chat that builds the watcher (`gs-watch`). Read [../README.md](../README.md) first: the shared
+rules, which document governs, and the state file. **Nothing is built. The owner's go is needed for the
+spec review and for each build increment.**
+
+## The job
+
+Watch AMDServer, and later aiserver's own admin side, with no model and no power to act:
+- pull a numbers-only status from AMDServer as `gsmon`;
+- check it against a schema, thresholds and hash baselines;
+- alert the owner's phone (ntfy) and send one daily heartbeat;
+- write the fixed-word state file the steward acts on;
+- export a copy of the numbers that Royalty and other agent chats can read.
+
+## Where things stand
+
+- **AMDServer:** the `gsmon` account exists (E8 H1) and has no outbound access. Nothing else of H2
+  exists yet: no status writer, no `gsmon-dump`, no `Match User gsmon` block, no heat guard, no drop
+  counter split, no journald caps.
+- **aiserver:** no `gs-watch` account, no ntfy, no pull job.
+- Agents on aiserver can't reach AMDServer at all except inside a window the owner opens with a Titan
+  touch (B1a). The watcher's own key and account change that for the watcher alone, at its build.
+- The royal chat does the checks by hand today, in a window, when the owner asks.
+- **The watcher starts on today's AMDServer, before the wipe** (README, "When"). Its first weeks are
+  discovery:
+  - real idle counters;
+  - which sensors and labels the two Navi 21 cards expose;
+  - how big the status file really is;
+  - which hash categories churn on their own.
+
+  Record each finding in the spec as DNA, so 9a can regrow the watcher from the repo.
+
+## Read
+
+1. `docs/plans/drafts/09_plan_E8_controls_v0.1.md`, **H2** (all of it: the status file, heat guard,
+   hash categories and buckets P/U/S, the pull, alerts, named drop counters, heartbeat, checks) and H1
+   (the egress table the drop counters extend; `amdserver/e8/h1/egress.nft`).
+2. `docs/plans/drafts/11_plan_E_rev_admin_seat.md`, sections 3 (court model, diagnostics option), 5.2
+   (walls), 5.3, 5.8 and 5.9.
+3. `docs/plans/drafts/nobility_seed.md`, sections 2a, 2d (the triggers the watcher raises), 2e, 2f step 6
+   (aiserver's own watch) and 4 (update drift during an update week).
+4. `amdserver/AGENT.md`: the live box's units, accounts and history.
+5. `cells/steward/HANDOFF.md`: the other cell, the shared update marks (S1) and the state file it reads.
+
+## Decided: don't reopen
+
+- Junction above **100 °C for 60 s** trips the heat guard (owner, 2026-12-28). The heat guard runs on
+  AMDServer by itself, not from aiserver.
+- Pull every 15 minutes, `status` only. Refuse anything over 16 KB or not matching the schema (numbers,
+  true/false, fixed words, 64-hex digests). A refusal is an alert, and so is no pull for an hour.
+  `detail <category>` is pulled only when the owner asks, never handed to an agent. Keep 30 days.
+- `gsmon-dump` is the login shell and the `ForceCommand`. It reads only `SSH_ORIGINAL_COMMAND` against a
+  fixed list. `gsmon` gets no `sudo` and no `systemd-journal` group: root timers write what it serves
+  into `/var/lib/gsmon/`.
+- Hash categories, each in exactly one of buckets P, U or S, as E8 rev 0.12 lists them. A path not
+  sorted counts as P.
+- ntfy self-hosted on aiserver, `auth-default-access: deny-all`. One publish token (the watcher) and one
+  read token (the phone), both out of git.
+- A daily heartbeat at a fixed time: "all green" or the open alerts.
+- After 9b the pull goes over the tailnet, with `from=` set to aiserver's tailnet addresses. It is not
+  "test phase only" (revision 0.5, section 9).
+- Royalty reads the watcher's numbers from a `gs-watch`-owned folder that `osmon` can only read, never
+  from the watcher's account.
+- **Disk:** journald capped (`SystemMaxUse=2G`, `SystemKeepFree=10G`, a `journald.conf.d/` drop-in in
+  bucket P); SPM's and SillyTavern's logs rotated by size and age; drop logging rate-limited (E8 H2,
+  "Disk").
+- **Revision 0.5's `gsstew` (newer than E8) is part of the watcher's DNA:**
+  - its `/etc/ssh/authorized_keys/gsstew`, its `sudoers.d` file and its wrappers are in bucket P;
+  - its drops go to `drop_other` (an account that is not a service account; seed 2d).
+- **aiserver self-watch paths** (seed 2f step 6, revision 5.9):
+  - the manifest's files;
+  - `osmon`'s shell start files and `~/bin`;
+  - the repos' `.git/hooks` and `.claude/`;
+  - the SSH and sudo settings, and ntfy's config;
+  - polkit rules and group membership (`empower` included);
+  - both udev rule folders and `/dev/uinput`'s ACL.
+
+  The watcher sees digests only, never the files.
+- What H2 can't see: a root on AMDServer can forge the status. H2 catches faults, heat and a taken-over
+  service account, not a taken-over root.
+
+## Settle in the spec (bring to the owner where marked)
+
+1. The exact status schema: keys, types, fixed words, and the ~20 category digests.
+2. **The contract** (`cells/CONTRACT_state_file.md`, README). It also has a section for interface 2:
+   S1's update marks and results, which W1 and W4 read. The state file part:
+   - which fixed words mean "close the front door", "stop unit X" and "restart unit X", and "alerts
+     open / clear" for the update gate;
+   - how freshness is shown;
+   - where the file lives (owned by `gs-watch`, readable by `gs-steward`, not writable by `osmon`).
+3. More heat limits, proposed in E8 (section 6, question 2): **owner**.
+   - GPU memory (label `mem`) above 100 °C for 60 s stops the model, as the junction limit does.
+   - CPU above 90 °C for 60 s is an alert only.
+4. ntfy's port on aiserver's tailnet zone and the phone's grant: **owner's OK** (E8 H2).
+5. The diagnostics option, read-only reports by name (revision section 3): build it or not: **owner**.
+   If yes, its request file is `osmon`'s only input to the watcher, kept apart from the state file.
+6. **The owner's baseline refresh** (README, interface 3). It is the owner-only path that clears update
+   drift and **both** unreviewed marks: AMDServer's and the steward's record on aiserver. It goes
+   through the root route until `gs-run` exists. It depends on steward S1's mark.
+7. Alert wording (fixed words), de-duplication and repeat rules. The heartbeat time.
+8. The week of idle counters before the counter triggers are armed (seed 2d, "Arming").
+9. Any aiserver self-watch paths beyond the decided list, and how often.
+10. The interim install path for the watcher's code until the export exists, and how `gs-watch`'s key
+    is made before `gs-run` exists (the root route, run by the owner).
+
+## Proposed increments (the spec may reorder; each gets one review and the owner's go)
+
+| # | Increment | Where | Deployed by |
+|---|---|---|---|
+| W1 | Status writer (root timer, atomic `status.json`), `gsmon-dump`, `Match User gsmon`, `gsmon`'s root-owned `authorized_keys`; journald caps and log rotation | AMDServer | royal chat, in a window |
+| W2 | `gs-watch` account, key made inside it, pull job, size cap and schema check, local log, missed-pull alert (logged until W3) | aiserver | owner, root route |
+| W3 | ntfy, alerts, heartbeat | aiserver | owner (port and grant OK first) |
+| W4 | Category digests, buckets P/U/S (with `gsstew`'s files), baselines, update-drift rule, the owner's baseline refresh, owner-only `detail` pull; needs steward S1's mark | both | both |
+| W5 | Heat guard, `AssertPathExists=!` trip file, `llm-switch.sh` check | AMDServer | royal chat |
+| W6 | Named drop counters (`drop_service` / `drop_other`, destination classes; `gsmon` and `gsstew` to `drop_other`), counts in the status; the idle-counter week | AMDServer (egress table, bucket P) | royal chat |
+| W7 | State file for the steward (frozen contract); export folder for Royalty | aiserver | owner |
+| W8 | aiserver self-watch: root timer writes digests only to a `root:gs-watch 0640` file; watcher compares | aiserver | owner |
+| W9 | Diagnostics, if the owner says yes | both | both |
+
+Checks: E8 H2's **Check** paragraph, item by item. Also: `osmon` can't read `gs-watch`'s key, logs or
+state, or write the state file; the export folder is read-only to `osmon`.
+
+## Not the watcher's job
+
+- Acting on anything. That is the steward.
+- The outside check of port 8000 after the front door closes. It waits for B1 step 2 (only `gs-watch`
+  may reach AMDServer:8000) and the owner's grant.
+- Reading any chat, card or log content, or any journal line. Counts of fixed patterns only.
