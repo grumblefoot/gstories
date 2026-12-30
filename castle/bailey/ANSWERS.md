@@ -4,6 +4,42 @@ The royal chat writes here; the bailey chat reads it after merging `main`. Kept 
 never collides with the bailey chat's edits to `HANDOFF.md`. Answers by question number, newest first,
 dated. Owner decisions are marked **owner**.
 
+## 2026-12-30: Claude review of BUILD_SPEC 0.2: LGTM with changes
+
+Report: `docs/audits/g2_bailey_build_spec_0.2_review_claude.md` (on `main`; read it in full). The royal
+chat re-checked findings 1–4 against the files: all confirmed.
+
+**Make BUILD_SPEC 0.3 with these, then commit, record hashes and stop for a short re-check of the diff:**
+- **Blocking 1–4:** subuid ranges (no automatic `useradd` range, a base above every existing range,
+  refuse overlaps, read `/etc/subuid` and `/etc/subgid` in the check); **don't publish `p_sp` in G2**;
+  the Postgres unit carries the tester unit's `Exec` and `Environment` lines exactly, plus
+  `LogDriver=none`; the proxy and engine units are written as "tester unit plus or minus", with the
+  key-file variables, the header/debug-off settings, the tmpfs lines, unit ordering, and the `spm init`
+  oneshot's mounts and secrets (never `pg_admin`).
+- **Should-fix 5–10, accepted by the royal chat:**
+  - 5: `nft -c` test before the include file is renamed in; `inst check` does it too; the listed
+    bailey files go in bucket P.
+  - 6: pin the listed SillyTavern config keys (checked against 1.20.2's `default/config.yaml` in B0);
+    seed `settings.json`; say how SillyTavern authenticates to its proxy; explicit `noexec` tmpfs.
+  - 7: add the loopback drop for 18001–18099 and 19001–19099 for every account except `gh-front`
+    (root exception only if `inst check` needs it) to the egress patch.
+  - 8: `IPAddressAllow=localhost` / `IPAddressDeny=any` on the `user@` drop-in (B4 tests it);
+    `--no-map-gw` explicit; the set check also on `inst start`.
+  - 9: the owner's deferral of disk quotas stands; add the cheap layers instead: a numbers-only
+    free-space figure for `/var/lib/bailey/users` (the watcher alerts on it later), and
+    `OOMScoreAdjust=500` plus `CPUWeight=20` on the `user@` drop-in.
+  - 10: `LogDriver=none` on SillyTavern too; `inst delete` removes the user's journal files; B3/B4
+    scripts print only status codes, sizes and hashes. (The royal chat adds the bailey paths to
+    AGENTS.md's E-D4 list at B5.)
+- **Notes 11–14:** fold in (SELinux home label and `ls -Z` checks; the patch adds only the
+  `@front_ports` accept above G1's drop; restart lists start each `user@<uid>` and try-restart
+  `gatehouse-front`; secrets via stdin, the on-disk plaintext stated, key rotation in the runbook).
+  Record the init script's v0.6.0 SHA-256 `27c3f32f…0381e94` in its header.
+
+**B0 can start now** (image builds, image store, library seed), with finding 6's config keys pinned in
+the image. Pull and build on aiserver only; record every digest and hash. B1 scripts wait for 0.3's
+re-check.
+
 ## 2026-12-30: answers to Q1–Q8
 
 - **Q1:** Build the SPM image and `SPM-Chat-ID` strictly from tag **`v0.6.0` (`6586fa94735f`)**, the

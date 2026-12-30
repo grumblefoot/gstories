@@ -452,6 +452,15 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
 - A review that isn't a clean LGTM goes back to the owner first.
 - *(12-29)* Root-touching scripts took two rounds both times (B1a, the SillyTavern update), and every
   first-round finding was real: plan on two rounds.
+- *(12-30)* A build chat's "tests pass" can describe a tree that was never committed. Gatehouse's
+  hand-off claimed 1,679 passing and recorded the installer's hash, but the committed installer was an
+  older file and 2 tests failed. Re-run the tests and hash the **committed** files yourself
+  (`git show <rev>:<path> | sha256sum`) before passing a step on.
+- *(12-30)* When the reviewer had no shell and recorded no hash, check that the reviewed commit and the
+  branch tip differ only by expected changes, then have the owner run `sha256sum` independently. Two
+  checks that don't depend on the authoring chat.
+- *(12-30)* Check proposals against the physical box: ten instances at 8 GB each looked fine on paper
+  until set against AMDServer's 64 GB.
 
 #### Found by looking, not by plan
 - Name lookups went through a resolver socket open to every account, past the firewall (closed, H1a).
@@ -473,6 +482,10 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
   moved to Fedora 45. Recheck dated facts before building.
 - *(12-29)* Every AMDServer change that day ran through the password-free key any agent on aiserver
   can use. The owner gave the go each time, but nothing enforced it: the case for B1a.
+- *(12-30)* The old GitHub repo meant for the backup was **public** and held two plain-text
+  credentials from May. Check a remote's visibility (`git ls-remote` with no login) and scan its
+  contents before using it; delete and recreate rather than overwrite, since overwritten commits stay
+  fetchable by id.
 
 #### Routine checks worth keeping
 - After a power cut: boot list (clean or abrupt), failed units, `verify-gpus.sh`, kernel errors,
@@ -505,6 +518,19 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
 - Check the hash format before making a repo: ours is SHA-1, and GitHub's SHA-256 option can't push
   or fetch with it (12-30).
 
+#### Working with build chats (12-30)
+- **Royalty works on `main` in the main folder; each build chat on its own branch and worktree**
+  (`AGENTS.md`). Before committing, check `git worktree list` and which branch the main folder is on:
+  a build chat working there moved the folder's branch under Royalty's commits.
+- Royalty writes to build chats through an `ANSWERS.md` file in the chat's folder on `main`, never in
+  the chat's own hand-off, so the two never collide. The owner carries messages; Royalty doesn't
+  message build chats.
+- A step's "go" comes in stages: go to build (code on the branch), review, owner's hash check, go to
+  deploy (Royalty, in the owner's window). Walking the owner through each gate one at a time worked well.
+- Reorganize the repo in stages around active chats; leave audit records' paths as written.
+- jj: `jj commit <paths>` leaves the owner's uncommitted files in the working copy. To move the
+  working copy to another parent without losing them, use `jj rebase -r @ -d <rev>`, not `jj new`.
+
 #### Working with the owner
 - Plain language first; one question where the answer changes what happens, with a recommendation.
 - Drafts before commits for plans and playbooks; decisions recorded the same day in the plan (memory
@@ -513,6 +539,8 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
 - *(12-29)* Size the controls to the fleet that exists: one castle got a Titan-key window, not three
   accounts; the dev box got no self-blocks beyond `.env`.
 - *(12-29)* "Approved" to write and review is not a go to build: stop at the go that was promised.
+- *(12-30)* Before anything leaves the house (the first push), scan the whole history: secrets, real
+  addresses, emails, names. Say what goes with it (every commit carries the owner's email as author).
 
 ## 7. Open questions for the owner
 

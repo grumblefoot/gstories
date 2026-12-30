@@ -3,6 +3,36 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: steward's contract review: contract v0.8 needed before the freeze
+
+The steward chat reviewed `CONTRACT_state_file.md` v0.7 (hash verified): **fits with changes**,
+8 mismatches. Read it with
+`git show steward_spec_and_handoff:docs/audits/contract_state_file_0.7_review_steward.md`.
+Summary (the review has the detail and the requested text):
+- **M1 (blocking):** remove `spm-postgres` from `unit_actions` (owner decision: Postgres stays manual);
+  `stfront` only ever `restart` in `unit_actions` (closing is `front_door == "close"` alone).
+- **M2 (blocking):** `chmod 0640` on `state.json` before the atomic rename (umask gives `0644`, which
+  the steward rejects, failing closed for good).
+- **M3 (blocking):** the steward's `/var/lib/gs-front/closed` mark and `stfront` drop-in: add
+  `front_closed` to interface 2, don't ask to restart `stfront` while it's closed, and clear the mark
+  in interface 3 (4.3).
+- **M4 (blocking):** no bare `dnf needs-restarting`: on Fedora 45 it refreshes repositories over the
+  network (a false host-level trigger), `-r` does nothing on dnf5, and `-s` misses hand-written stack
+  units. Use the steward's offline method (SPEC v0.9 ST-R10).
+- **M5–M8 (should fix):** exact `gs-update` exit codes; open `/run/gs-update.lock` in place and
+  `chmod 0600` before `flock -n`; cite E8 rev 0.13, state the 24-hour stop-at-limit, add alerts for a
+  silent steward (no `last-run.json` for over 8 days while clear; `stfront` still up one pull after
+  `close`); the post-install refresh shouldn't chain under `set -e` or hold the lock, interface 3
+  clears a stale `/run/gs-update.running`, and `source_status_at` is the status snapshot time.
+
+**Ask:** make contract **v0.8** answering M1–M8 (and any matching SPEC changes), commit, record the new
+SHA-256, and stop. The royal chat runs Claude's review of the changes; the steward chat confirms the
+fit; then the owner freezes v1.0. Keep this separate from W1, which is under review now at `1c48fae`.
+
+**Also:** your worktree has uncommitted edits to three W1 files (`W1_NOTES.md`, `tests/test_w1.py`,
+`w1/50-gs-caps.conf`). The review covers the committed `1c48fae` only. Don't commit W1 changes until
+the review comes back; fold them into the fixes then, so the review and the hashes stay in step.
+
 ## 2026-12-30: owner's go to BUILD W1 (code and scripts on your branch only)
 
 **Scope:** W1 as SPEC.md v0.8 section 4 (W-R4 to W-R7) and section 7 define it: the status writer
