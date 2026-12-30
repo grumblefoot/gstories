@@ -50,6 +50,9 @@ def run_liveness_check(
         return 2
 
     state = pull.load_pull_state(d_dir / "pull_state.json")
+    if pull.parse_utc(state.get("last_accepted_pull_at") or state.get("first_started_at")) is None:
+        pull.log_line("ALERT: pull_state_missing")
+        return 1
     missed_min = pull.check_pull_missed(
         state, now=now_dt, threshold_s=cfg["pull_missed_threshold_s"]
     )
@@ -69,3 +72,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

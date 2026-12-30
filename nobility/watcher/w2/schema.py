@@ -259,41 +259,46 @@ def _is_opt_utc(v: Any) -> bool:
     return v is None or parse_utc(v) is not None
 
 
-def _strict_pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    obj: dict[str, Any] = {}
-    for k, v in pairs:
-        if k in obj:
-            raise ValidationError("status_schema_invalid", "duplicate_key")
-        obj[k] = v
-    return obj
-
-
-def _reject_constant(_val: str) -> Any:
-    raise ValidationError("status_schema_invalid", "non_finite_number")
-
-
-def loads_strict_json(raw: bytes, *, max_bytes: int, oversize_code: str = "status_oversize") -> dict[str, Any]:
+def loads_strict_json(
+    raw: bytes,
+    *,
+    max_bytes: int,
+    oversize_code: str = "status_oversize",
+    error_code: str = "status_schema_invalid",
+) -> dict[str, Any]:
     """Decode strict UTF-8 single JSON object without duplicate keys, trailing bytes, or NaN."""
     if len(raw) > max_bytes:
         raise ValidationError(oversize_code, "exceeds_byte_cap")
     try:
         text = raw.decode("utf-8", errors="strict")
     except UnicodeDecodeError as exc:
-        raise ValidationError("status_schema_invalid", "non_utf8") from exc
+        raise ValidationError(error_code, "non_utf8") from exc
     if not text.strip():
-        raise ValidationError("status_schema_invalid", "empty_payload")
+        raise ValidationError(error_code, "empty_payload")
+
+    def _pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj: dict[str, Any] = {}
+        for k, v in pairs:
+            if k in obj:
+                raise ValidationError(error_code, "duplicate_key")
+            obj[k] = v
+        return obj
+
+    def _reject_const(_val: str) -> Any:
+        raise ValidationError(error_code, "non_finite_number")
+
     try:
         parsed = json.loads(
             text,
-            object_pairs_hook=_strict_pairs_hook,
-            parse_constant=_reject_constant,
+            object_pairs_hook=_pairs_hook,
+            parse_constant=_reject_const,
         )
     except ValidationError:
         raise
     except (json.JSONDecodeError, ValueError, RecursionError) as exc:
-        raise ValidationError("status_schema_invalid", "malformed_json") from exc
+        raise ValidationError(error_code, "malformed_json") from exc
     if not isinstance(parsed, dict):
-        raise ValidationError("status_schema_invalid", "root_not_object")
+        raise ValidationError(error_code, "root_not_object")
     return parsed
 
 
@@ -464,12 +469,14 @@ def validate_status_dict(
     if not isinstance(cats, dict):
         raise ValidationError("status_schema_invalid", "hashes_categories_type")
     cat_keys = frozenset(cats.keys())
+    expected_cats = ALLOWED_HASH_CATEGORIES if w4_enabled else frozenset({"p_egress_live"})
     if not cat_keys.issubset(ALLOWED_HASH_CATEGORIES):
         raise ValidationError("status_schema_invalid", "hashes_unknown_category")
     if "p_egress_live" not in cat_keys:
         raise ValidationError("status_schema_invalid", "hashes_missing_egress_live")
-    if w4_enabled and cat_keys != ALLOWED_HASH_CATEGORIES:
-        raise ValidationError("status_schema_invalid", "hashes_missing_w4_category")
+    if cat_keys != expected_cats:
+        reason = "hashes_missing_w4_category" if w4_enabled else "hashes_unexpected_pre_w4_category"
+        raise ValidationError("status_schema_invalid", reason)
     for digest in cats.values():
         if not isinstance(digest, str) or not SHA256_RE.match(digest):
             raise ValidationError("status_schema_invalid", "hashes_digest_format")
@@ -487,9 +494,10 @@ def check_freshness(
     gen_dt = parse_utc(status.get("generated_at"))
     if gen_dt is None:
         raise ValidationError("status_schema_invalid", "generated_at")
-    age_s = int((now_dt - gen_dt).total_seconds())
-    if age_s > FRESHNESS_MAX_AGE_S:
+    delta_s = (now_dt - gen_dt).total_seconds()
+    if delta_s > FRESHNESS_MAX_AGE_S:
         raise ValidationError("status_stale", "too_old")
-    if age_s < -FRESHNESS_MAX_FUTURE_S:
+    if delta_s < -FRESHNESS_MAX_FUTURE_S:
         raise ValidationError("status_stale", "future_skew")
-    return age_s
+    return int(delta_s)
+

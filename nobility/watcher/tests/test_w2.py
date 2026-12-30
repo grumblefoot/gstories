@@ -37,10 +37,10 @@ def _load_mod(name: str, path: Path):
     return mod
 
 
-schema_mod = _load_mod("w2_schema", W2_DIR / "schema.py")
-# Ensure gs-watch-pull resolves W2_DIR/schema.py cleanly.
 if str(W2_DIR) not in sys.path:
     sys.path.insert(0, str(W2_DIR))
+import schema as schema_mod  # noqa: E402
+
 pull_mod = _load_mod("w2_pull", W2_DIR / "gs-watch-pull")
 liveness_mod = _load_mod("w2_liveness", W2_DIR / "gs-watch-liveness")
 w1_status_mod = _load_mod("w1_gsmon_status_for_w2", W1_DIR / "gsmon-status")
@@ -228,8 +228,16 @@ def test_schema_valid_minimal_and_w4() -> None:
 
 
 def test_schema_oversize_exact_boundary() -> None:
-    raw_over = b"{" + (b" " * schema_mod.STATUS_MAX_BYTES) + b"}"
-    assert len(raw_over) > schema_mod.STATUS_MAX_BYTES
+    # Exact 16384-byte valid JSON is accepted; 16385 bytes is rejected as status_oversize.
+    base_bytes = _to_bytes(_sample_status(w4=False))
+    pad_len = schema_mod.STATUS_MAX_BYTES - len(base_bytes)
+    assert pad_len > 0
+    exact_16384 = base_bytes[:-1] + (b" " * pad_len) + b"\n"
+    assert len(exact_16384) == schema_mod.STATUS_MAX_BYTES
+    assert schema_mod.validate_status_bytes(exact_16384)["schema_version"] == 1
+
+    raw_over = exact_16384 + b" "
+    assert len(raw_over) == schema_mod.STATUS_MAX_BYTES + 1
     with pytest.raises(schema_mod.ValidationError) as exc:
         schema_mod.validate_status_bytes(raw_over)
     assert exc.value.code == "status_oversize"
@@ -293,6 +301,18 @@ def test_schema_rejects_booleans_as_ints_and_bad_fields() -> None:
     s["hashes"]["categories"]["p_egress_live"] = "Z" * 64
     bad_cases.append(("hashes_digest_format", s))
 
+    s = _sample_status()
+    s["gpus"] = [dict(s["gpus"][0], slot=f"0{i}") for i in range(5)]
+    bad_cases.append(("gpus_list", s))
+
+    s = _sample_status()
+    s["hashes"]["categories"]["p_unknown_cat"] = "a" * 64
+    bad_cases.append(("hashes_unknown_category", s))
+
+    s = _sample_status()
+    s["hashes"]["categories"]["p_units"] = "a" * 64  # extra cat before W4
+    bad_cases.append(("hashes_unexpected_pre_w4_category", s))
+
     for expected_reason, payload in bad_cases:
         with pytest.raises(schema_mod.ValidationError) as exc:
             schema_mod.validate_status_bytes(_to_bytes(payload))
@@ -309,12 +329,12 @@ def test_freshness_boundaries() -> None:
     assert schema_mod.check_freshness(s, now=base - datetime.timedelta(seconds=60)) == -60
 
     with pytest.raises(schema_mod.ValidationError) as exc_old:
-        schema_mod.check_freshness(s, now=base + datetime.timedelta(seconds=901))
+        schema_mod.check_freshness(s, now=base + datetime.timedelta(seconds=900, microseconds=500000))
     assert exc_old.value.code == "status_stale"
     assert exc_old.value.reason == "too_old"
 
     with pytest.raises(schema_mod.ValidationError) as exc_fut:
-        schema_mod.check_freshness(s, now=base - datetime.timedelta(seconds=61))
+        schema_mod.check_freshness(s, now=base - datetime.timedelta(seconds=60, microseconds=500000))
     assert exc_fut.value.code == "status_stale"
     assert exc_fut.value.reason == "future_skew"
 
@@ -393,6 +413,90 @@ def test_pull_cycle_streaming_oversize_aborts_without_leaking_stderr(
     err = capsys.readouterr().err
     assert "ALERT: status_oversize reason=stream_exceeded_cap" in err
     assert "SECRET_INJECTION_PROMPT_FROM_REMOTE" not in err
+    state = json.loads((data_dir / "pull_state.json").read_text(encoding="ascii"))
+    assert state["last_result"] == "status_oversize"
+
+
+def test_build_ssh_argv_hardening_and_fixed_command(tmp_path: Path) -> None:
+    cfg = pull_mod.load_config(_write_config(tmp_path, timeout_s=20), require_root_owner=False)
+    argv = pull_mod.build_ssh_argv(cfg)
+    assert argv[0] == "/usr/bin/ssh"
+    assert argv[1:3] == ["-F", "/dev/null"]
+    assert "BatchMode=yes" in argv
+    assert "IdentitiesOnly=yes" in argv
+    assert "ConnectTimeout=10" in argv
+    assert "StrictHostKeyChecking=yes" in argv
+    assert f"UserKnownHostsFile={cfg['known_hosts_path']}" in argv
+    assert "GlobalKnownHostsFile=/dev/null" in argv
+    assert "ControlMaster=no" in argv
+    assert "ControlPath=none" in argv
+    assert "ForwardAgent=no" in argv
+    assert "ForwardX11=no" in argv
+    assert "RequestTTY=no" in argv
+    assert "ClearAllForwardings=yes" in argv
+    assert argv[-3:] == ["--", "gsmon@192.0.2.10", "status"]
+
+
+def test_pull_cycle_ssh_nonzero_and_empty_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg_path = _write_config(tmp_path)
+    data_dir = tmp_path / "data"
+    now = datetime.datetime(2026, 12, 30, 12, 0, 0, tzinfo=datetime.UTC)
+
+    fake_fail = _make_fake_ssh(tmp_path, "exit 255")
+    assert pull_mod.run_pull_cycle(
+        config_path=cfg_path, data_dir=data_dir, ssh_bin=fake_fail, now=now, require_root_config=False
+    ) == 1
+    assert "ALERT: ssh_failed reason=nonzero_exit" in capsys.readouterr().err
+
+    fake_empty = _make_fake_ssh(tmp_path, "true")
+    assert pull_mod.run_pull_cycle(
+        config_path=cfg_path, data_dir=data_dir, ssh_bin=fake_empty, now=now, require_root_config=False
+    ) == 1
+    assert "ALERT: status_schema_invalid reason=empty_payload" in capsys.readouterr().err
+
+
+def test_load_config_negative_cases(tmp_path: Path) -> None:
+    base = json.loads(_write_config(tmp_path, timeout_s=20).read_text(encoding="ascii"))
+
+    # NaN in config returns config_invalid (N1)
+    bad_nan = tmp_path / "nan.json"
+    bad_nan.write_text('{"a": NaN}', encoding="ascii")
+    with pytest.raises(schema_mod.ValidationError) as exc:
+        pull_mod.load_config(bad_nan, require_root_owner=False)
+    assert exc.value.code == "config_invalid"
+
+    for key, val, expected_reason in [
+        ("amdserver_host", "-oProxyCommand=id", "amdserver_host"),
+        ("ssh_user", "root", "ssh_user"),
+        ("ssh_timeout_s", 21, "ssh_timeout_s"),
+        ("required_units", ["nonexistent-unit"], "required_units"),
+    ]:
+        mut = copy.deepcopy(base)
+        mut[key] = val
+        p = tmp_path / f"cfg_{key}.json"
+        p.write_text(json.dumps(mut), encoding="ascii")
+        with pytest.raises(schema_mod.ValidationError) as exc:
+            pull_mod.load_config(p, require_root_owner=False)
+        assert exc.value.code == "config_invalid"
+        assert exc.value.reason == expected_reason
+
+
+def test_liveness_alerts_when_pull_state_missing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg_path = _write_config(tmp_path)
+    data_dir = tmp_path / "empty_data"
+    data_dir.mkdir()
+    rc = liveness_mod.run_liveness_check(
+        config_path=cfg_path,
+        data_dir=data_dir,
+        now=datetime.datetime(2026, 12, 30, 12, 0, 0, tzinfo=datetime.UTC),
+        require_root_config=False,
+    )
+    assert rc == 1
+    assert "ALERT: pull_state_missing" in capsys.readouterr().err
 
 
 def test_pull_cycle_in_process_ssh_timeout(
@@ -470,3 +574,4 @@ def test_w2_install_script_bash_syntax() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
+

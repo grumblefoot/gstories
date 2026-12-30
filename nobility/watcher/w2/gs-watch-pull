@@ -145,7 +145,12 @@ def load_config(path: Path, *, require_root_owner: bool = True) -> dict[str, Any
     raw = read_regular_capped(
         path, max_bytes=CONFIG_MAX_BYTES, require_root_owner=require_root_owner
     )
-    cfg = loads_strict_json(raw, max_bytes=CONFIG_MAX_BYTES, oversize_code="config_invalid")
+    cfg = loads_strict_json(
+        raw,
+        max_bytes=CONFIG_MAX_BYTES,
+        oversize_code="config_invalid",
+        error_code="config_invalid",
+    )
     if frozenset(cfg.keys()) != CONFIG_KEYS:
         raise ValidationError("config_invalid", "config_keys")
     host = cfg["amdserver_host"]
@@ -161,7 +166,7 @@ def load_config(path: Path, *, require_root_owner: bool = True) -> dict[str, Any
         if not isinstance(v, str) or not v.startswith("/") or "\n" in v or "\0" in v:
             raise ValidationError("config_invalid", k)
     timeout_s = cfg["ssh_timeout_s"]
-    if not (isinstance(timeout_s, int) and not isinstance(timeout_s, bool) and 1 <= timeout_s <= 30):
+    if not (isinstance(timeout_s, int) and not isinstance(timeout_s, bool) and 1 <= timeout_s <= 20):
         raise ValidationError("config_invalid", "ssh_timeout_s")
     missed_s = cfg["pull_missed_threshold_s"]
     if not (isinstance(missed_s, int) and not isinstance(missed_s, bool) and 60 <= missed_s <= 86400):
@@ -182,6 +187,8 @@ def load_config(path: Path, *, require_root_owner: bool = True) -> dict[str, Any
 def build_ssh_argv(cfg: dict[str, Any], *, ssh_bin: str = DEFAULT_SSH_BIN) -> list[str]:
     return [
         ssh_bin,
+        "-F",
+        "/dev/null",
         "-i",
         cfg["ssh_key_path"],
         "-p",
@@ -324,7 +331,12 @@ def load_pull_state(path: Path) -> dict[str, Any]:
         return {}
     try:
         raw = read_regular_capped(path, max_bytes=STATE_MAX_BYTES, require_root_owner=False)
-        data = loads_strict_json(raw, max_bytes=STATE_MAX_BYTES, oversize_code="state_invalid")
+        data = loads_strict_json(
+            raw,
+            max_bytes=STATE_MAX_BYTES,
+            oversize_code="state_invalid",
+            error_code="state_invalid",
+        )
         return data
     except (OSError, ValidationError):
         return {}
@@ -488,3 +500,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

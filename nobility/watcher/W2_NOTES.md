@@ -44,9 +44,10 @@ Directory layout created by `apply`:
 ## 3. Rollback
 
 `sudo bash /root/run/w2/w2_install.sh rollback` stops and disables both timers/services, restores
-or removes installed units/code/config using `/root/w2-backup/` `.absent` markers, and preserves
-`/var/lib/gs-watch/ssh/` and `/var/lib/gs-watch/data/` by default (pass `PURGE_DATA=1` to remove
-them too).
+or removes installed units/code/config using `/root/w2-backup/` `.absent` markers, and intentionally
+preserves the `gs-watch` user/group, `/var/lib/gs-watch/ssh/`, and `/var/lib/gs-watch/data/` by
+default (pass `PURGE_DATA=1` to remove `/var/lib/gs-watch` and `/etc/gs-watch`; user removal is
+always manual).
 
 ## 4. Handoff to W3
 
@@ -56,3 +57,4 @@ them too).
 - W3 adds self-hosted `ntfy` (`/run/gs-ntfy/ntfy.sock` via `2750` `tmpfiles.d`), `alert_queue_h2.json`
   with `flock`, 5-second delivery budget + in-memory fallback, de-duplication/repeats, and the daily
   `08:00` heartbeat.
+

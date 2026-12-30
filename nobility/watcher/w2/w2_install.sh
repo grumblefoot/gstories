@@ -171,12 +171,12 @@ do_apply() {
     install -o root -g root -m "$mode" "${SCRIPT_DIR}/${f}" "${LIB_DIR}/${f}"
   done
 
-  # 5. Write /etc/gs-watch/config.json (root:gs-watch 0640) safely via Python json.dumps.
+  # 5. Write /etc/gs-watch/config.json (root:gs-watch 0640) safely via Python json.dumps + random temp.
   backup_file "${ETC_DIR}/config.json" "etc_config.json"
-  local cfg_tmp="${ETC_DIR}/.config.json.tmp.$$"
-  /usr/bin/python3 -IB - "$amd_ip" "$cfg_tmp" <<'PY'
-import json, os, sys
-amd_ip, dst = sys.argv[1], sys.argv[2]
+  /usr/bin/python3 -IB - "$amd_ip" "${ETC_DIR}/config.json" "$WATCH_GROUP" <<'PY'
+import grp, json, os, secrets, sys
+amd_ip, dst, watch_group = sys.argv[1], sys.argv[2], sys.argv[3]
+gid = grp.getgrnam(watch_group).gr_gid
 cfg = {
     "amdserver_host": amd_ip,
     "ssh_user": "gsmon",
@@ -203,24 +203,31 @@ cfg = {
     ],
 }
 data = (json.dumps(cfg, indent=2, sort_keys=False) + "\n").encode("ascii")
-fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
+tmp = f"{dst}.{secrets.token_hex(8)}.tmp"
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
 try:
+    os.fchown(fd, 0, gid)
+    os.fchmod(fd, 0o640)
     os.write(fd, data)
     os.fsync(fd)
-finally:
+except Exception:
     os.close(fd)
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    raise
+os.close(fd)
+os.replace(tmp, dst)
 PY
-  chown "root:${WATCH_GROUP}" "$cfg_tmp"
-  chmod 0640 "$cfg_tmp"
-  mv -f "$cfg_tmp" "${ETC_DIR}/config.json"
 
-  # 6. Install /etc/gs-watch/known_hosts (root:gs-watch 0640).
+  # 6. Install /etc/gs-watch/known_hosts (root:gs-watch 0640) using random temp.
   backup_file "${ETC_DIR}/known_hosts" "etc_known_hosts"
   if [[ -n "${AMDSERVER_HOSTKEY_FILE:-}" ]]; then
-    local kh_tmp="${ETC_DIR}/.known_hosts.tmp.$$"
-    /usr/bin/python3 -IB - "$amd_ip" "$AMDSERVER_HOSTKEY_FILE" "$kh_tmp" <<'PY'
-import os, re, sys
-amd_ip, src, dst = sys.argv[1], sys.argv[2], sys.argv[3]
+    /usr/bin/python3 -IB - "$amd_ip" "$AMDSERVER_HOSTKEY_FILE" "${ETC_DIR}/known_hosts" "$WATCH_GROUP" <<'PY'
+import grp, os, re, secrets, sys
+amd_ip, src, dst, watch_group = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+gid = grp.getgrnam(watch_group).gr_gid
 lines = [ln.strip() for ln in open(src, "r", encoding="ascii").read().splitlines() if ln.strip() and not ln.strip().startswith("#")]
 if len(lines) != 1:
     sys.stderr.write("known_hosts source must contain exactly one host key line\n")
@@ -233,18 +240,51 @@ if not re.match(r"^[A-Za-z0-9+/=]{32,512}\Z", parts[2]):
     sys.stderr.write("invalid base64 host key field\n")
     sys.exit(1)
 out = f"{parts[0]} {parts[1]} {parts[2]}\n".encode("ascii")
-fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
+tmp = f"{dst}.{secrets.token_hex(8)}.tmp"
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
 try:
+    os.fchown(fd, 0, gid)
+    os.fchmod(fd, 0o640)
     os.write(fd, out)
     os.fsync(fd)
-finally:
+except Exception:
     os.close(fd)
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    raise
+os.close(fd)
+os.replace(tmp, dst)
 PY
-    chown "root:${WATCH_GROUP}" "$kh_tmp"
-    chmod 0640 "$kh_tmp"
-    mv -f "$kh_tmp" "${ETC_DIR}/known_hosts"
   elif [[ ! -f "${ETC_DIR}/known_hosts" ]]; then
     install -o root -g "$WATCH_GROUP" -m 0640 /dev/null "${ETC_DIR}/known_hosts"
+  fi
+
+  # 6b. Seed pull_state.json with first_started_at if absent so liveness fires pull_missed
+  #     even if gs-watch-pull is stopped/disabled before its very first run (S3).
+  if [[ ! -e "${DATA_DIR}/pull_state.json" ]]; then
+    /usr/sbin/runuser -u "$WATCH_USER" -- /usr/bin/python3 -IB - "${DATA_DIR}/pull_state.json" <<'PY'
+import datetime, json, os, secrets, sys
+dst = sys.argv[1]
+now = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+data = (json.dumps({"first_started_at": now}, separators=(",", ":")) + "\n").encode("ascii")
+tmp = f"{dst}.{secrets.token_hex(8)}.tmp"
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+try:
+    os.fchmod(fd, 0o600)
+    os.write(fd, data)
+    os.fsync(fd)
+except Exception:
+    os.close(fd)
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    raise
+os.close(fd)
+os.replace(tmp, dst)
+PY
   fi
 
   # 7. Install systemd units and enable timers.
@@ -290,8 +330,12 @@ do_check() {
   local fail=0
 
   # 1. Account and group boundaries (W-R3).
+  if ! id -u "$WATCH_USER" >/dev/null 2>&1; then
+    echo "FAIL: user ${WATCH_USER} does not exist" >&2
+    return 1
+  fi
   local shell groups_watch groups_osmon
-  shell="$(getent passwd "$WATCH_USER" | cut -d: -f7)"
+  shell="$(getent passwd "$WATCH_USER" | cut -d: -f7 || true)"
   [[ "$shell" == "/usr/sbin/nologin" ]] && echo "OK: ${WATCH_USER} shell=${shell}" || { echo "FAIL: ${WATCH_USER} shell=${shell}" >&2; fail=1; }
 
   groups_watch=" $(id -Gn "$WATCH_USER") "
@@ -382,3 +426,4 @@ case "${1:-}" in
   rollback) do_rollback ;;
   *) echo "usage: $0 apply|check|rollback" >&2; exit 2 ;;
 esac
+
