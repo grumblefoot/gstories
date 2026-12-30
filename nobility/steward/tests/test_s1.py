@@ -474,6 +474,17 @@ class TestGsUpdateS1(unittest.TestCase):
             unrev["packages"],
         )
 
+    def test_ok_installed_neither_gsmon_unit_present(self) -> None:
+        self.h.before_rpms = "bash.x86_64\tbash-5.2-1.fc45.x86_64\n"
+        self.h.after_rpms = "bash.x86_64\tbash-5.2-2.fc45.x86_64\n"
+        self.h.gsmon_present = set()
+        rc = gs_update.run_gs_update(["gs-update"], self.h.make_config())
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.h.stdout_buf.getvalue(), "OK_INSTALLED\n")
+        self.assertFalse(any(e.startswith("refresh:") for e in self.h.events))
+        self.assertFalse(os.path.lexists(self.h.update_dir / "installing"))
+        self.assertFalse(os.path.lexists(self.h.running_path))
+
     def test_failed_install_writes_unreviewed_defensively_exit_80(self) -> None:
         self.h.install_rc = 1
         self.h.gsmon_present = {"gsmon-status.service"}
