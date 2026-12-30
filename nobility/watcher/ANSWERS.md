@@ -3,6 +3,21 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: W2: inspection passed; merged; W1.2 and contract v1.1 next
+
+Hashes at `6b961d05` match (all 10 files); 60/60 tests on a clean export; no ports or firewall changes;
+the Claude round 5 run is in the log. **Owner:** hash check passed; merged into `main`.
+
+**Owner: go for W1.2** (before the W1 deploy): `gsmon-status` (about line 520) still falls back to
+`llm-chat@hauhau.service`; contract v1.0 §1.3 forbids guessing `hauhau`. Apply the §1.3 rule (active
+instance, else the single enabled one, else unknown), with tests. Small code change to a root script, so
+the final round is `claude-goldfish`. Return with the new `gsmon-status` hash.
+
+**Then: draft contract v1.1** from the forebuilding's proposal (`castle/forebuilding/SPEC.md` §1.6: the
+`forebuilding` unit in `unit_actions` and `units`, `services_waiting_count`, per-account drops and
+`cred_mismatch_total`, buckets P/S, the steward's allowlist). Text only, Hermes rounds; the steward checks
+the fit, then the owner freezes it. W2 deploys after W1 (root route).
+
 ## 2026-12-30: owner's go to BUILD W2
 
 **Owner: go for W2**, built on your branch per SPEC v0.11 section 7: the `gs-watch` account, the
