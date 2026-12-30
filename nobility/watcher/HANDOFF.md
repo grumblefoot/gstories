@@ -15,6 +15,43 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 
 ## Where things stand
 
+- **Increment W1.1 — Claude D6 Clean LGTM (Round 3) at reviewed commit `60c0207` (2026-12-30 — NO AMDServer changes made; ready for Royalty inspection and owner's separate merge/deploy go):**
+  - Built per `nobility/watcher/ANSWERS.md` (2026-12-30), `SPEC.md` v0.9 (W-R1, W-R2, W-R4–W-R7), and `AGENTS.md` Build-chat flow.
+  - Resolved all findings from initial W1 review (`docs/audits/watcher_w1_code_review_claude.md`: `B1`–`B2`, `S1`–`S6`, `N1`–`N10`), Round 1 (`docs/audits/watcher_w1_1_r1_claude.md`: `NS1`–`NS3`, `N6`, notes 1–13), and Round 2 (`docs/audits/watcher_w1_1_r2_claude.md`: `R2-B1`, notes 1, 2, 4), reaching a clean **LGTM** in Round 3 (`docs/audits/watcher_w1_1_r3_claude.md`, 0 blocking, 0 should-fix, 3 optional notes).
+  - **Reviewed commit:** `60c0207` (tip adds only `docs/audits/watcher_w1_1_r3_claude.md` and this `HANDOFF.md` update).
+  - **Test command & result:**
+    - `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -q nobility/watcher/tests/test_w1.py` → **37 passed in 0.47s** (Python 3.15.3, pytest 8.3.5).
+    - `bash -n nobility/watcher/w1/w1_build.sh` → exit 0.
+  - **Review reports:**
+    - `docs/audits/watcher_w1_code_review_claude.md` (initial W1 review at `1c48fae`)
+    - `docs/audits/watcher_w1_1_r1_claude.md` (W1.1 Round 1 at `66f15c7` — Ready with changes)
+    - `docs/audits/watcher_w1_1_r2_claude.md` (W1.1 Round 2 at `0730b03` — Needs rework, R2-B1)
+    - `docs/audits/watcher_w1_1_r3_claude.md` (W1.1 Round 3 at `60c0207` — **Clean LGTM**)
+  - **SHA-256 of every reviewed file and every file to be installed on AMDServer (at `60c0207`):**
+
+    | File | Role | SHA-256 |
+    |---|---|---|
+    | `nobility/watcher/w1/gsmon-dump` | Installed (`/usr/local/bin/gsmon-dump`) | `1336fc699bb4ef4a715f71255fc5a7c04b33e020487b622d7a0419510a1b0978` |
+    | `nobility/watcher/w1/gsmon-status` | Installed (`/usr/local/sbin/gsmon-status`) | `15504bf9f32ddde5e1048c07dab4f425afc74b106348d91fddcca3dcddb66b09` |
+    | `nobility/watcher/w1/gsmon-status.service` | Installed (`/etc/systemd/system/gsmon-status.service`) | `32d31455bea6e5fe3e0b0b7b3d727795125cc22a6af04e968e13173d72c32339` |
+    | `nobility/watcher/w1/gsmon-status.timer` | Installed (`/etc/systemd/system/gsmon-status.timer`) | `bdde469d4d7be8a4ce97a8d4abe65235defe08db3630b7861f709636f2889e79` |
+    | `nobility/watcher/w1/50-gs-caps.conf` | Installed (`/etc/systemd/journald.conf.d/50-gs-caps.conf`) | `99390e7f5666862e897845f789e2b95b85d87ec6a32b4b26430297a494790e82` |
+    | `nobility/watcher/w1/gs-app-logs.logrotate` | Installed (`/etc/logrotate.d/gs-app-logs`) | `11676f5d0790f1c9acb49c0e722db85e15fa6e84f28bbecf254c58bfca1779a2` |
+    | `nobility/watcher/w1/w1_build.sh` | Installer (`/root/w1_build.sh`) | `f6a87e37817c5fe103615b22eeb51ae5994d6a7adfd089dcc66594ad49fd0759` |
+    | `nobility/watcher/tests/test_w1.py` | Offline pytest suite (37 tests) | `afba77e6219461111d5ebda3a44799a140080fe3070bc83a4b81ff31381359ab` |
+    | `nobility/watcher/W1_NOTES.md` | Install manifest, checks, rollback, W2 note | `6303482eeb9f80e2e0faf1512a7b94939e83cf2f00aab5b66446ba16892367fc` |
+    | `nobility/watcher/SPEC.md` | Spec v0.9 (W-R2 10m timer, W-R5 `gatehouse-*`) | `76da31727a4b36d9ea6f2d8a649f646ab0a089f5d24ec5a18f7929b84d988f9a` |
+
+  - **Next:** Royalty inspects hashes, re-runs tests, checks scope, and presents to the owner for merge and separate deploy go (deployed by Royalty in a Titan window).
+- **Contract v0.8 & SPEC v0.9 updated for Steward review M1–M8 (2026-12-30 — ready for Claude review & Steward confirmation before v1.0 freeze):**
+  - Answered all 8 mismatches (`M1`–`M8`) from `docs/audits/contract_state_file_0.7_review_steward.md` and aligned with E8 rev 0.13.
+  - `nobility/CONTRACT_state_file.md` (**v0.8**): SHA-256 `095b76703bfb13f9aac6c4d234798ea12faddb6436a5d44edc8d73a8e7455786`
+  - `nobility/watcher/SPEC.md` (**v0.9**, updated in W1.1 for W-R2 10-min timer & W-R5 `gatehouse-*` note): SHA-256 `76da31727a4b36d9ea6f2d8a649f646ab0a089f5d24ec5a18f7929b84d988f9a`
+  - **Next:** Royal chat runs Claude's review of the v0.8/v0.9 changes; steward chat confirms the fit; owner freezes v1.0.
+- **Spec & Contract (2026-12-30 — D6 LGTM, Gate 1 hash check passed):**
+  - `nobility/watcher/SPEC.md` (**v0.8**) and `nobility/CONTRACT_state_file.md` (**v0.7**) (moved from `cells/` in stage-1 reorg) passed an initial Carbon (High) pre-review plus **6 rounds of Claude Opus D6 security review** (`docs/audits/watcher_spec_review_claude_r1.md`–`r6.md`), reaching a clean **LGTM** (0 blocking, 0 should-fix) at commit `39d0818925096db9dba345c8c005b560ebe153e0` on branch `watcher_spec_and_contract` (updated for `nobility/` paths after merging `main` `fb62bef`).
+  - All 6 owner decisions from 2026-12-29 are locked in `SPEC.md` §8 (GPU `mem` > 100 °C / 60 s stop & CPU > 90 °C / 60 s alert, tunable after load logs; ntfy `2586/tcp` tailnet-only + phone grant; W9 diagnostics deferred; `08:00` heartbeat; WG simpler `gh-watcher` read-only group for `output.jsonl` with revisit note; `04:00` aiserver self-watch + extra paths).
+  - **Remaining gates before implementation:** (1) owner final inspection and direct `sha256sum` verification (since `claude-goldfish` runs without a shell); (2) steward chat review of `nobility/CONTRACT_state_file.md` v0.7 and owner freeze as **v1.0** before W7/S4 code is written (`W1`–`W3` and `W5` do not block on the contract freeze); (3) owner's go to start building **W1**.
 - **AMDServer:** the `gsmon` account exists (E8 H1) and has no outbound access. Nothing else of H2
   exists yet: no status writer, no `gsmon-dump`, no `Match User gsmon` block, no heat guard, no drop
   counter split, no journald caps.
