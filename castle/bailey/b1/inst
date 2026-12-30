@@ -1,0 +1,1410 @@
+#!/usr/bin/env python3
+"""Bailey per-user container lifecycle CLI (Plan E7b step G2, B1).
+
+Installed at /usr/local/sbin/inst (root:root 0755).
+Implements castle/bailey/BUILD_SPEC.md (draft 0.6) and all Round 5 findings
+recorded in castle/bailey/ANSWERS.md:
+  - Single constants: MAX_INSTANCES = 4, SPM_MAX_TOKENS_CAP = 1024
+  - Exclusive root lock /run/bailey-inst.lock on create/start/stop/delete
+  - Atomic instances.json writes; refuses unparseable JSON
+  - Safe egress.bailey.nft rewrite with nft -c -f pre- and post-rename checks
+  - Fail-closed user@<uid>.service.d/bailey.conf + check-egress.sh
+  - 5-container topology keeping SPM v0.6.0 strictly unmodified
+  - Round 5 fixes: stop refuses creating/deleting; start checks drop-in, no-ops
+    on healthy active, rolls back state+front.json on failure; retried delete
+    guards against UID reuse and cleans journals before userdel; front.json
+    rollback on gatehouse-front failure without blocking stop/delete; check
+    compares active rows against front.json and live nft sets.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import fcntl
+import json
+import os
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+# --- Owner-approved single constants (Q3, Q7, ANSWERS.md) ---
+MAX_INSTANCES = 4
+SPM_MAX_TOKENS_CAP = 1024
+
+SUBID_BASE = 1_000_000_000
+SUBID_COUNT = 65536
+ST_PORT_BASE = 18000
+SPM_PORT_BASE = 19000
+POSTGRES_READY_TIMEOUT_S = 60
+
+USER_ID_RE = re.compile(r"^u_[a-z0-9]{8}$")
+VALID_STATES = frozenset({"creating", "active", "stopped", "deleting"})
+
+# All 20 top-level curated library RO mounts under /var/lib/st/data/default-user/
+CURATED_LIBRARY_MOUNTS: tuple[str, ...] = (
+    "characters",
+    "worlds",
+    "backgrounds",
+    "User Avatars",
+    "themes",
+    "groups",
+    "extensions",
+    "user",
+    "NovelAI Settings",
+    "KoboldAI Settings",
+    "OpenAI Settings",
+    "TextGen Settings",
+    "movingUI",
+    "instruct",
+    "context",
+    "QuickReplies",
+    "assets",
+    "vectors",
+    "sysprompt",
+    "reasoning",
+)
+
+
+class InstError(Exception):
+    """Controlled lifecycle error."""
+
+
+class Paths:
+    """Host paths: strictly hardcoded when running as root; BAILEY_TEST_ROOT only for non-root tests."""
+
+    def __init__(self) -> None:
+        if os.geteuid() == 0:
+            root = Path("/")
+        else:
+            env_root = os.environ.get("BAILEY_TEST_ROOT", "").strip()
+            if not env_root:
+                raise InstError("must run as root (or set BAILEY_TEST_ROOT for non-root offline tests)")
+            root = Path(env_root)
+        self.root = root
+        self.is_root = os.geteuid() == 0
+
+    def p(self, abs_path: str) -> Path:
+        rel = abs_path.lstrip("/")
+        return self.root / rel
+
+    @property
+    def lock_file(self) -> Path:
+        return self.p("/run/bailey-inst.lock")
+
+    @property
+    def instances_json(self) -> Path:
+        return self.p("/etc/bailey/instances.json")
+
+    @property
+    def front_json(self) -> Path:
+        return self.p("/etc/gatehouse/front.json")
+
+    @property
+    def egress_nft(self) -> Path:
+        return self.p("/etc/nftables/egress.nft")
+
+    @property
+    def egress_bailey_nft(self) -> Path:
+        return self.p("/etc/nftables/egress.bailey.nft")
+
+    @property
+    def egress_bailey_prev(self) -> Path:
+        return self.p("/etc/nftables/.egress.bailey.nft.prev")
+
+    @property
+    def users_dir(self) -> Path:
+        return self.p("/var/lib/bailey/users")
+
+    @property
+    def imagestore(self) -> Path:
+        return self.p("/var/lib/bailey/imagestore")
+
+    @property
+    def library(self) -> Path:
+        return self.p("/var/lib/bailey/library")
+
+    @property
+    def share_dir(self) -> Path:
+        return self.p("/usr/local/share/bailey")
+
+    @property
+    def check_egress_sh(self) -> Path:
+        return self.p("/usr/local/libexec/bailey/check-egress.sh")
+
+    @property
+    def log_file(self) -> Path:
+        return self.p("/var/log/bailey/inst.jsonl")
+
+    @property
+    def passwd_file(self) -> Path:
+        return self.p("/etc/passwd")
+
+    @property
+    def subuid_file(self) -> Path:
+        return self.p("/etc/subuid")
+
+    @property
+    def subgid_file(self) -> Path:
+        return self.p("/etc/subgid")
+
+    @property
+    def systemd_dir(self) -> Path:
+        return self.p("/etc/systemd/system")
+
+    @property
+    def run_user_dir(self) -> Path:
+        return self.p("/run/user")
+
+    @property
+    def keys_dir(self) -> Path:
+        return self.p("/etc/gstories/keys")
+
+    @property
+    def journal_dirs(self) -> tuple[Path, Path]:
+        return (self.p("/var/log/journal"), self.p("/run/log/journal"))
+
+
+def account_name(u_id: str) -> str:
+    return f"bu-{u_id[2:]}"
+
+
+def validate_user_id(u_id: str) -> str:
+    if not USER_ID_RE.fullmatch(u_id):
+        raise InstError("invalid_user_id")
+    return u_id
+
+
+def atomic_write_text(path: Path, content: str, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except BaseException:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
+def log_event(paths: Paths, event: str, **fields: Any) -> None:
+    """Append a fixed-word/numbers-only JSONL record to /var/log/bailey/inst.jsonl (0600)."""
+    record: dict[str, Any] = {
+        "ts": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "event": event,
+    }
+    for k, v in fields.items():
+        if isinstance(v, (int, float, bool)) or v is None:
+            record[k] = v
+        elif isinstance(v, str):
+            # Restrict logged strings to safe identifiers / fixed words only.
+            record[k] = re.sub(r"[^A-Za-z0-9_.:-]", "_", v)[:64]
+    paths.log_file.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(paths.log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, (json.dumps(record, sort_keys=True) + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def run_cmd(
+    argv: list[str],
+    *,
+    input_bytes: bytes | None = None,
+    check: bool = True,
+) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        argv,
+        input=input_bytes,
+        capture_output=True,
+        check=check,
+    )
+
+
+def load_instances(paths: Paths) -> list[dict[str, Any]]:
+    if not paths.instances_json.exists():
+        return []
+    try:
+        raw = json.loads(paths.instances_json.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise InstError(f"unparseable instances.json: {exc}") from exc
+    if not isinstance(raw, dict) or not isinstance(raw.get("instances"), list):
+        raise InstError("malformed instances.json: expected object with 'instances' list")
+    rows = raw["instances"]
+    for row in rows:
+        if not isinstance(row, dict) or not USER_ID_RE.fullmatch(str(row.get("user_id", ""))):
+            raise InstError("malformed row in instances.json")
+        if row.get("state") not in VALID_STATES:
+            raise InstError(f"invalid state in instances.json: {row.get('state')!r}")
+    return rows
+
+
+def save_instances(paths: Paths, rows: list[dict[str, Any]]) -> None:
+    payload = json.dumps({"instances": rows}, indent=2, sort_keys=True) + "\n"
+    atomic_write_text(paths.instances_json, payload, mode=0o644)
+
+
+def parse_passwd(paths: Paths) -> dict[str, int]:
+    """Return {username: uid} from /etc/passwd."""
+    result: dict[str, int] = {}
+    if not paths.passwd_file.exists():
+        return result
+    for line in paths.passwd_file.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(":")
+        if len(parts) >= 3 and parts[2].isdigit():
+            result[parts[0]] = int(parts[2])
+    return result
+
+
+def parse_subid_file(path: Path) -> list[tuple[str, int, int]]:
+    """Return list of (name, start, count) from /etc/subuid or /etc/subgid."""
+    entries: list[tuple[str, int, int]] = []
+    if not path.exists():
+        return entries
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(":")
+        if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
+            raise InstError(f"malformed line in {path}")
+        entries.append((parts[0], int(parts[1]), int(parts[2])))
+    return entries
+
+
+def check_subid_no_overlap(path: Path, start: int, count: int) -> None:
+    end = start + count
+    for name, s, c in parse_subid_file(path):
+        e = s + c
+        if start < e and s < end:
+            raise InstError(f"subid overlap in {path} with {name} ({s}:{c})")
+
+
+def append_subid(path: Path, acct: str, start: int, count: int) -> None:
+    check_subid_no_overlap(path, start, count)
+    existing = path.read_text(encoding="utf-8") if path.exists() else ""
+    if existing and not existing.endswith("\n"):
+        existing += "\n"
+    updated = existing + f"{acct}:{start}:{count}\n"
+    atomic_write_text(path, updated, mode=0o644)
+
+
+def purge_subid(path: Path, acct: str) -> None:
+    if not path.exists():
+        return
+    prefix = f"{acct}:"
+    kept = [
+        ln
+        for ln in path.read_text(encoding="utf-8").splitlines()
+        if not ln.startswith(prefix)
+    ]
+    atomic_write_text(path, ("\n".join(kept) + "\n") if kept else "", mode=0o644)
+
+
+def render_egress_bailey(rows: list[dict[str, Any]]) -> str:
+    lines = [
+        "# Managed by /usr/local/sbin/inst (Plan E7b step G2, Bailey).",
+        "# Valid when empty; included after table inet egress in /etc/nftables/egress.nft.",
+    ]
+    uids = sorted({int(r["uid"]) for r in rows if r.get("uid") is not None and r.get("state") != "deleting"})
+    ports = sorted({int(r["p_st"]) for r in rows if r.get("p_st") is not None and r.get("state") != "deleting"})
+    if uids:
+        uid_list = ", ".join(str(u) for u in uids)
+        lines.append(f"add element inet egress bailey_uids {{ {uid_list} }}")
+    if ports:
+        port_list = ", ".join(str(p) for p in ports)
+        lines.append(f"add element inet egress front_ports {{ {port_list} }}")
+    return "\n".join(lines) + "\n"
+
+
+def safe_rewrite_egress_bailey(paths: Paths, rows: list[dict[str, Any]]) -> None:
+    """Validate candidate egress.bailey.nft with `nft -c -f` before and after atomic rename."""
+    content = render_egress_bailey(rows)
+    paths.egress_bailey_nft.parent.mkdir(parents=True, exist_ok=True)
+
+    # 1. Backup existing file to root-only 0600 prev file.
+    had_prev = paths.egress_bailey_nft.exists()
+    if had_prev:
+        prev_content = paths.egress_bailey_nft.read_text(encoding="utf-8")
+        atomic_write_text(paths.egress_bailey_prev, prev_content, mode=0o600)
+
+    # 2. Write candidate + temporary copy of egress.nft pointing to candidate, validate with nft -c -f.
+    cand_fd, cand_name = tempfile.mkstemp(prefix=".egress.bailey.cand.", dir=paths.egress_bailey_nft.parent)
+    tmp_egress_fd, tmp_egress_name = tempfile.mkstemp(prefix=".egress.nft.check.", dir=paths.egress_bailey_nft.parent)
+    try:
+        with os.fdopen(cand_fd, "w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(cand_name, 0o600)
+
+        if not paths.egress_nft.exists():
+            raise InstError(f"missing {paths.egress_nft}")
+        egress_text = paths.egress_nft.read_text(encoding="utf-8")
+        include_target = 'include "/etc/nftables/egress.bailey.nft"'
+        if include_target not in egress_text:
+            raise InstError("egress.nft missing bailey include line")
+        check_text = egress_text.replace(include_target, f'include "{cand_name}"')
+        with os.fdopen(tmp_egress_fd, "w", encoding="utf-8") as f:
+            f.write(check_text)
+        os.chmod(tmp_egress_name, 0o600)
+
+        res = run_cmd(["nft", "-c", "-f", tmp_egress_name], check=False)
+        if res.returncode != 0:
+            raise InstError(f"candidate nft -c -f failed: {res.stderr.decode(errors='replace').strip()}")
+
+        # 3. Atomically install candidate onto egress.bailey.nft.
+        os.chmod(cand_name, 0o644)
+        os.replace(cand_name, paths.egress_bailey_nft)
+        cand_name = ""
+
+        # 4. Post-rename validation of live egress.nft; restore backup on failure.
+        res2 = run_cmd(["nft", "-c", "-f", str(paths.egress_nft)], check=False)
+        if res2.returncode != 0:
+            if had_prev and paths.egress_bailey_prev.exists():
+                atomic_write_text(
+                    paths.egress_bailey_nft,
+                    paths.egress_bailey_prev.read_text(encoding="utf-8"),
+                    mode=0o644,
+                )
+            raise InstError(f"post-rename nft -c -f failed: {res2.stderr.decode(errors='replace').strip()}")
+    finally:
+        if cand_name and os.path.exists(cand_name):
+            os.unlink(cand_name)
+        if os.path.exists(tmp_egress_name):
+            os.unlink(tmp_egress_name)
+
+
+def update_front_upstreams(paths: Paths, rows: list[dict[str, Any]], *, strict: bool) -> bool:
+    """Regenerate user_upstreams (active rows with p_st only; spm_upstreams={}) and restart front.
+
+    R5-4: verifies `systemctl is-active --quiet gatehouse-front.service` after try-restart;
+          on failure, restores prior front.json and tries restarting front again.
+    R5-5: when strict=False (stop/delete), logs failure and returns False without raising.
+    """
+    if not paths.front_json.exists():
+        if strict:
+            raise InstError(f"missing {paths.front_json}")
+        log_event(paths, "front_json_missing")
+        return False
+
+    prior_text = paths.front_json.read_text(encoding="utf-8")
+    try:
+        doc = json.loads(prior_text)
+    except json.JSONDecodeError as exc:
+        if strict:
+            raise InstError(f"unparseable front.json: {exc}") from exc
+        log_event(paths, "front_json_unparseable")
+        return False
+
+    user_upstreams: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        if r.get("state") == "active" and r.get("p_st") is not None:
+            user_upstreams[r["user_id"]] = {"address": "127.0.0.1", "port": int(r["p_st"])}
+    doc["user_upstreams"] = user_upstreams
+    # Q4: spm_upstreams stays {} in G2 until G3.
+    doc["spm_upstreams"] = {}
+
+    atomic_write_text(paths.front_json, json.dumps(doc, indent=2, sort_keys=True) + "\n", mode=0o644)
+    if paths.is_root:
+        run_cmd(["restorecon", str(paths.front_json)], check=False)
+
+    res_restart = run_cmd(["systemctl", "try-restart", "gatehouse-front.service"], check=False)
+    res_active = run_cmd(["systemctl", "is-active", "--quiet", "gatehouse-front.service"], check=False)
+    if res_restart.returncode != 0 or res_active.returncode != 0:
+        # Restore prior front.json and attempt recovery.
+        atomic_write_text(paths.front_json, prior_text, mode=0o644)
+        if paths.is_root:
+            run_cmd(["restorecon", str(paths.front_json)], check=False)
+        run_cmd(["systemctl", "try-restart", "gatehouse-front.service"], check=False)
+        log_event(paths, "front_reload_failed_restored")
+        if strict:
+            raise InstError("gatehouse-front.service failed to stay active after reload; restored prior front.json")
+        return False
+    return True
+
+
+def render_storage_conf(paths: Paths) -> str:
+    return (
+        "[storage]\n"
+        'driver = "overlay"\n'
+        "\n"
+        "[storage.options]\n"
+        'mount_program = "/usr/bin/fuse-overlayfs"\n'
+        'additionalimagestores = ["/var/lib/bailey/imagestore"]\n'
+        "\n"
+        "[storage.options.overlay]\n"
+        'mount_program = "/usr/bin/fuse-overlayfs"\n'
+    )
+
+
+def render_user_dropin() -> str:
+    return (
+        "[Unit]\n"
+        "Requires=egress-rules.service\n"
+        "After=egress-rules.service\n"
+        "\n"
+        "[Service]\n"
+        "ExecStartPre=+/usr/local/libexec/bailey/check-egress.sh %i\n"
+        "IPAddressAllow=localhost\n"
+        "IPAddressDeny=any\n"
+        "MemoryMax=8G\n"
+        "TasksMax=1152\n"
+        "OOMScoreAdjust=500\n"
+        "CPUQuota=200%\n"
+    )
+
+
+def render_quadlets(p_st: int | None, spm_only: bool, event_hash_salt: str) -> dict[str, str]:
+    """Render all Quadlet units per BUILD_SPEC.md §3 (5-container topology; 4 for --spm-only)."""
+    pod_lines = [
+        "[Unit]",
+        "Description=Bailey Per-User Pod (proxy + relay + SillyTavern)",
+        "",
+        "[Pod]",
+        "Network=pasta:--ipv4-only,--no-map-gw,--host-lo-to-ns-lo,--map-guest-addr,none,-T,127.0.0.1/8081,-T,127.0.0.1/8082",
+        "DNS=none",
+        "PodmanArgs=--no-hosts",
+    ]
+    if not spm_only and p_st is not None:
+        pod_lines.append(f"PublishPort=127.0.0.1:{p_st}:8001")
+    pod_lines += [
+        "",
+        "[Service]",
+        "Restart=on-failure",
+        "RestartSec=5",
+        "TimeoutStopSec=20",
+        "",
+        "[Install]",
+        "WantedBy=default.target",
+    ]
+
+    postgres_unit = """[Unit]
+Description=Bailey Per-User PostgreSQL (pgvector, Unix socket only)
+
+[Container]
+ContainerName=bailey-postgres
+Image=localhost/bailey-pgvector:pg16
+Pull=never
+Network=none
+User=999:999
+NoNewPrivileges=true
+DropCapability=ALL
+AddCapability=CHOWN DAC_OVERRIDE FOWNER SETGID SETUID
+PidsLimit=256
+LogDriver=none
+PodmanArgs=--memory=2g --memory-swap=2g
+
+Exec=postgres -c log_min_error_statement=PANIC -c log_statement=none -c log_min_duration_statement=-1 -c log_error_verbosity=terse
+
+Environment="POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=reject"
+Environment=POSTGRES_DB=spm_tester
+Environment=POSTGRES_USER=postgres
+Environment=POSTGRES_PASSWORD_FILE=/run/secrets/pg_admin
+Environment=SPM_DB_USER=spm_tester
+Environment=SPM_DB_PASSWORD_FILE=/run/secrets/pg_spm
+
+Secret=pg_admin,type=mount,target=/run/secrets/pg_admin,uid=999,gid=999,mode=0400
+Secret=pg_spm,type=mount,target=/run/secrets/pg_spm,uid=999,gid=999,mode=0400
+
+Volume=bailey_pgdata:/var/lib/postgresql/data:Z
+Volume=%t/bailey/pg:/var/run/postgresql:rw,z
+Volume=/usr/local/share/bailey/postgres-init-role.sh:/docker-entrypoint-initdb.d/01-spm-role.sh:ro
+
+[Service]
+ExecStartPre=/usr/bin/podman unshare sh -ceu 'mkdir -p %t/bailey/pg && chown 999:10001 %t/bailey/pg && chmod 0750 %t/bailey/pg'
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
+"""
+
+    engine_unit = """[Unit]
+Description=Bailey Per-User SPM World Engine (Unix socket only)
+Requires=bailey-postgres.service
+After=bailey-postgres.service
+
+[Container]
+Image=localhost/bailey-spm:v0.6.0
+Pull=never
+Exec=python -m evennia_world.app
+Network=none
+User=10001:10001
+ReadOnly=true
+ReadOnlyTmpfs=false
+NoNewPrivileges=true
+DropCapability=ALL
+PidsLimit=256
+LogDriver=none
+PodmanArgs=--memory=2g --memory-swap=2g
+
+Tmpfs=/tmp:rw,noexec,nosuid,size=64m
+Tmpfs=/app/run:rw,noexec,nosuid,size=8m,mode=1777
+
+Environment=SPM_PROFILE=tester
+Environment=SPM_ENGINE_UNIX_SOCKET=/run/bailey/engine/engine.sock
+Environment=POSTGRES_HOST=/run/bailey/pg
+Environment=POSTGRES_DB=spm_tester
+Environment=POSTGRES_USER=spm_tester
+Environment=POSTGRES_PASSWORD_FILE=/run/secrets/pg_spm
+Environment=SPM_LOG_CONSOLE=0
+Environment=SPM_CONTENT_LOG_LEVEL=WARNING
+Environment=SPM_REWRITE_LOCALHOST=0
+
+Secret=pg_spm,type=mount,target=/run/secrets/pg_spm,uid=10001,gid=10001,mode=0400
+
+Volume=%t/bailey/engine:/run/bailey/engine:rw,z
+Volume=%t/bailey/pg:/run/bailey/pg:ro,z
+Volume=bailey_spm_logs:/app/logs:z
+
+[Service]
+ExecStartPre=/usr/bin/podman unshare sh -ceu 'mkdir -p %t/bailey/engine && chown 10001:10001 %t/bailey/engine && chmod 0700 %t/bailey/engine'
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target
+"""
+
+    proxy_unit = f"""[Unit]
+Description=Bailey Per-User SPM Proxy (SPM_PROFILE=tester, UDS)
+Requires=bailey-postgres.service bailey-engine.service
+After=bailey-postgres.service bailey-engine.service
+
+[Container]
+Pod=bailey.pod
+Image=localhost/bailey-spm:v0.6.0
+Pull=never
+Exec=python -m proxy.main
+User=10001:10001
+ReadOnly=true
+ReadOnlyTmpfs=false
+NoNewPrivileges=true
+DropCapability=ALL
+PidsLimit=256
+LogDriver=none
+PodmanArgs=--memory=2g --memory-swap=2g
+
+Tmpfs=/tmp:rw,noexec,nosuid,size=64m
+Tmpfs=/app/run:rw,noexec,nosuid,size=8m,mode=1777
+
+Environment=SPM_PROFILE=tester
+Environment=SPM_ADMIN_ENABLED=0
+Environment=SPM_V1_CORS_ORIGINS=
+Environment=SPM_REWRITE_LOCALHOST=0
+Environment=SPM_LOCK_MODEL=1
+Environment=SPM_DEFAULT_MODEL=gstories-chat
+Environment=SPM_CONTEXT_WINDOW_OVERRIDE=262144
+Environment=SPM_MAX_TOKENS_CAP={SPM_MAX_TOKENS_CAP}
+Environment=BACKEND_LLM_URL=http://127.0.0.1:8081/v1
+Environment=EMBEDDING_URL=http://127.0.0.1:8082/v1
+Environment=EMBEDDING_PROVIDER=openai_compat
+Environment=EMBEDDING_MODEL=Qwen3-Embedding-0.6B
+Environment=SPM_SHADOW_ENABLED=false
+Environment=SPM_UNIX_SOCKET=/run/bailey/proxy/proxy.sock
+Environment=SPM_ENGINE_UNIX_SOCKET=/run/bailey/engine/engine.sock
+Environment=POSTGRES_HOST=/run/bailey/pg
+Environment=POSTGRES_DB=spm_tester
+Environment=POSTGRES_USER=spm_tester
+Environment=POSTGRES_PASSWORD_FILE=/run/secrets/pg_spm
+Environment=BACKEND_API_KEY_FILE=/run/secrets/backend_key
+Environment=EMBEDDING_API_KEY_FILE=/run/secrets/embedding_key
+Environment=SPM_ADMIN_PASSWORD_FILE=/run/secrets/admin_pw
+Environment=SPM_BULK_IMPORT_MAX_PER_HOUR=3
+Environment=SPM_CARD_PASS_MAX_PER_HOUR=6
+Environment=SPM_DEBUG_HEADERS=0
+Environment=SPM_LOG_HEADERS=0
+Environment=SPM_LOG_CONSOLE=0
+Environment=SPM_CONTENT_LOG_LEVEL=WARNING
+Environment=SPM_EVENT_LOG_PATH=/app/logs/events.jsonl
+Environment=SPM_EVENT_LOG_NO_CREATE=1
+Environment=SPM_EVENT_HASH_SALT={event_hash_salt}
+Environment=SPM_CONFIG_PATH=/app/state/config.local.json
+
+Secret=pg_spm,type=mount,target=/run/secrets/pg_spm,uid=10001,gid=10001,mode=0400
+Secret=backend_key,type=mount,target=/run/secrets/backend_key,uid=10001,gid=10001,mode=0400
+Secret=embedding_key,type=mount,target=/run/secrets/embedding_key,uid=10001,gid=10001,mode=0400
+Secret=admin_pw,type=mount,target=/run/secrets/admin_pw,uid=10001,gid=10001,mode=0400
+
+Volume=%t/bailey/proxy:/run/bailey/proxy:rw,z
+Volume=%t/bailey/engine:/run/bailey/engine:rw,z
+Volume=%t/bailey/pg:/run/bailey/pg:ro,z
+Volume=bailey_spm_state:/app/state:Z
+Volume=bailey_spm_logs:/app/logs:z
+
+[Service]
+ExecStartPre=/usr/bin/podman unshare sh -ceu 'mkdir -p %t/bailey/proxy && chown 10001:10001 %t/bailey/proxy && chmod 0700 %t/bailey/proxy'
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target
+"""
+
+    relay_unit = """[Unit]
+Description=Bailey Per-User TCP->UDS Relay (pod-local 127.0.0.1:5050 -> proxy.sock)
+Requires=bailey-proxy.service
+After=bailey-proxy.service
+
+[Container]
+Pod=bailey.pod
+Image=localhost/bailey-spm:v0.6.0
+Pull=never
+HealthCmd=none
+Exec=python -I /usr/local/share/bailey/uds-relay.py --listen 127.0.0.1:5050 --unix /run/bailey/proxy/proxy.sock
+User=10001:10001
+ReadOnly=true
+ReadOnlyTmpfs=false
+NoNewPrivileges=true
+DropCapability=ALL
+PidsLimit=64
+LogDriver=none
+PodmanArgs=--memory=64m --memory-swap=64m
+Tmpfs=/tmp:rw,noexec,nosuid,size=8m
+
+Volume=/usr/local/share/bailey/uds-relay.py:/usr/local/share/bailey/uds-relay.py:ro
+Volume=%t/bailey/proxy:/run/bailey/proxy:ro,z
+
+[Service]
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target
+"""
+
+    units: dict[str, str] = {
+        "bailey.pod": "\n".join(pod_lines) + "\n",
+        "bailey-postgres.container": postgres_unit,
+        "bailey-engine.container": engine_unit,
+        "bailey-proxy.container": proxy_unit,
+        "bailey-relay.container": relay_unit,
+    }
+
+    if not spm_only:
+        st_vols = [
+            "Volume=bailey_st_data:/var/lib/st/data:Z",
+            "Volume=/usr/local/share/bailey/st-config.yaml:/app/config.yaml:ro",
+            "Volume=/var/lib/bailey/library/_uploads:/var/lib/st/data/_uploads:ro",
+        ]
+        for sub in CURATED_LIBRARY_MOUNTS:
+            st_vols.append(f"Volume=/var/lib/bailey/library/{sub}:/var/lib/st/data/default-user/{sub}:ro")
+        st_unit = (
+            "[Unit]\n"
+            "Description=Bailey Per-User SillyTavern 1.20.2\n"
+            "Requires=bailey-relay.service\n"
+            "After=bailey-relay.service\n"
+            "\n"
+            "[Container]\n"
+            "Pod=bailey.pod\n"
+            "Image=localhost/bailey-st:1.20.2\n"
+            "Pull=never\n"
+            "User=10002:10002\n"
+            "ReadOnly=true\n"
+            "ReadOnlyTmpfs=false\n"
+            "NoNewPrivileges=true\n"
+            "DropCapability=ALL\n"
+            "PidsLimit=192\n"
+            "LogDriver=none\n"
+            "PodmanArgs=--memory=1920m --memory-swap=1920m\n"
+            "Tmpfs=/tmp:rw,noexec,nosuid,size=64m\n"
+            "\n"
+            + "\n".join(st_vols)
+            + "\n\n"
+            "[Service]\n"
+            "Restart=on-failure\n"
+            "RestartSec=5\n"
+            "TimeoutStopSec=20\n"
+            "\n"
+            "[Install]\n"
+            "WantedBy=default.target\n"
+        )
+        units["bailey-st.container"] = st_unit
+
+    return units
+
+
+def systemd_run_user(acct: str, cmd: list[str], *, input_bytes: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+    return run_cmd(
+        ["systemd-run", "--user", f"--machine={acct}@", "--wait", "--pipe", "--", *cmd],
+        input_bytes=input_bytes,
+        check=True,
+    )
+
+
+def wait_for_postgres_ready(acct: str, timeout_s: int = POSTGRES_READY_TIMEOUT_S) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        p1 = run_cmd(
+            [
+                "systemd-run", "--user", f"--machine={acct}@", "--wait", "--pipe", "--",
+                "podman", "exec", "bailey-postgres",
+                "head", "-n1", "/var/lib/postgresql/data/postmaster.pid",
+            ],
+            check=False,
+        )
+        if p1.returncode == 0 and p1.stdout.decode(errors="replace").strip() == "1":
+            p2 = run_cmd(
+                [
+                    "systemd-run", "--user", f"--machine={acct}@", "--wait", "--pipe", "--",
+                    "podman", "exec", "bailey-postgres",
+                    "pg_isready", "-h", "/var/run/postgresql", "-U", "postgres",
+                ],
+                check=False,
+            )
+            if p2.returncode == 0:
+                return
+        time.sleep(1.0)
+    raise InstError("postgres_ready_timeout")
+
+
+def clean_user_journals(paths: Paths, uid: int) -> None:
+    """Rotate journal and remove only exact user-<uid>.journal / user-<uid>@*.journal* files."""
+    run_cmd(["journalctl", "--rotate"], check=False)
+    exact_name = f"user-{uid}.journal"
+    prefix = f"user-{uid}@"
+    for base in paths.journal_dirs:
+        if not base.is_dir():
+            continue
+        for root, _, files in os.walk(base, followlinks=False):
+            for fname in files:
+                if fname == exact_name or (fname.startswith(prefix) and ".journal" in fname):
+                    target = Path(root) / fname
+                    if not target.is_symlink():
+                        try:
+                            target.unlink()
+                        except OSError:
+                            pass
+
+
+def _delete_unlocked(paths: Paths, u_id: str) -> None:
+    """Idempotent delete helper; caller MUST already hold /run/bailey-inst.lock."""
+    acct = account_name(u_id)
+    rows = load_instances(paths)
+    row = next((r for r in rows if r["user_id"] == u_id), None)
+    passwd_map = parse_passwd(paths)
+
+    # 1. Mark row state="deleting" first and regenerate front.json (non-blocking on front error; R5-5).
+    if row is not None:
+        row["state"] = "deleting"
+        save_instances(paths, rows)
+        update_front_upstreams(paths, rows, strict=False)
+
+    # Determine UID and apply R5-3 UID-reuse guard before any UID-based step.
+    uid: int | None = None
+    if row is not None and row.get("uid") is not None:
+        uid = int(row["uid"])
+    elif acct in passwd_map:
+        uid = passwd_map[acct]
+
+    uid_owner = next((name for name, u in passwd_map.items() if u == uid), None) if uid is not None else None
+    uid_safe = uid is not None and (uid_owner is None or uid_owner == acct)
+
+    if uid is not None and not uid_safe:
+        log_event(paths, "delete_uid_reused_skip", user_id=u_id, uid=uid)
+
+    # 2. Stop linger/user manager/slice & remove /run/user/<uid> (only if uid_safe).
+    if uid_safe and uid is not None:
+        run_cmd(["loginctl", "disable-linger", acct], check=False)
+        run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False)
+        run_cmd(["systemctl", "kill", "--kill-who=all", f"user-{uid}.slice"], check=False)
+        run_user_path = paths.run_user_dir / str(uid)
+        if run_user_path.exists() and not run_user_path.is_symlink():
+            shutil.rmtree(run_user_path, ignore_errors=True)
+
+        # 3. Remove drop-in + daemon-reload.
+        dropin_dir = paths.systemd_dir / f"user@{uid}.service.d"
+        if dropin_dir.exists() and not dropin_dir.is_symlink():
+            shutil.rmtree(dropin_dir)
+        run_cmd(["systemctl", "daemon-reload"], check=False)
+
+        # 4a. Remove uid from live bailey_uids set.
+        run_cmd(["nft", "delete", "element", "inet", "egress", "bailey_uids", f"{{ {uid} }}"], check=False)
+
+        # R5-3: Clean user journals BEFORE userdel.
+        clean_user_journals(paths, uid)
+
+    # 4b. Remove p_st from live front_ports set (if allocated) and rewrite egress.bailey.nft.
+    p_st = row.get("p_st") if row is not None else None
+    if p_st is not None:
+        run_cmd(["nft", "delete", "element", "inet", "egress", "front_ports", f"{{ {int(p_st)} }}"], check=False)
+    remaining_rows = [r for r in rows if r["user_id"] != u_id]
+    if paths.egress_nft.exists():
+        safe_rewrite_egress_bailey(paths, remaining_rows)
+
+    # 5. Remove home directory BEFORE userdel (R4-2), then userdel, then purge subuid/subgid.
+    home_dir = paths.users_dir / acct
+    if home_dir.exists() and not home_dir.is_symlink():
+        shutil.rmtree(home_dir)
+    if acct in passwd_map:
+        run_cmd(["userdel", acct], check=True)
+    purge_subid(paths.subuid_file, acct)
+    purge_subid(paths.subgid_file, acct)
+
+    # 6. Drop row from instances.json LAST (R4-2).
+    if row is not None:
+        save_instances(paths, remaining_rows)
+    log_event(paths, "delete_ok", user_id=u_id)
+
+
+def cmd_create(paths: Paths, u_id: str, spm_only: bool) -> int:
+    validate_user_id(u_id)
+    acct = account_name(u_id)
+    rows = load_instances(paths)
+    passwd_map = parse_passwd(paths)
+    home_dir = paths.users_dir / acct
+
+    # R4-1 guard: exit BEFORE changing anything if row/account/home already exists.
+    existing = next((r for r in rows if r["user_id"] == u_id), None)
+    if existing is not None:
+        if existing["state"] == "active":
+            log_event(paths, "create_idempotent", user_id=u_id)
+            return 0
+        log_event(paths, "create_refused_existing_state", user_id=u_id, state=existing["state"])
+        raise InstError(f"instance {u_id} already exists in state {existing['state']}")
+    if acct in passwd_map or home_dir.exists():
+        log_event(paths, "create_refused_orphan", user_id=u_id)
+        raise InstError(f"orphan account or home exists for {acct}; run `inst delete {u_id}` first")
+
+    if len(rows) >= MAX_INSTANCES:
+        log_event(paths, "create_refused_cap", user_id=u_id, count=len(rows), cap=MAX_INSTANCES)
+        raise InstError(f"instance cap reached ({MAX_INSTANCES})")
+
+    used_slots = {int(r["slot"]) for r in rows}
+    slot = next((n for n in range(1, MAX_INSTANCES + 1) if n not in used_slots), None)
+    if slot is None:
+        raise InstError("no_free_slot")
+
+    p_st: int | None = None if spm_only else (ST_PORT_BASE + slot)
+    p_sp = SPM_PORT_BASE + slot
+    subid_start = SUBID_BASE + (slot - 1) * SUBID_COUNT
+
+    # Refuse on any subuid/subgid overlap before touching host state.
+    check_subid_no_overlap(paths.subuid_file, subid_start, SUBID_COUNT)
+    check_subid_no_overlap(paths.subgid_file, subid_start, SUBID_COUNT)
+
+    # Step 1: write row with state="creating", uid=None.
+    new_row: dict[str, Any] = {
+        "user_id": u_id,
+        "slot": slot,
+        "uid": None,
+        "p_st": p_st,
+        "p_sp": p_sp,
+        "mode": "spm-only" if spm_only else "full",
+        "state": "creating",
+        "created_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    rows.append(new_row)
+    save_instances(paths, rows)
+
+    try:
+        # Step 2: create account with NO automatic subuid/subgid range, locked password, 0700 home.
+        paths.users_dir.mkdir(parents=True, exist_ok=True)
+        run_cmd(
+            [
+                "useradd",
+                "-K", "SUB_UID_COUNT=0",
+                "-K", "SUB_GID_COUNT=0",
+                "--create-home",
+                "--home-dir", str(home_dir),
+                "--shell", "/sbin/nologin",
+                acct,
+            ]
+        )
+        run_cmd(["passwd", "-l", acct])
+        os.chmod(home_dir, 0o700)
+
+        passwd_map = parse_passwd(paths)
+        if acct not in passwd_map:
+            raise InstError(f"useradd did not create {acct}")
+        uid = passwd_map[acct]
+
+        # R5-3: refuse if uid is already recorded on another row.
+        for other in rows:
+            if other["user_id"] != u_id and other.get("uid") == uid:
+                raise InstError(f"uid {uid} already recorded on another row ({other['user_id']})")
+
+        new_row["uid"] = uid
+        save_instances(paths, rows)
+
+        append_subid(paths.subuid_file, acct, subid_start, SUBID_COUNT)
+        append_subid(paths.subgid_file, acct, subid_start, SUBID_COUNT)
+        if paths.is_root:
+            run_cmd(["restorecon", "-R", str(home_dir)])
+
+        storage_conf = home_dir / ".config/containers/storage.conf"
+        atomic_write_text(storage_conf, render_storage_conf(paths), mode=0o644)
+        if paths.is_root:
+            os.chown(home_dir / ".config", uid, uid)
+            os.chown(home_dir / ".config/containers", uid, uid)
+            os.chown(storage_conf, uid, uid)
+
+        # Step 3: install user@<uid>.service.d/bailey.conf + daemon-reload.
+        dropin = paths.systemd_dir / f"user@{uid}.service.d/bailey.conf"
+        atomic_write_text(dropin, render_user_dropin(), mode=0o644)
+        run_cmd(["systemctl", "daemon-reload"])
+
+        # Step 4: add nft elements (p_sp omitted in G2; Q4) + safe-rewrite egress.bailey.nft.
+        run_cmd(["nft", "add", "element", "inet", "egress", "bailey_uids", f"{{ {uid} }}"])
+        if p_st is not None:
+            run_cmd(["nft", "add", "element", "inet", "egress", "front_ports", f"{{ {p_st} }}"])
+        safe_rewrite_egress_bailey(paths, rows)
+
+        # Step 5: enable linger and wait for user@<uid>.service with zero Quadlets staged yet.
+        run_cmd(["loginctl", "enable-linger", acct])
+        run_cmd(["systemctl", "start", f"user@{uid}.service"])
+        run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"])
+
+        # Step 6: create Podman secrets over stdin + pre-seed events.jsonl & settings.json.
+        backend_key_path = paths.keys_dir / "backend_key"
+        embedding_key_path = paths.keys_dir / "embedding_key"
+        if not backend_key_path.is_file() or not embedding_key_path.is_file():
+            raise InstError("missing keep keys under /etc/gstories/keys/")
+
+        secret_payloads = {
+            "pg_admin": secrets.token_urlsafe(32).encode("ascii"),
+            "pg_spm": secrets.token_urlsafe(32).encode("ascii"),
+            "admin_pw": secrets.token_urlsafe(32).encode("ascii"),
+            "backend_key": backend_key_path.read_bytes().strip(),
+            "embedding_key": embedding_key_path.read_bytes().strip(),
+        }
+        for sname, sbytes in secret_payloads.items():
+            systemd_run_user(acct, ["podman", "secret", "create", sname, "-"], input_bytes=sbytes)
+
+        # Oneshot 1: pre-create /app/logs/events.jsonl (10001:10001, 0600)
+        systemd_run_user(
+            acct,
+            [
+                "podman", "run", "--rm", "--pull=never", "--network=none",
+                "--user=10001:10001", "--read-only", "--read-only-tmpfs=false",
+                "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                "--log-driver=none", "--pids-limit=64",
+                "--memory=64m", "--memory-swap=64m",
+                "-v", "bailey_spm_logs:/app/logs:z",
+                "localhost/bailey-spm:v0.6.0",
+                "python", "-I", "-c",
+                "import os; fd=os.open('/app/logs/events.jsonl', os.O_CREAT|os.O_WRONLY, 0o600); "
+                "os.close(fd); os.chmod('/app/logs/events.jsonl', 0o600)",
+            ],
+        )
+
+        # Oneshot 2: seed default-user/settings.json & verify _errors/_css ownership
+        if not spm_only:
+            seed_js = (
+                "const fs=require('fs');"
+                "for (const d of ['/var/lib/st/data/_errors','/var/lib/st/data/_css']) {"
+                "  const st=fs.statSync(d); if (!st.isDirectory()||st.uid!==10002||st.gid!==10002) process.exit(2);"
+                "}"
+                "fs.mkdirSync('/var/lib/st/data/default-user',{recursive:true,mode:0o750});"
+                "const cfg={main_api:'openai',oai_settings:{chat_completion_source:'custom',"
+                "custom_url:'http://127.0.0.1:5050/v1',custom_model:'gstories-chat'}};"
+                "fs.writeFileSync('/var/lib/st/data/default-user/settings.json',JSON.stringify(cfg,null,2),{mode:0o600});"
+                "fs.chmodSync('/var/lib/st/data/default-user/settings.json',0o600);"
+            )
+            systemd_run_user(
+                acct,
+                [
+                    "podman", "run", "--rm", "--pull=never", "--network=none",
+                    "--user=10002:10002", "--read-only", "--read-only-tmpfs=false",
+                    "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                    "--log-driver=none", "--pids-limit=64",
+                    "--memory=128m", "--memory-swap=128m",
+                    "-v", "bailey_st_data:/var/lib/st/data:Z",
+                    "localhost/bailey-st:1.20.2",
+                    "node", "-e", seed_js,
+                ],
+            )
+
+        # Step 7: stage Quadlet units, daemon-reload, start postgres, wait ready, run spm init, start rest.
+        quadlet_dir = home_dir / ".config/containers/systemd"
+        quadlet_dir.mkdir(parents=True, exist_ok=True)
+        event_salt = secrets.token_hex(16)
+        units = render_quadlets(p_st=p_st, spm_only=spm_only, event_hash_salt=event_salt)
+        for uname, ucontent in units.items():
+            upath = quadlet_dir / uname
+            atomic_write_text(upath, ucontent, mode=0o644)
+            if paths.is_root:
+                os.chown(upath, uid, uid)
+        if paths.is_root:
+            os.chown(quadlet_dir, uid, uid)
+
+        run_cmd(["systemctl", "--user", f"--machine={acct}@", "daemon-reload"])
+        run_cmd(["systemctl", "--user", f"--machine={acct}@", "start", "bailey-postgres.service"])
+        wait_for_postgres_ready(acct)
+
+        # Oneshot 3: spm init (pg_spm ONLY, never pg_admin)
+        systemd_run_user(
+            acct,
+            [
+                "podman", "run", "--rm", "--pull=never", "--network=none",
+                "--user=10001:10001", "--read-only", "--read-only-tmpfs=false",
+                "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                "--log-driver=none", "--pids-limit=256",
+                "--memory=2g", "--memory-swap=2g",
+                "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
+                "--tmpfs", "/app/run:rw,noexec,nosuid,size=8m,mode=1777",
+                "-v", f"/run/user/{uid}/bailey/pg:/run/bailey/pg:ro,z",
+                "-v", "bailey_spm_state:/app/state:Z",
+                "-v", "bailey_spm_logs:/app/logs:z",
+                "--secret", "pg_spm,type=mount,target=/run/secrets/pg_spm,uid=10001,gid=10001,mode=0400",
+                "-e", "SPM_PROFILE=tester",
+                "-e", "POSTGRES_HOST=/run/bailey/pg",
+                "-e", "POSTGRES_DB=spm_tester",
+                "-e", "POSTGRES_USER=spm_tester",
+                "-e", "POSTGRES_PASSWORD_FILE=/run/secrets/pg_spm",
+                "-e", "SPM_CONFIG_PATH=/app/state/config.local.json",
+                "-e", "SPM_LOG_CONSOLE=0",
+                "-e", "SPM_CONTENT_LOG_LEVEL=WARNING",
+                "localhost/bailey-spm:v0.6.0",
+                "python", "-m", "spm", "init", "--existing", "--yes", "--no-setup",
+            ],
+        )
+
+        services = ["bailey-engine.service", "bailey-proxy.service", "bailey-relay.service"]
+        if not spm_only:
+            services.append("bailey-st.service")
+        for svc in services:
+            run_cmd(["systemctl", "--user", f"--machine={acct}@", "start", svc])
+
+        # Step 8: mark active and update front.json strictly.
+        new_row["state"] = "active"
+        save_instances(paths, rows)
+        update_front_upstreams(paths, rows, strict=True)
+        log_event(paths, "create_ok", user_id=u_id, slot=slot, uid=uid, spm_only=spm_only)
+        return 0
+    except Exception:
+        log_event(paths, "create_failed_cleanup", user_id=u_id)
+        try:
+            _delete_unlocked(paths, u_id)
+        except Exception:
+            log_event(paths, "create_cleanup_error", user_id=u_id)
+        raise
+
+
+def cmd_stop(paths: Paths, u_id: str) -> int:
+    validate_user_id(u_id)
+    acct = account_name(u_id)
+    rows = load_instances(paths)
+    row = next((r for r in rows if r["user_id"] == u_id), None)
+    if row is None:
+        raise InstError(f"unknown instance: {u_id}")
+
+    # R5-1: stop accepts ONLY active or stopped rows.
+    if row["state"] not in ("active", "stopped"):
+        log_event(paths, "stop_refused_state", user_id=u_id, state=row["state"])
+        raise InstError(f"refusing stop on instance in state {row['state']}")
+
+    uid = int(row["uid"])
+    row["state"] = "stopped"
+    save_instances(paths, rows)
+
+    # R5-5: front failure must not prevent stopping the instance.
+    update_front_upstreams(paths, rows, strict=False)
+    run_cmd(["loginctl", "disable-linger", acct], check=False)
+    run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False)
+    log_event(paths, "stop_ok", user_id=u_id, uid=uid)
+    return 0
+
+
+def cmd_start(paths: Paths, u_id: str) -> int:
+    validate_user_id(u_id)
+    acct = account_name(u_id)
+    rows = load_instances(paths)
+    row = next((r for r in rows if r["user_id"] == u_id), None)
+    if row is None:
+        raise InstError(f"unknown instance: {u_id}")
+
+    # R4-4 / R5-1: refuse creating or deleting rows; verify drop-in exists.
+    if row["state"] in ("creating", "deleting"):
+        log_event(paths, "start_refused_state", user_id=u_id, state=row["state"])
+        raise InstError(f"refusing start on instance in state {row['state']}")
+
+    uid = int(row["uid"])
+    dropin = paths.systemd_dir / f"user@{uid}.service.d/bailey.conf"
+    if not dropin.is_file():
+        log_event(paths, "start_refused_missing_dropin", user_id=u_id, uid=uid)
+        raise InstError(f"missing fail-closed drop-in: {dropin}")
+
+    # Always verify egress membership + rule order before starting.
+    check_res = run_cmd([str(paths.check_egress_sh), str(uid)], check=False)
+    if check_res.returncode != 0:
+        log_event(paths, "start_refused_egress", user_id=u_id, uid=uid)
+        raise InstError(f"check-egress.sh refused uid {uid}")
+
+    # R5-2: start on an already-healthy active instance changes nothing.
+    if row["state"] == "active":
+        is_up = run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"], check=False)
+        if is_up.returncode == 0:
+            log_event(paths, "start_idempotent", user_id=u_id, uid=uid)
+            return 0
+
+    linger_enabled = False
+    try:
+        run_cmd(["loginctl", "enable-linger", acct])
+        linger_enabled = True
+        run_cmd(["systemctl", "start", f"user@{uid}.service"])
+        run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"])
+
+        services = ["bailey-postgres.service", "bailey-engine.service", "bailey-proxy.service", "bailey-relay.service"]
+        if row.get("mode") != "spm-only":
+            services.append("bailey-st.service")
+        for svc in services:
+            run_cmd(["systemctl", "--user", f"--machine={acct}@", "start", svc])
+
+        row["state"] = "active"
+        save_instances(paths, rows)
+        update_front_upstreams(paths, rows, strict=True)
+        log_event(paths, "start_ok", user_id=u_id, uid=uid)
+        return 0
+    except Exception:
+        # R5-2: rollback resets state="stopped", regenerates front.json, disables linger & stops user@.
+        if linger_enabled:
+            row["state"] = "stopped"
+            save_instances(paths, rows)
+            update_front_upstreams(paths, rows, strict=False)
+            run_cmd(["loginctl", "disable-linger", acct], check=False)
+            run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False)
+        log_event(paths, "start_failed_rollback", user_id=u_id, uid=uid)
+        raise
+
+
+def users_free_space(paths: Paths) -> tuple[int, float]:
+    target = paths.users_dir if paths.users_dir.exists() else paths.root
+    st = os.statvfs(target)
+    total = st.f_blocks * st.f_frsize
+    free = st.f_bavail * st.f_frsize
+    pct = round((free / total) * 100.0, 2) if total > 0 else 0.0
+    return free, pct
+
+
+def cmd_status(paths: Paths) -> int:
+    rows = load_instances(paths)
+    free_bytes, free_pct = users_free_space(paths)
+    summary = {
+        "max_instances": MAX_INSTANCES,
+        "count": len(rows),
+        "users_free_bytes": free_bytes,
+        "users_free_pct": free_pct,
+        "instances": [
+            {
+                "user_id": r["user_id"],
+                "slot": r["slot"],
+                "uid": r["uid"],
+                "p_st": r["p_st"],
+                "p_sp": r["p_sp"],
+                "mode": r["mode"],
+                "state": r["state"],
+            }
+            for r in rows
+        ],
+    }
+    print(json.dumps(summary, indent=2, sort_keys=True))
+    return 0
+
+
+def parse_nft_set_ints(set_name: str) -> set[int]:
+    res = run_cmd(["nft", "-nn", "list", "set", "inet", "egress", set_name], check=False)
+    if res.returncode != 0:
+        raise InstError(f"failed to list nft set {set_name}")
+    text = res.stdout.decode(errors="replace")
+    m = re.search(r"elements\s*=\s*\{([^}]*)\}", text, flags=re.S)
+    if not m:
+        return set()
+    return {int(tok) for tok in re.findall(r"\b\d+\b", m.group(1))}
+
+
+def cmd_check(paths: Paths, target_u_id: str | None) -> int:
+    if target_u_id is not None:
+        validate_user_id(target_u_id)
+
+    issues: list[str] = []
+    rows = load_instances(paths)
+    passwd_map = parse_passwd(paths)
+    known_accts = {account_name(r["user_id"]) for r in rows}
+
+    # 1. Check nft -c -f /etc/nftables/egress.nft
+    if paths.egress_nft.exists():
+        res = run_cmd(["nft", "-c", "-f", str(paths.egress_nft)], check=False)
+        if res.returncode != 0:
+            issues.append("nft_check_failed")
+    else:
+        issues.append("missing_egress_nft")
+
+    # 2. Check /etc/subuid and /etc/subgid for zero overlaps and single range per bu-*
+    for sfile in (paths.subuid_file, paths.subgid_file):
+        entries = parse_subid_file(sfile)
+        sorted_ranges = sorted(entries, key=lambda x: x[1])
+        for i in range(len(sorted_ranges) - 1):
+            n1, s1, c1 = sorted_ranges[i]
+            n2, s2, _ = sorted_ranges[i + 1]
+            if s1 + c1 > s2:
+                issues.append(f"subid_overlap:{sfile.name}:{n1}:{n2}")
+        bu_counts: dict[str, int] = {}
+        for name, _, _ in entries:
+            if name.startswith("bu-"):
+                bu_counts[name] = bu_counts.get(name, 0) + 1
+        for name, cnt in bu_counts.items():
+            if cnt != 1:
+                issues.append(f"subid_multiple_ranges:{sfile.name}:{name}:{cnt}")
+
+    # 3. Whole-host scan: orphan bu-* accounts, orphan user dirs, stuck creating/deleting rows
+    for acct in sorted(passwd_map):
+        if acct.startswith("bu-") and acct not in known_accts:
+            issues.append(f"orphan_account:{acct}")
+    if paths.users_dir.is_dir():
+        for entry in sorted(paths.users_dir.iterdir()):
+            if entry.name not in known_accts:
+                issues.append(f"orphan_home:{entry.name}")
+    for r in rows:
+        if r["state"] in ("creating", "deleting"):
+            issues.append(f"stuck_row:{r['user_id']}:{r['state']}")
+
+    # 4. R5-7: compare active rows against front.json user_upstreams and live nft sets
+    active_rows = [r for r in rows if r["state"] == "active"]
+    if target_u_id is not None:
+        check_rows = [r for r in active_rows if r["user_id"] == target_u_id]
+        if not any(r["user_id"] == target_u_id for r in rows):
+            issues.append(f"unknown_instance:{target_u_id}")
+    else:
+        check_rows = active_rows
+
+    if paths.front_json.exists():
+        try:
+            fdoc = json.loads(paths.front_json.read_text(encoding="utf-8"))
+            upstreams = fdoc.get("user_upstreams", {})
+            expected_upstreams = {
+                r["user_id"]: {"address": "127.0.0.1", "port": int(r["p_st"])}
+                for r in active_rows
+                if r.get("p_st") is not None
+            }
+            if upstreams != expected_upstreams:
+                issues.append("front_upstreams_mismatch")
+        except (OSError, json.JSONDecodeError):
+            issues.append("front_json_unparseable")
+    else:
+        issues.append("missing_front_json")
+
+    try:
+        live_uids = parse_nft_set_ints("bailey_uids")
+        live_ports = parse_nft_set_ints("front_ports")
+        for r in check_rows:
+            if r.get("uid") is None or int(r["uid"]) not in live_uids:
+                issues.append(f"missing_bailey_uid:{r['user_id']}")
+            if r.get("p_st") is not None and int(r["p_st"]) not in live_ports:
+                issues.append(f"missing_front_port:{r['user_id']}")
+            dropin = paths.systemd_dir / f"user@{r['uid']}.service.d/bailey.conf"
+            if not dropin.is_file():
+                issues.append(f"missing_dropin:{r['user_id']}")
+    except InstError:
+        issues.append("nft_set_list_failed")
+
+    free_bytes, free_pct = users_free_space(paths)
+    report = {
+        "ok": len(issues) == 0,
+        "issue_count": len(issues),
+        "issues": issues,
+        "users_free_bytes": free_bytes,
+        "users_free_pct": free_pct,
+    }
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0 if not issues else 1
+
+
+def with_lock(paths: Paths, fn: Any) -> int:
+    paths.lock_file.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(paths.lock_file, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return fn()
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    paths = Paths()
+
+    if not args:
+        log_event(paths, "invalid_args")
+        print("usage: inst create [--spm-only] <u_id> | start <u_id> | stop <u_id> | delete <u_id> | status | check [<u_id>]", file=sys.stderr)
+        return 2
+
+    cmd = args[0]
+    try:
+        if cmd == "create":
+            spm_only = False
+            rest = args[1:]
+            if rest and rest[0] == "--spm-only":
+                spm_only = True
+                rest = rest[1:]
+            if len(rest) != 1:
+                log_event(paths, "invalid_args", cmd="create")
+                raise InstError("usage: inst create [--spm-only] <u_id>")
+            return with_lock(paths, lambda: cmd_create(paths, rest[0], spm_only))
+
+        if cmd == "start":
+            if len(args) != 2:
+                log_event(paths, "invalid_args", cmd="start")
+                raise InstError("usage: inst start <u_id>")
+            return with_lock(paths, lambda: cmd_start(paths, args[1]))
+
+        if cmd == "stop":
+            if len(args) != 2:
+                log_event(paths, "invalid_args", cmd="stop")
+                raise InstError("usage: inst stop <u_id>")
+            return with_lock(paths, lambda: cmd_stop(paths, args[1]))
+
+        if cmd == "delete":
+            if len(args) != 2:
+                log_event(paths, "invalid_args", cmd="delete")
+                raise InstError("usage: inst delete <u_id>")
+            u_id = validate_user_id(args[1])
+            return with_lock(paths, lambda: (_delete_unlocked(paths, u_id) or 0))
+
+        if cmd == "status":
+            if len(args) != 1:
+                log_event(paths, "invalid_args", cmd="status")
+                raise InstError("usage: inst status")
+            return cmd_status(paths)
+
+        if cmd == "check":
+            if len(args) > 2:
+                log_event(paths, "invalid_args", cmd="check")
+                raise InstError("usage: inst check [<u_id>]")
+            return cmd_check(paths, args[1] if len(args) == 2 else None)
+
+        log_event(paths, "unknown_command", cmd=cmd)
+        print(f"inst: unknown command: {cmd}", file=sys.stderr)
+        return 2
+    except InstError as exc:
+        print(f"inst: error: {exc}", file=sys.stderr)
+        return 1
+    except subprocess.CalledProcessError as exc:
+        print(f"inst: command failed ({exc.cmd[0]}): rc={exc.returncode}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,35 @@
+--- a/amdserver/e8/h1/egress.nft
++++ b/amdserver/e8/h1/egress.nft
+@@ -12,6 +12,9 @@ table inet egress {
+     # Filled by systemd (NFTSet=) when the unit starts; emptied when it stops.
+     set tailscaled_cg { type cgroupsv2; }
+     set update_cg { type cgroupsv2; }
++    # Filled dynamically by /usr/local/sbin/inst and persisted in /etc/nftables/egress.bailey.nft.
++    set bailey_uids { type uid; }
++    set front_ports { type inet_service; }
+ 
+     # Not "public": private, CGNAT/tailnet, loopback, link-local, multicast, reserved.
+     set nonpublic4 { type ipv4_addr; flags interval;
+@@ -38,6 +41,15 @@ table inet egress {
+         #    gsmon (H2's monitoring account): nothing at all, loopback included.
+         meta skuid "gsmon" counter drop
+ 
++        # Bailey (Plan E7b step G2): rebase directly above G1's `meta skuid "gh-front" counter drop`
++        # (do not duplicate G1's drop line; Royal chat rebases onto post-G1 egress.nft at deploy).
++        meta skuid "gh-front" ip daddr 127.0.0.1 tcp dport @front_ports accept
++        # Bailey per-user accounts: keep's two IPv4 loopback ports only.
++        meta skuid @bailey_uids ip daddr 127.0.0.1 tcp dport { 8081, 8082 } accept
++        meta skuid @bailey_uids counter drop
++        # Only gh-front may connect to Bailey loopback ports (18001-18099 ST, 19001-19099 SPM).
++        ip daddr 127.0.0.1 tcp dport { 18001-18099, 19001-19099 } meta skuid != "gh-front" counter drop
++
+         # 3. Host-wide exceptions.
+         #    Loopback, for the accounts not covered above.
+         oifname "lo" accept
+@@ -73,3 +85,6 @@ table inet egress {
+         counter
+     }
+ }
++
++# Persisted Bailey set elements (file must exist before table load; valid when empty).
++include "/etc/nftables/egress.bailey.nft"

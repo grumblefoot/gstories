@@ -1,0 +1,56 @@
+# Pinned SillyTavern 1.20.2 configuration for Bailey per-user containers (Plan E7b step G2).
+# Installed at /usr/local/share/bailey/st-config.yaml (root:root 0644, container_ro_file_t)
+# and mounted read-only at /app/config.yaml inside bailey-st.container.
+dataRoot: /var/lib/st/data
+
+listen: false
+listenAddress:
+  ipv4: 127.0.0.1
+protocol:
+  ipv4: true
+  ipv6: false
+port: 8001
+
+browserLaunch:
+  enabled: false
+
+whitelistMode: true
+whitelist:
+  - 127.0.0.1
+whitelistDockerHosts: false
+enableForwardedWhitelist: false
+
+basicAuthMode: false
+perUserBasicAuth: false
+enableUserAccounts: false
+enableDiscreetLogin: false
+
+sso:
+  autheliaAuth: false
+  authentikAuth: false
+
+disableCsrfProtection: false
+securityOverride: false
+
+enableCorsProxy: false
+requestProxy:
+  enabled: false
+allowKeysExposure: false
+
+skipContentCheck: true
+whitelistImportDomains: []
+
+extensions:
+  autoUpdate: false
+  models:
+    autoDownload: false
+enableDownloadableTokenizers: false
+
+enableServerPlugins: false
+enableServerPluginsAutoUpdate: false
+
+logging:
+  enableAccessLog: false
+
+backups:
+  allowFullDataBackup: false

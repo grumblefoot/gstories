@@ -1,0 +1,13 @@
+# Installed at /etc/systemd/system/user@<uid>.service.d/bailey.conf by /usr/local/sbin/inst.
+[Unit]
+Requires=egress-rules.service
+After=egress-rules.service
+
+[Service]
+ExecStartPre=+/usr/local/libexec/bailey/check-egress.sh %i
+IPAddressAllow=localhost
+IPAddressDeny=any
+MemoryMax=8G
+TasksMax=1152
+OOMScoreAdjust=500
+CPUQuota=200%
