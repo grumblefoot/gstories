@@ -1,10 +1,10 @@
 # Contract: Watcher–Steward State File, Update Marks, Baseline Refresh, and Control
 
-Version 0.5 (draft), 2026-12-30 (incorporates Claude D6 Round 3 findings R3-B1, R3-S1, R3-S2,
-R3-S5, Notes 1, 2, 5). Drafted by the watcher chat (`cells/watcher/SPEC.md`). Must be reviewed by
-the steward chat (`cells/steward/HANDOFF.md`), pass D6 review, and be frozen by the owner as v1.0
-before either cell writes code that produces or consumes these files. Any change after freeze
-requires a new version reviewed by both chats and approved by the owner.
+Version 0.6 (draft), 2026-12-30 (incorporates Claude D6 Round 4 findings R4-S1, R4-S2, Notes
+5–6). Drafted by the watcher chat (`cells/watcher/SPEC.md`). Must be reviewed by the steward chat
+(`cells/steward/HANDOFF.md`), pass D6 review, and be frozen by the owner as v1.0 before either cell
+writes code that produces or consumes these files. Any change after freeze requires a new version
+reviewed by both chats and approved by the owner.
 
 Governing documents: Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`), E8 rev
 0.12 (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`), Seed 0.8
@@ -68,7 +68,7 @@ All top-level fields are required; no extra fields are permitted.
 | `boot_id` | string \| null | `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` or `null` | AMDServer's current `boot_id` from `status.json`, or `null` if no valid pull |
 | `update_gate` | string | `"clear"` \| `"blocked"` | `"clear"` ONLY when the last pull succeeded and is fresh, no hold is active, zero blocking alerts/triggers/latches are open (contained `drop_service` summaries and `kernel_mcast` alerts do NOT block `update_gate`), and `unreviewed_on_castle` is `false`. Otherwise `"blocked"` |
 | `unreviewed_on_castle` | bool | `true` \| `false` | Mirrors whether `/var/lib/gs-update/unreviewed` OR `/var/lib/gs-update/installing` exists on AMDServer (`true` if pull failed or unknown) |
-| `front_door` | string | `"normal"` \| `"close"` | `"close"` when any armed host-level trigger (seed 2d) is active **outside a valid hold** OR already latched; `"normal"` otherwise |
+| `front_door` | string | `"normal"` \| `"close"` | `"close"` when any armed host-level trigger (seed 2d) is active **outside a valid hold and outside the `update_active` exemptions (W-R8)** OR already latched; `"normal"` otherwise |
 | `front_door_reason` | string \| null | Fixed enum below when `front_door == "close"`; `null` when `"normal"` | Audit/logging code for why `front_door` is `"close"`; steward acts solely on `front_door == "close"` |
 | `unit_actions` | object | Map of `<unit_key>` → `"stop"` \| `"restart"` (may be `{}`) | Contained-in-place unit actions requested by the watcher |
 
@@ -79,7 +79,7 @@ All top-level fields are required; no extra fields are permitted.
 - `"live_rules_mismatch"` — normalized live `table inet egress` (`p_egress_live`) changed without a baseline refresh, OR `egress_rules_active == false` (unit inactive or table/hooks missing); alert-only during `update_active` (W-R8).
 - `"drop_other_nonzero"` — armed `drop_other` counter rose (or non-zero after boot) outside an update run overlap.
 - `"forward_drop_nonzero"` — armed `forward` chain counter rose (or non-zero after boot).
-- `"counter_reset_same_boot"` — armed `drop_other` or `forward` counter decreased within the same `boot_id` outside a valid change-window hold.
+- `"counter_reset_same_boot"` — armed `drop_other` or `forward` counter decreased within the same `boot_id` outside a valid change-window hold (snapshots with `egress_rules_active == false` skip counter comparisons so the next good snapshot compares against the last good one; W-R8).
 - `"status_schema_invalid"` — pulled `status.json` failed strict schema validation (or missing expected hash category after W4).
 - `"status_oversize"` — pulled `status.json` exceeded the 16 KB hard cap.
 
@@ -301,19 +301,21 @@ interrupted install, or a planned deployment) and clears update marks. Neither `
      (R3-B1).
    - For every category whose digest in `S.hashes.categories` differs from
      `/var/lib/gs-watch/baselines/amdserver.json`:
-     - **Reject failure markers (R2-S4, R3-B1):** `SHA256("NFT_CHECK_FAILED")`, any Bucket-S
-       failure marker (`SHA256("S_HASH_FAILED:<cat>")`), or any `s_st_perms` detail containing a
-       failed rule can NEVER be accepted as a baseline. For a failing S category, display it as
-       unacceptable and offer **partial acceptance** (accepting P and U while leaving that S
-       category unaccepted and its `"stop"` latch intact). For `NFT_CHECK_FAILED`, abort until
-       `egress-rules` is healthy.
+     - **Reject failure markers and failed/missing `s_st_perms` rules (R2-S4, R3-B1, R4-S1):**
+       `SHA256("NFT_CHECK_FAILED")` or any Bucket-S failure marker
+       (`SHA256("S_HASH_FAILED:<cat>")`) can NEVER be accepted as a baseline. For `s_st_perms`,
+       each line hash MUST be `SHA256("ST_PERMS_PASS:<rule>")` or `SHA256("ST_PERMS_FAIL:<rule>")`;
+       the refresh accepts `s_st_perms` ONLY if every expected rule is present with its
+       `ST_PERMS_PASS` digest. For a failing S category, display it as unacceptable and offer
+       **partial acceptance** (accepting P and U while leaving that S category unaccepted and its
+       `"stop"` latch intact). For `NFT_CHECK_FAILED`, abort until `egress-rules` is healthy.
      - Otherwise pull `detail <category>`, verify `sha256(raw_detail_bytes) ==
        S.hashes.categories[cat]` (every category, including `p_egress_live`, `u_firewall`, and
        `s_st_perms`, uses the unified `<64-hex>  /<path>` line format with fixed pseudo-paths
-       `/live/nft/<chain>/<n>`, `/live/firewalld/<zone>`, `/check/st_perms/<rule>`), validate every
-       line against `^[0-9a-f]{64}  /(?:[A-Za-z0-9._/+:@~-]|%[0-9A-F]{2})+$` (rejecting `..` path
-       segments both raw and `%`-decoded), and show the diff of added/removed/changed paths to the
-       owner.
+       `/live/nft/<type>/<name>/<n>`, `/live/firewalld/<zone>`, `/check/st_perms/<rule>`),
+       validate every line against `^[0-9a-f]{64}  /(?:[A-Za-z0-9._/+:@~-]|%[0-9A-F]{2})+$`
+       (rejecting `..` path segments both raw and `%`-decoded), and show the diff of
+       added/removed/changed paths to the owner.
 2. **Confirm:** Prompt the owner (`y/N`) to accept the reviewed categories as the new baseline,
    clear the unreviewed marks (if all P and U changes are accepted), and write an Interface 4
    unlatch request ONLY for the latch IDs matching accepted categories. If declined, exit without
