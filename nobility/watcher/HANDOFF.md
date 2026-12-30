@@ -47,7 +47,7 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
      recorded;
    - `gatehouse/src/gatehouse/watcher.py` and `watcher_collector.py`;
    - `gatehouse/deploy/gatehouse-install.sh`: the watcher's output path.
-6. `cells/steward/HANDOFF.md`: the other cell, the shared update marks (S1) and the state file it reads.
+6. `nobility/steward/HANDOFF.md`: the other cell, the shared update marks (S1) and the state file it reads.
 
 ## Decided: don't reopen
 
@@ -106,7 +106,7 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 ## Settle in the spec (bring to the owner where marked)
 
 1. The exact status schema: keys, types, fixed words, and the ~20 category digests.
-2. **The contract** (`cells/CONTRACT_state_file.md`, README). It also has a section for interface 2:
+2. **The contract** (`nobility/CONTRACT_state_file.md`, README). It also has a section for interface 2:
    S1's update marks and results, which W1 and W4 read. The state file part:
    - which fixed words mean "close the front door", "stop unit X" and "restart unit X", and "alerts
      open / clear" for the update gate;

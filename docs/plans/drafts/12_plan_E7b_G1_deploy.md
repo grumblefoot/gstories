@@ -121,7 +121,7 @@ review finding 1.
     - `gh-home` reaches a public 443 and resolves a name;
     - it can't reach 127.0.0.1:5050, 8001 or 8081, a LAN address or a tailnet address;
     - `gh-front` and `gh-watcher` reach nothing.
-- Recorded in the H2 bucket P list (`cells/watcher/HANDOFF.md`).
+- Recorded in the H2 bucket P list (`nobility/watcher/HANDOFF.md`).
 
 **D3. Certificate.**
 - `tailscale cert --cert-file /etc/gatehouse/tls/cert.pem --key-file /etc/gatehouse/tls/key.pem

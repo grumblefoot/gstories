@@ -100,6 +100,6 @@ draft 0.3, Gemini LGTM with changes, applied. It starts after slice 9 is built a
 - P7 is corrected (2026-12-28): aiserver keeps SSH and 8443. The owner still has to run its firewall script and set the tailnet policy.
 - Ports open one step at a time (plan E7b 3.6) and every change is recorded the same day (plan E7b 6).
 - The owner creates a Google Cloud OAuth sign-in client for Gatehouse.
-- ~~Decide how watcher alerts reach the owner from `aiserver`~~: decided (owner, 2026-12-29). `watcher_collector` runs inside the aiserver watcher cell (`gs-watch`), fetches through AMDServer's `gsmon` forced command, and alerts through ntfy. See `cells/watcher/HANDOFF.md`, increment WG.
+- ~~Decide how watcher alerts reach the owner from `aiserver`~~: decided (owner, 2026-12-29). `watcher_collector` runs inside the aiserver watcher cell (`gs-watch`), fetches through AMDServer's `gsmon` forced command, and alerts through ntfy. See `nobility/watcher/HANDOFF.md`, increment WG.
 
 Moving Personal Agent is a separate task with its own hand-off, in the Personal Agent repo.

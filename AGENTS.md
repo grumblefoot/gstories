@@ -35,3 +35,5 @@
   and re-expression; never run a config-mutating tool-using LLM agent on AMDServer.
 - **Version control (`jj`):** Always commit explicit paths (`jj commit <paths> -m ...`), never the
   whole working copy (`.vscode/settings.json` stays uncommitted on purpose), and do not push.
+- **Layout (owner, 2026-12-30):** user-facing services go in `castle/<service>/` (code, hand-off and
+  deploy pieces together); management cells go in `nobility/<cell>/`. See `README.md`, "Layout".

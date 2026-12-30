@@ -49,7 +49,7 @@ Also read:
 
 ## Rules
 
-- **Build in the repo only, under `amdserver/bailey/`.** Never touch AMDServer:
+- **Build in the repo only, under `castle/bailey/`.** Never touch AMDServer:
   - never run `ssh amdserver`, and never use anything under `~/.ssh/cm/`, even if a connection happens
     to be open. Those windows belong to the royal chat's deployments.
   - The royal chat deploys each step in a window the owner opens.

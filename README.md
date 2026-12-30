@@ -12,6 +12,14 @@ Scope since 2026-12-06: make aiserver a dev-only machine and secure the owner's 
 small steps each reviewed on its own (plan D). Since 2026-12-15, plan E brings up the dedicated
 service box (AMDServer) for SPM and, later, the tunnel and allowlisted users.
 
+## Layout
+
+- `castle/`: the services users touch (bailey now; Gatehouse moves in after G1). See `castle/README.md`.
+- `nobility/`: the management cells that look after the castle (watcher, steward). See `nobility/README.md`.
+- `gatehouse/`: the Gatehouse service, until it moves into `castle/`.
+- `amdserver/`, `aiserver/`: machine setup, tuning and benches; sorted into `hosts/` at the rebuild recipe (E8 H4).
+- `docs/`: plans, specs, audits, research.
+
 ## Plans
 
 - **Plan D**, [docs/plans/05_plan_D_dev_only_aiserver.md](docs/plans/05_plan_D_dev_only_aiserver.md):

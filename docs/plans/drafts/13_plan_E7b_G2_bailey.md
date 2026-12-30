@@ -263,7 +263,7 @@ they retire.
 | Q2 | Limits | 2 GB per container to start, then from B3's measurement |
 | Q3 | Ports | 18001–18099 SillyTavern, 19001–19099 SPM |
 | Q4 | Test user B | One of the owner's own Google accounts. Review finding 5 still holds: it is the owner |
-| Q5 | Who builds | Claude plans and reviews; Antigravity builds. They hand off through one shared doc: `amdserver/bailey/HANDOFF.md` |
+| Q5 | Who builds | Claude plans and reviews; Antigravity builds. They hand off through one shared doc: `castle/bailey/HANDOFF.md` |
 
 ## 8. Open for the build chat's spec
 
