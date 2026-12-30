@@ -1,8 +1,9 @@
 # Steward cell build & verification plan (S1–S4)
 
-Version 0.8 (draft), 2026-12-30. Companion to [`nobility/steward/SPEC.md`](SPEC.md) (v0.9).
-**Nothing here is built.** Each increment requires an independent D6 review (Claude, using
-`.claude/agents/security-architect.md`) and the owner's explicit go before any file is deployed.
+Version 0.9 (draft), 2026-12-30. Companion to [`nobility/steward/SPEC.md`](SPEC.md) (v0.10).
+**Nothing here is built.** Each increment is reviewed under `AGENTS.md` ("Build-chat flow",
+applying `docs/reviewers/security-architect.md`) and requires the owner's explicit go before any
+file is deployed.
 
 ## Ordering & deployment overview
 
@@ -58,9 +59,12 @@ ready to arm (`SPEC.md` ST-R3):
     (`root:root 0644`, Contract §2.2 JSON schema) BEFORE `needs-restarting`.
   - Run offline `dnf -C --repo=fedora --repo=updates needs-restarting` and `... -s` (logging raw
     `rc` to journal), PLUS scan `/proc/<pid>/maps` across active stack unit cgroups (`stfront`,
-    `sillytavern`, `spm-proxy`, `spm-engine`, `llm-chat@hauhau`, `llm-embed`) for `(deleted)` files
-    under `/usr/` (adding affected stack unit count to `services_waiting_count` and computing
-    `reboot_or_restart_waiting`).
+    `sillytavern`, `spm-proxy`, `spm-engine`, the `llm-chat@*` instance in
+    `{"active", "activating", "reloading", "deactivating"}` — ranking `active` first, then
+    lexicographically — or else the single enabled `llm-chat@*` instance per Contract §1.3/§2.3,
+    and `llm-embed`) for `(deleted)` files under `/usr/` (taking PIDs strictly from `cgroup.procs`,
+    enforcing per-file byte and total wall-clock caps per N3, adding affected stack unit count to
+    `services_waiting_count`, and computing `reboot_or_restart_waiting`).
   - Atomically write `/var/lib/gs-update/last-run.json` (`root:root 0644`, Contract §2.3 schema,
     skipping `REFUSED_ARGS`, `REFUSED_LOCKED`, `REFUSED_UNREVIEWED`, and `download` mode), THEN
     remove this run's `/var/lib/gs-update/installing` and `/run/gs-update.running`. On
@@ -83,9 +87,10 @@ refusing if locked (`flock -n`):
 
 ### Deployment route & prerequisites
 - **Route:** Royal chat, in an owner-opened Titan SSH window.
-- **Prerequisites:** `SPEC.md` v0.9 + `PLAN.md` v0.8 Claude D6 clean LGTM, E8 rev 0.13 signed off
-  (done, `ANSWERS.md`), Owner Decision 4 approved (done, `ANSWERS.md`),
-  `nobility/CONTRACT_state_file.md` frozen as v1.0 by the owner, and owner's hash check + go for S1.
+- **Prerequisites:** `SPEC.md` v0.10 + `PLAN.md` v0.9 Hermes review LGTM (building on Claude D6
+  clean LGTM on v0.9/v0.8), E8 rev 0.14 signed off (done, `ANSWERS.md`), Owner Decision 4 + N1
+  approved (done, `ANSWERS.md`), `nobility/CONTRACT_state_file.md` frozen as v1.0 by the owner, and
+  owner's hash check + go for S1.
 
 ### Checks (`ST-C7`, `ST-C8` castle half)
 1. Confirm no real `/var/lib/gs-update/unreviewed` or `installing` exists before synthetic tests.
@@ -144,10 +149,12 @@ refusing if locked (`flock -n`):
   `gs-stop-front state=<word> mark=<ok|failed>` and exits per ST-R7 table (`0`/`81`/`82`).
 - **Create:** `amdserver/e8/s2/gs-svc` (`root:root 0755`, `bin_t`): `$# -eq 2`, `$1` in
   `{stop, restart}`, `$2` mapped from `[a-z0-9-]` slug (refuses `stop stfront` and protected/unknown
-  units with `64`); refuses `restart stfront` if `closed` exists (`78`); refuses `restart
-  llm-chat` if `heat-trip` exists (`77`); refuses `restart spm-proxy` unless `spm-engine` is
-  active (`79`); runs `systemctl reset-failed` before `restart`; emits ST-R7 fixed-word line and
-  exits `0` or `83`.
+  units with `64`; for `llm-chat` per Owner N1 / Contract §1.3: `stop` stops all loaded
+  `llm-chat@*.service`, `restart` targets the single enabled `llm-chat@*.service` and refuses with
+  `83` `state=unknown` if not exactly one is enabled, never guessing `hauhau`); refuses `restart
+  stfront` if `closed` exists (`78`); refuses `restart llm-chat` if `heat-trip` exists (`77`);
+  refuses `restart spm-proxy` unless `spm-engine` is active (`79`); runs `systemctl reset-failed`
+  before `restart`; emits ST-R7 fixed-word line and exits `0` or `83`.
 - **Create:** `amdserver/e8/s2/gsstew.sudoers` (`/etc/sudoers.d/gsstew`, `root:root 0440`):
   `Defaults:gsstew !requiretty, !fqdn, env_reset, !mail_badpass, !lecture, secure_path="/usr/sbin:/usr/bin"`,
   exact `gsstew ALL=(root) NOPASSWD: NOSETENV:` lines with trailing `""` for `gs-update ""` and
@@ -173,7 +180,8 @@ refusing if locked (`flock -n`):
 ### Deployment route & prerequisites
 - **Route:** Royal chat, in an owner-opened Titan SSH window during a **quiet window** (restarting
   `egress-rules.service` restarts the stack, and `ST-C11` includes one real reboot while closed).
-- **Prerequisites:** S1 deployed, Decision 1 approved (done, `ANSWERS.md`), owner's go for S2.
+- **Prerequisites:** S1 deployed, Decision 1 + Owner N1 approved (done, `ANSWERS.md`), owner's go
+  for S2.
 
 ### Checks (`ST-C1`–`ST-C6`, `ST-C8` wrappers half, `ST-C11` castle half)
 1. Keep a separate Titan lifeline session open; run `s2_build.sh prep && s2_build.sh apply`; verify
@@ -186,7 +194,9 @@ refusing if locked (`flock -n`):
 3. `ST-C3`: `sudo -l -U gsstew` lists only exact `(root) NOPASSWD: NOSETENV:` wrappers with `""`
    on zero-arg commands.
 4. `ST-C4`, `ST-C5`: Direct root calls to `gs-svc` refuse protected/unknown units (`64`),
-   `heat-trip` (`77`), `front-closed` (`78`), and `spm-proxy` when `spm-engine` is stopped (`79`).
+   `heat-trip` (`77`), `front-closed` (`78`), `spm-proxy` when `spm-engine` is stopped (`79`), and
+   `restart llm-chat` when 0 or >1 `llm-chat@*.service` profiles are enabled (`83`, never guessing
+   `hauhau`).
 5. `ST-C11` (castle half, including failed-write test FIRST and real reboot):
    - **Failed mark write first** (with `/var/lib/gs-front/closed` absent and `stfront.service`
      confirmed `active`): bind-mount `/var/lib/gs-front` read-only, run `gs-stop-front`, verify
@@ -297,25 +307,34 @@ rollback && sudo bash /root/s2_build.sh unprep`:
 - **Modify:** `nobility/steward/src/steward.py` — **replace S3's `skip_state_missing` stub in
   `run-update` with the ST-R13 reader and ST-R12 alerts-open gate**, and add the `act` entrypoint
   implementing `ST-R13`–`ST-R17` (`O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC` + `fstat`/`st_nlink==1`/
-  `(mode & 0o027)==0`/`<=4096 B`, strict JSON schema, exact zero-padded UTC `generated_at`
+  `gid == gs-steward`/`(mode & 0o7777) == 0o640`/`<= 4096 B` (S6), strict JSON schema (including
+  N4 `source_status_at` cross-field checks and R3 Note 5 containment handling of combined `close` +
+  `restart`), exact zero-padded UTC `generated_at`
   freshness `<= 2400 s` / `<= +60 s` skew, `act.lock` vs `update.lock` split, priority order
   `close` → all requested and fresh-status-guarded at-limit unit `stop`s [even during `close`,
   failed `gs-stop-front`, or held `update.lock`] → max 1 under-limit `restart` per run
-  [`spm-engine` before `spm-proxy`], `state.json` re-read before each action and before exit,
-  `acted.json`-before-`restarts.json` write order, pruning/corrupt-state handling, budget refund on
-  refusals `77`/`78`/`79`, ST-R7 exit-code/word verification).
+  [`spm-engine` before `spm-proxy`, with proactive `spm-proxy` suppression when `spm-engine` is
+  latched `"stop"` or at its 24 h limit per N-f/N5], `state.json` re-read before each action and
+  before exit, `acted.json`-before-`restarts.json` write order, pruning/corrupt-state handling,
+  budget refund on refusals `77`/`78`/`79`, ST-R7 exit-code/word verification).
 - **Create:** `nobility/steward/systemd/gs-steward-act.{service,path,timer}` (`TimeoutStartSec=600`,
   `PathChanged=/var/lib/gs-cells/watcher-state/state.json`, 5-min fallback timer, full
   `ST-R18` hardening + `/etc/systemd/system/gs-steward-act.service.d/10-addr.conf`).
 - **Modify:** `nobility/steward/tests/test_steward.py` — extend offline `unittest` suite for **both
   `run-update` and `act`**: `ST-C10` (all invalid state-file cases against both entrypoints,
-  including unpadded timestamps and `> 2400 s`), `ST-C11` (`close` + requested and at-limit unit
-  `stop`, `mark=failed` retry, mid-restart `close`, `generated_at` change, corrupt state), `ST-C12`
-  (0 stop calls on 5-min tick / stale `source_status_at` / backward clock step; `spm-engine` before
-  `spm-proxy`, `refused_dependency` budget refund, stop-at-limit, future timestamp), `ST-C13`
-  (wrapper exit-code mismatch), and `ST-C15` (under-limit restart deferral under `update.lock`,
-  plus at-limit stop still executing under `update.lock` and during `close`).
-- **Create:** `aiserver/steward/gs_steward_s4.sh` (`apply | check | disarm | rollback`).
+  including wrong `gid`, non-`0640` modes, N4 `source_status_at` cross-field violations, unpadded
+  timestamps, `> 2400 s`, and the frozen v1.0 golden `state.json` fixture), `ST-C11` (`close` +
+  requested and at-limit unit `stop`, `mark=failed` retry, mid-restart `close`, `generated_at`
+  change, corrupt state), `ST-C12` (0 stop calls on 5-min tick / stale `source_status_at` /
+  backward clock step; `spm-engine` before `spm-proxy`, proactive `spm-proxy` suppression when
+  `spm-engine` is latched `"stop"` or at its 24 h limit, `refused_dependency` budget refund,
+  stop-at-limit, future timestamp), `ST-C13` (wrapper exit-code mismatch), and `ST-C15`
+  (under-limit restart deferral under `update.lock`, plus at-limit stop still executing under
+  `update.lock` and during `close`).
+- **Create:** `aiserver/steward/gs_steward_s4.sh` (`apply | check | disarm | rollback`; `apply`
+  sets `steward_armed_at` to current UTC in `/etc/gs-watch/config.json` per Contract §2.4 N6,
+  `check` verifies it is a valid non-future UTC timestamp, and `disarm`/`rollback` reset it to
+  `null`).
 - **Record:** `nobility/steward/records/s4_expression_record.md` + `amdserver/AGENT.md`.
 
 ### Deployment route & prerequisites
@@ -323,7 +342,7 @@ rollback && sudo bash /root/s2_build.sh unprep`:
   `/etc/ssh/authorized_keys/gsstew` in a Titan window; Owner deploys S4 on aiserver via root route.
 - **Prerequisites:**
   - `nobility/CONTRACT_state_file.md` frozen as v1.0 by the owner.
-  - Royal chat adds "or `installing`" to E8 H2 update-drift relaxation (before W4/S4).
+  - E8 rev 0.14 (`installing` mark in update-drift relaxation) — done (`ANSWERS.md`).
   - Decision 2 approved (done, `ANSWERS.md`).
   - Watcher milestones live: **W1–W4** (status, ntfy, update drift, baseline refresh), **W6 + 1
     full week of idle drop counters**, and **W7** (actively writing `state.json`).
@@ -358,26 +377,28 @@ rollback && sudo bash /root/s2_build.sh unprep`:
    castle `unreviewed` mark, and run `gs-steward-update.service` once manually: verify it passes
    the ST-R12 gate, reaches `gs-update`, receives `76` (`REFUSED_UNREVIEWED`), and sets aiserver's
    `unreviewed` (proving S3's `skip_state_missing` stub is gone). Owner then clears both synthetic
-   marks and **re-enables W7**. Finally verify `gs-steward-act.{path,timer}` and
+   marks and **re-enables W7**. Finally verify `steward_armed_at` is set to a valid non-future UTC
+   timestamp in `/etc/gs-watch/config.json` (N6), `gs-steward-act.{path,timer}` and
    `gs-steward-update.timer` are `enabled` and `active`, and Watcher's next pull is green.
 
 ### Rollback / Disarm
 - **Immediate disarm:** `sudo bash /root/run/gs_steward_s4.sh disarm` (`systemctl disable --now
-  gs-steward-act.{path,timer} gs-steward-update.timer`, keeping keys and logs intact).
+  gs-steward-act.{path,timer} gs-steward-update.timer`, resets `steward_armed_at` to `null` in
+  `/etc/gs-watch/config.json`, keeping keys and logs intact).
 - **Full rollback:**
-  1. On aiserver: `sudo bash /root/run/gs_steward_s4.sh rollback` (disarms, removes `act` units,
-     `gs-steward-act.service.d/10-addr.conf`, and `{restarts,acted}.json`, restores S3 `steward.py`).
+  1. On aiserver: `sudo bash /root/run/gs_steward_s4.sh rollback` (disarms, resets
+     `steward_armed_at` to `null`, removes `act` units, `gs-steward-act.service.d/10-addr.conf`,
+     and `{restarts,acted}.json`, restores S3 `steward.py`).
   2. On AMDServer (Royal chat, Titan window): reinstall `/root/run/gsstew_authorized_keys.s3`
      (`update` key only) to `/etc/ssh/authorized_keys/gsstew` so the 12 action keys are no longer
      live on AMDServer.
 
 ---
 
-## Contract coordination status (`nobility/CONTRACT_state_file.md` v0.7)
+## Contract coordination status (`nobility/CONTRACT_state_file.md` v0.9)
 
-Steward reviewed Watcher's `nobility/CONTRACT_state_file.md` v0.7 (`watcher_spec_and_contract@5328d95`)
-and adopted its paths, field names, `last-run.json`, `/run/gs-update.running`, JSON `unreviewed`
-schema, and uppercase single-word `gs-update` stdout in `SPEC.md` v0.9 and `PLAN.md` v0.8. The
-authoritative Steward review listing all 8 mismatches (M1–M8) to resolve before the owner freezes
-v1.0 is
-[`docs/audits/contract_state_file_0.7_review_steward.md`](../../docs/audits/contract_state_file_0.7_review_steward.md).
+Steward reviewed Watcher's `nobility/CONTRACT_state_file.md` v0.9 (`watcher_spec_and_contract@50014d7f`)
+and confirmed **`FITS`** (`HANDOFF.md`, 2026-12-30), including Owner N1 and all five "Pending before
+v1.0" item 3 confirmations (R2-2, N-f/N5, N7, N6, R3 Note 5). All four Steward-side alignment items
+are folded into `SPEC.md` v0.10 and `PLAN.md` v0.9. Pending: owner freeze of Contract v1.0 (with
+golden `state.json` examples) and go for S1.
