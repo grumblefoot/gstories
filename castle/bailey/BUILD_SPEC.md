@@ -1,10 +1,11 @@
 # Bailey Build Specification (Plan E7b Step G2)
 
-Draft 0.4, 2026-12-30. Translates `docs/plans/drafts/13_plan_E7b_G2_bailey.md` (draft 0.4, especially
+Draft 0.5, 2026-12-30. Translates `docs/plans/drafts/13_plan_E7b_G2_bailey.md` (draft 0.4, especially
 §8 "Open for the build chat's spec"), the Royal chat's answers in `castle/bailey/ANSWERS.md` (Q1–Q8,
 including owner decisions `SPM_MAX_TOKENS_CAP=1024` and `MAX_INSTANCES=4`), and Claude's D6 reviews
-of draft 0.2 (`docs/audits/g2_bailey_build_spec_0.2_review_claude.md`) and draft 0.3
-(`docs/audits/g2_bailey_build_spec_r2_claude.md`, Round 2 findings 1–12; map in §6) into concrete
+of drafts 0.2 (`docs/audits/g2_bailey_build_spec_0.2_review_claude.md`), 0.3
+(`docs/audits/g2_bailey_build_spec_r2_claude.md`), and 0.4
+(`docs/audits/g2_bailey_build_spec_r3_claude.md`, Round 3 findings 1–7; map in §6) into concrete
 host paths, image specs, Quadlet units, nftables rules, and `inst` lifecycle behavior.
 
 ---
@@ -20,7 +21,7 @@ host paths, image specs, Quadlet units, nftables rules, and `inst` lifecycle beh
 | `/usr/local/share/bailey/` | `root:root 0755` (`0644` for data files; **`0755`** for `postgres-init-role.sh`) | `container_ro_file_t` | Shared read-only templates/helpers (`postgres-init-role.sh` mode `0755`, `st-config.yaml` mode `0644`, `uds-relay.py` mode `0644`) |
 | `/usr/local/libexec/bailey/check-egress.sh` | `root:root 0755` | `bin_t` | Fail-closed `ExecStartPre=+` check for `user@<uid>.service` and `inst start` |
 | `/usr/local/sbin/inst` | `root:root 0755` | `bin_t` | Root lifecycle CLI (`create`, `start`, `stop`, `delete`, `status`, `check`) |
-| `/etc/bailey/instances.json` | `root:root 0644` | `etc_t` | Authoritative instance table (user id, slot, uid, `p_st`, reserved `p_sp`, mode, created_at) |
+| `/etc/bailey/instances.json` | `root:root 0644` | `etc_t` | Authoritative instance table (`user_id`, `slot`, `uid`, `p_st`, reserved `p_sp`, `mode`, `state`: `creating`\|`active`\|`stopped`, `created_at`) |
 | `/etc/nftables/egress.bailey.nft` | `root:root 0644` | `etc_t` | Generated `add element` lines for `bailey_uids` and `front_ports` (valid when empty) |
 | `/var/log/bailey/inst.jsonl` | `root:root 0600` | `var_log_t` | Fixed-word enumerated lifecycle event log (numbers and fixed words only; Q7) |
 
@@ -128,9 +129,9 @@ and reserved `p_sp = 19000 + N`.
   `bailey-relay` (minimal TCP `127.0.0.1:5050` → proxy UDS forwarder, no secrets), and `bailey-st`
   (omitted in `--spm-only`).
 - Outside `bailey.pod` (`Network=none`): `bailey-postgres` and `bailey-engine`.
-- **Per-container resource sums stay strictly inside `user@<uid>` caps (`MemoryMax=8G`, `TasksMax=1024`):**
-  - Memory: `2g` (Postgres) + `2g` (engine) + `2g` (proxy) + `1920m` (ST) + `64m` (relay) = **8128 MiB < 8192 MiB (`8G`)**.
-  - PIDs: `256` (Postgres) + `256` (engine) + `256` (proxy) + `192` (ST) + `64` (relay) = **1024 = `TasksMax`**.
+- **Per-container resource sums stay strictly inside `user@<uid>` caps (`MemoryMax=8G`, `TasksMax=1152`):**
+  - Memory: `2g` (Postgres) + `2g` (engine) + `2g` (proxy) + `1920m` (ST) + `64m` (relay) = **8128 MiB < 8192 MiB (`8G`)** (initial caps; tuned from B3's real measurements, R3 Note 6).
+  - PIDs: `256` (Postgres) + `256` (engine) + `256` (proxy) + `192` (ST) + `64` (relay) = **1024 < 1152 (`TasksMax`)**, leaving 128 PIDs of overhead for pod infra, `conmon`, `pasta`, `fuse-overlayfs`, and `systemd --user` (R3 Note 6).
 - **B4 per-container isolation checks** cover all 5 containers (including `bailey-relay`).
 
 ### Unit 1: `bailey.pod` (Pod for Proxy + Relay + SillyTavern)
@@ -167,8 +168,8 @@ Derived directly from SPM `v0.6.0`'s `config/quadlet/gst-tester-postgres.contain
   - Secrets (`uid=999,gid=999,mode=0400`): `pg_admin`, `pg_spm` (fresh random per instance).
   - `[Service]`: `Restart=on-failure`, `RestartSec=5`, `TimeoutStopSec=30`.
 - **Delta for Bailey:**
-  - `Image=localhost/bailey-pgvector:pg16`, `Pull=never`, `LogDriver=none`,
-    `PodmanArgs=--memory=2g --memory-swap=2g`.
+  - `ContainerName=bailey-postgres`, `Image=localhost/bailey-pgvector:pg16`, `Pull=never`,
+    `LogDriver=none`, `PodmanArgs=--memory=2g --memory-swap=2g`.
   - `[Service] ExecStartPre=/usr/bin/podman unshare sh -ceu 'mkdir -p %t/bailey/pg && chown 999:10001 %t/bailey/pg && chmod 0750 %t/bailey/pg'`
     (re-creates the tmpfs socket dir on every boot with container-mapped `999:10001` ownership).
   - `[Install]`: `WantedBy=default.target`.
@@ -267,12 +268,19 @@ Derived directly from SPM `v0.6.0`'s `config/quadlet/gst-tester-spm.container` (
   - Volumes: `%t/bailey/proxy:/run/bailey/proxy:rw,z`, `%t/bailey/engine:/run/bailey/engine:rw,z`,
     `%t/bailey/pg:/run/bailey/pg:ro,z`, `bailey_spm_state:/app/state:Z`, `bailey_spm_logs:/app/logs:z`.
 
-### Unit 5: `bailey-relay.container` (Inside `bailey.pod`, TCP→UDS Relay, R2 Finding 1)
+### Unit 5: `bailey-relay.container` (Inside `bailey.pod`, TCP→UDS Relay, R2 Finding 1, R3 Note 5)
 - **Unit ordering:** `Requires=bailey-proxy.service`, `After=bailey-proxy.service`.
-- `Pod=bailey.pod`, `Image=localhost/bailey-spm:v0.6.0`, `Pull=never`.
+- `Pod=bailey.pod`, `Image=localhost/bailey-spm:v0.6.0`, `Pull=never`, `HealthCmd=none` (disables
+  the SPM image's default `HEALTHCHECK` so it never spawns a second Python process inside the 64 MB cap).
 - `Exec=python -I /usr/local/share/bailey/uds-relay.py --listen 127.0.0.1:5050 --unix /run/bailey/proxy/proxy.sock`
-  (short, reviewed, stdlib-only Python `asyncio` stream forwarder; binds pod loopback
-  `127.0.0.1:5050` and forwards raw bytes bidirectionally to `/run/bailey/proxy/proxy.sock`).
+  (short, reviewed, stdlib-only Python `asyncio` stream forwarder). Required behavior for B1 review:
+  - opens a fresh Unix socket connection to `/run/bailey/proxy/proxy.sock` per accepted TCP client
+    (survives proxy restarts transparently);
+  - applies backpressure (`writer.drain()`) and enforces a hard connection cap (`MAX_CONNS=32`) to
+    stay well within the 64 MB memory limit;
+  - on EOF, error, or disconnect from either side, closes/aborts the peer side promptly so a
+    cancelled chat stops consuming shared GPU time;
+  - logs nothing from request or response traffic (E-D4).
 - `User=10001:10001`, `ReadOnly=true`, `ReadOnlyTmpfs=false`, `NoNewPrivileges=true`,
   `DropCapability=ALL`, `PidsLimit=64`, `LogDriver=none`,
   `PodmanArgs=--memory=64m --memory-swap=64m`, `Tmpfs=/tmp:rw,noexec,nosuid,size=8m`.
@@ -420,7 +428,7 @@ ExecStartPre=+/usr/local/libexec/bailey/check-egress.sh %i
 IPAddressAllow=localhost
 IPAddressDeny=any
 MemoryMax=8G
-TasksMax=1024
+TasksMax=1152
 OOMScoreAdjust=500
 CPUQuota=200%
 ```
@@ -439,8 +447,9 @@ CPUQuota=200%
 ### `egress-rules` Full Restart Scope (R1 Note 13)
 
 Any full restart of `egress-rules.service` (B1 deploy, H1, G1) stops every dependent unit, including
-every active `user@<uid>.service`. All restart lists (B1, H1, G1) must start each active
-`user@<uid>.service` from `/etc/bailey/instances.json` and then run
+every active `user@<uid>.service`. All restart lists (B1, H1, G1) must start `user@<uid>.service`
+**only** for rows with `state == "active"` in `/etc/bailey/instances.json` (never reviving
+`state == "stopped"` instances; R3 Note 3), and then run
 `systemctl try-restart gatehouse-front.service`.
 
 ---
@@ -458,44 +467,57 @@ every active `user@<uid>.service`. All restart lists (B1, H1, G1) must start eac
     alpha; `inst status` and `inst check` report numbers-only free space (bytes and percent) for
     `/var/lib/bailey/users` (watcher alerts on low free space in B5; a periodic root `inst check`
     timer reporting numbers only can be wired in B5).
-- **`create` ordering (critical for fail-closed linger, R2 Findings 3–5, 7, 11):**
+- **`create` ordering (critical for fail-closed linger, R2 Findings 3–5, 7, 11; R3 Findings 1–2, 4):**
+  - **Failure cleanup (R3 Finding 2):** on ANY error during steps 2–8 (including Postgres readiness
+    timeout or non-zero `spm init`), `inst create` automatically runs the `delete` cleanup for that
+    partial instance before exiting non-zero, so no untracked account or keep keys are ever left behind.
   1. Acquire root lock (`/run/bailey-inst.lock`), validate id and cap, allocate deterministic slot `N`
      (allocating `p_st = 18000 + N` only when NOT `--spm-only`, and always reserving
-     `p_sp = 19000 + N`; R2 Finding 11), and verify zero overlap in `/etc/subuid` and `/etc/subgid`
-     for `1000000000 + (N-1)*65536 : 65536` (refuse on any overlap).
+     `p_sp = 19000 + N`; R2 Finding 11), verify zero overlap in `/etc/subuid` and `/etc/subgid`
+     for `1000000000 + (N-1)*65536 : 65536` (refuse on any overlap), and write the row to
+     `/etc/bailey/instances.json` with **`state: "creating"`** (`uid: null`).
   2. Create `bu-<8>` account (`useradd -K SUB_UID_COUNT=0 -K SUB_GID_COUNT=0 --shell /sbin/nologin`
-     with locked password, home `/var/lib/bailey/users/bu-<8>` mode `0700`), append the single
-     `subuid`/`subgid` range, `restorecon -R` the home dir, and write `~/.config/containers/storage.conf`.
+     with locked password, home `/var/lib/bailey/users/bu-<8>` mode `0700`), record `uid` in the
+     `instances.json` row, append the single `subuid`/`subgid` range, `restorecon -R` the home dir,
+     and write `~/.config/containers/storage.conf`.
   3. Install `/etc/systemd/system/user@<uid>.service.d/bailey.conf` + `systemctl daemon-reload`.
   4. `nft add element` to `bailey_uids` and (unless `--spm-only`) add `p_st` to `front_ports`
      (`p_sp` is not added until G3, Q4), then validate-and-rename `/etc/nftables/egress.bailey.nft` (§4).
-  5. **Enable linger first (with zero Quadlets staged yet):** `loginctl enable-linger bu-<8>` starts
-     `user@<uid>.service` (verified by `ExecStartPre=+check-egress.sh`) cleanly without launching any
-     containers prematurely.
+  5. **Enable linger and wait for the user manager (with zero Quadlets staged yet, R3 Note 4):** run
+     `loginctl enable-linger bu-<8>`, then blocking `systemctl start user@<uid>.service`, and verify
+     `systemctl is-active --quiet user@<uid>.service` (immediately surfacing any `check-egress.sh`
+     refusal before any `systemd-run`).
   6. **Create secrets & pre-seed volumes** (all via `systemd-run --user --machine=bu-<8>@ --wait --pipe`):
      - Create Podman secrets (`pg_admin`, `pg_spm`, `admin_pw`, and copies of the keep's
        `backend_key` / `embedding_key` read root-only from `/etc/gstories/keys/` and piped via stdin).
      - Pre-create `/app/logs/events.jsonl` (`10001:10001`, `0600`) in `bailey_spm_logs` (§3 Oneshot 1).
      - Unless `--spm-only`, seed `default-user/settings.json` in `bailey_st_data` via the ST image
        oneshot and verify `10002:10002` ownership + `_errors/` + `_css/` (§3 Oneshot 2).
-  7. **Stage Quadlets & initialize Postgres/SPM:**
+  7. **Stage Quadlets & initialize Postgres/SPM (R3 Finding 1):**
      - Stage Quadlet unit files under `~/.config/containers/systemd/` (omitting `bailey-st.container`
        and `PublishPort` in `--spm-only`), then run `systemctl --user --machine=bu-<8>@ daemon-reload`.
-     - Start `bailey-postgres.service` and wait (bounded 60 s timeout) until `postmaster.pid` inside
-       `bailey_pgdata` reports PID `1` **and** `pg_isready -h /run/bailey/pg -U postgres` succeeds
-       (avoids the temporary init-server race; R2 Finding 4).
-     - Run oneshot `spm init` (`pg_spm` secret only; §3 Oneshot 3). Abort `create` on non-zero exit.
+     - Start `bailey-postgres.service` and wait (bounded 60 s timeout; timeout aborts `create` and
+       triggers cleanup) until BOTH commands succeed via `systemd-run --user --machine=bu-<8>@ --wait --pipe`:
+       - `podman exec bailey-postgres head -n1 /var/lib/postgresql/data/postmaster.pid` returns `1`; and
+       - `podman exec bailey-postgres pg_isready -h /var/run/postgresql -U postgres` exits `0`.
+     - Run oneshot `spm init` (`pg_spm` secret only; §3 Oneshot 3). Non-zero exit aborts `create`
+       and triggers cleanup.
      - Start `bailey-engine.service`, `bailey-proxy.service`, `bailey-relay.service`, and (unless
        `--spm-only`) `bailey-st.service`.
-  8. Update `/etc/bailey/instances.json`, regenerate `user_upstreams` (keeping `spm_upstreams: {}` in
-     G2; Q4) in `/etc/gatehouse/front.json` atomically (`root:root 0644` + `restorecon`), and run
-     `systemctl try-restart gatehouse-front.service`.
-- **`stop` & `start` reboot semantics (R2 Finding 5):**
-  - `inst stop <u_id>`: disables linger (`loginctl disable-linger bu-<8>`) and stops
-    `user@<uid>.service`, so a stopped instance **stays stopped across reboots**.
+  8. Set `state: "active"` in `/etc/bailey/instances.json`, regenerate `user_upstreams` (keeping
+     `spm_upstreams: {}` in G2; Q4) in `/etc/gatehouse/front.json` atomically (`root:root 0644` +
+     `restorecon`), and run `systemctl try-restart gatehouse-front.service`.
+- **`stop` & `start` reboot semantics (R2 Finding 5, R3 Notes 3–4):**
+  - `inst stop <u_id>`: sets `state: "stopped"` in `/etc/bailey/instances.json`, disables linger
+    (`loginctl disable-linger bu-<8>`), and stops `user@<uid>.service`, so a stopped instance
+    **stays stopped across reboots and `egress-rules` restarts**.
   - `inst start <u_id>`: runs `check-egress.sh <uid>` as root, re-enables linger
-    (`loginctl enable-linger bu-<8>`), and starts `user@<uid>.service` and the instance's units.
-- **`delete` cleanup (S10-C5 alpha, R1 Finding 10, R2 Finding 8):**
+    (`loginctl enable-linger bu-<8>`), runs blocking `systemctl start user@<uid>.service` +
+    `is-active` check, starts the instance's units, and sets `state: "active"` in `instances.json`.
+- **`delete` cleanup (S10-C5 alpha, R1 Finding 10, R2 Finding 8, R3 Finding 2):**
+  - Idempotent and safe on partial instances (tolerates missing account, missing drop-in, missing
+    nft elements, or missing row; `inst check` also flags any `bu-*` account in `/etc/passwd` with
+    no row in `/etc/bailey/instances.json` or any row stuck in `state: "creating"`).
   1. `loginctl disable-linger bu-<8>`, `systemctl stop user@<uid>.service`,
      `systemctl kill --kill-who=all user-<uid>.slice`, wait and remove `/run/user/<uid>`.
   2. Remove `/etc/systemd/system/user@<uid>.service.d/` + `systemctl daemon-reload`.
@@ -516,6 +538,18 @@ every active `user@<uid>.service`. All restart lists (B1, H1, G1) must start eac
 ---
 
 ## 6. Review Map
+
+### Round 3 (Claude Opus D6 on 0.4 → 0.5, `docs/audits/g2_bailey_build_spec_r3_claude.md`)
+
+| # | Severity | Finding | Where addressed in 0.5 |
+|---|---|---|---|
+| 1 | Should-fix | `pg_isready -h /run/bailey/pg` wrong path/container; timeout behavior | §3 Unit 2 (`ContainerName=bailey-postgres`), §5 step 7 (`podman exec bailey-postgres head -n1 /var/lib/postgresql/data/postmaster.pid` == `1` + `podman exec bailey-postgres pg_isready -h /var/run/postgresql -U postgres`, timeout aborts) |
+| 2 | Should-fix | Failed `create` leaves untracked account + keep keys | §1 & §5 (`state: creating\|active\|stopped` written in step 1, `uid` in step 2, `active` in step 8; failure runs `delete` cleanup; `delete` handles partial instances; `inst check` flags orphan `bu-*` / stuck `creating`) |
+| 3 | Note | Restart lists could revive stopped instances | §4 Restart Scope & §5 `stop`/`start` (starts only `state == "active"` rows) |
+| 4 | Note | Wait for `user@<uid>.service` after `enable-linger` | §5 step 5 & `start` (blocking `systemctl start user@<uid>.service` + `is-active` check) |
+| 5 | Note | `bailey-relay` behavioral rules & `HealthCmd=none` | §3 Unit 5 (`HealthCmd=none`, new UDS conn per client, `drain()` + `MAX_CONNS=32`, prompt peer close, zero traffic logging) |
+| 6 | Note | Cgroup overhead headroom above container sums | §3 intro & §4 drop-in (`TasksMax=1152` for 128-PID headroom; memory caps tuned from B3) |
+| 7 | Note | `HANDOFF.md` missing 0.4/0.5 entry, hash, and plan-update flag | Added to `castle/bailey/HANDOFF.md` |
 
 ### Round 2 (Claude Opus D6 on 0.3 → 0.4, `docs/audits/g2_bailey_build_spec_r2_claude.md`)
 
