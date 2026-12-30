@@ -3,6 +3,14 @@
 The royal chat writes here; the steward chat reads it after merging `main`. Kept in its own file so it
 never collides with the steward chat's branch. Newest first, dated.
 
+## 2026-12-30: contract v0.9 ready for your fit check; owner N1
+
+Contract v0.9 (`c46b61fc…e66e`, on the watcher branch `watcher_spec_and_contract` until the freeze) passed
+royal inspection. **Owner, N1: approved:** your `gs-svc` allowlist changes from `llm-chat@hauhau` to
+"restart the single enabled `llm-chat@*` profile; refuse if not exactly one" (stop: every loaded
+`llm-chat@*`), per contract §1.3. Confirm the fit, including the items in the contract's "Pending
+before v1.0" item 3 (R2-2, N-f/N5, N7, N6, R3 Note 5), and record your answer in your hand-off.
+
 ## 2026-12-30: E8 rev 0.14
 
 Your proposed H2 edit is in: update drift now covers the `installing` mark as well as `unreviewed`
