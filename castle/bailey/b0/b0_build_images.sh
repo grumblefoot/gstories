@@ -69,7 +69,7 @@ podman build --pull=missing --no-cache \
   -t localhost/bailey-spm:v0.6.0 \
   "${WORKDIR}/spm"
 
-# 4. Build localhost/bailey-st:1.20.2 from verified staged archive + digest-pinned node:26-slim.
+# 4. Build localhost/bailey-st:1.20.2 offline (--network=none) from verified archive + pinned node:26-slim.
 echo "[b0] building localhost/bailey-st:1.20.2..."
 mkdir -p "${WORKDIR}/st"
 tar -xzf "${ST_ARCHIVE}" -C "${WORKDIR}/st"
@@ -80,33 +80,33 @@ tar -xzf "${ST_ARCHIVE}" -C "${WORKDIR}/st"
 # Remove upstream .dockerignore/.containerignore: it strips /node_modules and
 # /public/scripts/extensions/third-party (SPM-Chat-ID) from the pre-built archive.
 rm -f "${WORKDIR}/st/build/.dockerignore" "${WORKDIR}/st/build/.containerignore"
-podman build --pull=missing --no-cache \
+podman build --pull=missing --no-cache --network=none \
   -f "${HERE}/Containerfile.st" \
   -t localhost/bailey-st:1.20.2 \
   "${WORKDIR}/st/build"
 
-# 5. Quick offline smoke checks on built images (no network, no host mounts).
+# 5. Offline smoke checks on built images (no network, no host mounts).
 echo "[b0] smoke-checking built images..."
-podman run --rm --network=none localhost/bailey-st:1.20.2 --help >/dev/null 2>&1 || true
 podman run --rm --network=none --entrypoint /bin/sh localhost/bailey-st:1.20.2 -ceu '
   test "$(id -u)" = "10002"
   test "$(id -g)" = "10002"
-  ! command -v npm >/dev/null 2>&1
-  ! command -v npx >/dev/null 2>&1
-  ! command -v corepack >/dev/null 2>&1
+  if command -v npm >/dev/null 2>&1; then echo "FAIL: npm still present" >&2; exit 1; fi
+  if command -v npx >/dev/null 2>&1; then echo "FAIL: npx still present" >&2; exit 1; fi
+  if command -v corepack >/dev/null 2>&1; then echo "FAIL: corepack still present" >&2; exit 1; fi
   test -f /app/server.js
   test -d /app/node_modules/express
   test -f /app/public/scripts/extensions/third-party/SPM-Chat-ID/index.js
   test -f /var/lib/st/data/_errors/url-not-found.html
   test -f /var/lib/st/data/_css/user.css
   test ! -e /app/data
+  node --check /app/server.js
 '
 podman run --rm --network=none --entrypoint /bin/sh localhost/bailey-spm:v0.6.0 -ceu '
   test "$(id -u)" = "10001"
   test "$(id -g)" = "10001"
-  python -I -c "import proxy.main, evennia_world.app" >/dev/null 2>&1 || true
   test -f /app/proxy/main.py
   test -f /app/evennia_world/app.py
+  python -I -c "import fastapi, asyncpg, httpx, uvicorn, pydantic, yaml"
 '
 
 # 6. Export OCI archives (removing prior copies cleanly so podman save never fails).
@@ -126,6 +126,13 @@ python3 -I "${HERE}/b0_seed_library.py" \
   --archive "${ST_ARCHIVE}" \
   --dest "${OUT_DIR}/library" \
   --manifest "${OUT_DIR}/library_manifest.sha256"
+
+if [[ -f "${HERE}/library_manifest.sha256" ]]; then
+  cmp -s "${OUT_DIR}/library_manifest.sha256" "${HERE}/library_manifest.sha256" || {
+    echo "error: generated library_manifest.sha256 differs from committed ${HERE}/library_manifest.sha256" >&2
+    exit 1
+  }
+fi
 
 (
   cd "${OUT_DIR}"

@@ -24,7 +24,7 @@ COPY --chown=root:root . /app
 # Pre-create /var/lib/st/data owned 10002:10002 so Podman's initial named-volume copy
 # preserves ownership, and pre-seed _errors/ and _css/ so migratePublicOverrides()
 # never tries to mutate read-only /app/public/.
-RUN chmod -R a+rX /app \
+RUN chmod -R a+rX,go-w,a-s /app \
     && install -d -o 10002 -g 10002 -m 0750 /var/lib/st/data /var/lib/st/data/_errors /var/lib/st/data/_css \
     && install -o 10002 -g 10002 -m 0644 /app/default/content/errors/*.html /var/lib/st/data/_errors/ \
     && install -o 10002 -g 10002 -m 0644 /app/default/content/user.css /var/lib/st/data/_css/user.css \

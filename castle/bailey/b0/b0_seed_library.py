@@ -128,6 +128,7 @@ def seed_library(
             raise ValueError("archive missing build/default/content/index.json")
         index_entries = json.loads(tf.extractfile(idx_member).read().decode("utf-8"))
 
+        seen_targets: set[Path] = set()
         for entry in index_entries:
             ctype = entry.get("type")
             raw_fname = entry.get("filename")
@@ -145,6 +146,9 @@ def seed_library(
 
             target_dir = dest / TYPE_TO_DIR[ctype]
             target_file = target_dir / base_name
+            if target_file in seen_targets:
+                raise ValueError(f"duplicate destination filename: {target_file}")
+            seen_targets.add(target_file)
             if target_file.is_symlink():
                 raise ValueError(f"refusing symlink target: {target_file}")
 
