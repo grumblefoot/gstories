@@ -1,6 +1,6 @@
 # Plan E7b, step G2: the bailey, one set of containers per user
 
-DRAFT 0.4, 2026-12-30. Planning only: nothing is built. It turns plan E7b's section 3.3 and step G2
+DRAFT 0.5, 2026-12-30 (0.5: three changes from `castle/bailey/BUILD_SPEC.md` 0.6, which passed five Claude rounds with no blockers: a fifth container, `bailey-relay`; a second network wall, `IPAddressAllow=localhost` plus `IPAddressDeny=any`; `CPUQuota=200%` and `TasksMax=1152`. Where this plan and the build spec differ, the build spec's reviewed detail wins). Planning only: nothing is built. It turns plan E7b's section 3.3 and step G2
 (`08_plan_E7b_home_gate_v1.0.md`) into a buildable plan, and follows:
 - the castle model (`castle_layers.md`): the bailey layer, kinds of user, build order;
 - S10 (instance lifecycle, alpha subset).
@@ -102,6 +102,10 @@ front :8445 ───▶│  127.0.0.1:<p_sp> ───────────�
                                      keep: 127.0.0.1:8081 chat, :8082 embeddings
 ```
 
+- **A fifth container, `bailey-relay` (0.5).** SPM `v0.6.0`'s tester profile serves the proxy on a Unix
+  socket only, so a small relay (standard-library Python, no secrets, no traffic logs) inside the pod
+  forwards SillyTavern's pod-local TCP `127.0.0.1:5050` to that socket. Port 5050 is not published to
+  the host, and SPM stays unmodified. The diagram above shows the proxy's TCP side; read it as the relay.
 - **One account per user** (owner, 2026-12-30). SillyTavern talks to its own SPM proxy inside a pod
   the two share. That traffic never reaches the host, and `front` needs no new route. If one is wanted
   later, Gatehouse can add it (owner).
@@ -176,8 +180,9 @@ front :8445 ───▶│  127.0.0.1:<p_sp> ───────────�
     the set's drop rule is present.
 
   An instance whose rules are missing never starts, and so never falls through to the loopback rule.
-  `IPAddressDeny=` doesn't fit here, because `pasta` needs loopback to the keep; the nft set is the
-  wall.
+  A second wall (0.5, review finding 8): the `user@<uid>` drop-in sets `IPAddressAllow=localhost` and
+  `IPAddressDeny=any`, which still lets `pasta` reach the keep on loopback. B4 tests it. (0.4 said
+  `IPAddressDeny=` didn't fit; the review showed it does, paired with the loopback allow.)
 - **Container traffic leaves as the account.** Rootless Podman uses `pasta`, whose sockets belong to
   the account, so `meta skuid` matches. Traffic inside the pod never reaches the host's table.
 - **The keep's key is shared** by every user's proxy until the forebuilding exists. Only the

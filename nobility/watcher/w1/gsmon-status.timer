@@ -1,0 +1,11 @@
+[Unit]
+Description=Run gstories watcher status writer every 5 minutes (W1)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+AccuracySec=15s
+Unit=gsmon-status.service
+
+[Install]
+WantedBy=timers.target

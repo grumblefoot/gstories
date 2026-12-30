@@ -34,16 +34,23 @@
   alerts). Mutation and adaptation happen off-host on aiserver via reviewed diffs (Elephant–Goldfish / D6)
   and re-expression; never run a config-mutating tool-using LLM agent on AMDServer.
 - **Version control (`jj`):** Always commit explicit paths (`jj commit <paths> -m ...`), never the
-  whole working copy (`.vscode/settings.json` stays uncommitted on purpose). Push only to the
+  whole working copy. Editor files (`*.code-workspace`, `.vscode/`) are ignored and never committed;
+  each folder keeps its own. **A commit doesn't move the branch:** after each `jj commit`, run
+  `jj bookmark set <branch> -r @-` (`main` in the main folder, your own branch in a build workspace).
+  Push only to the
   private GitHub backup remote `origin`, and only by the owner: each push
   needs a Titan touch (deploy key, owner 2026-12-30). Agents never push.
 - **Layout (owner, 2026-12-30):** user-facing services go in `castle/<service>/` (code, hand-off and
   deploy pieces together); management cells go in `nobility/<cell>/`. See `README.md`, "Layout".
 - **Branches (owner, 2026-12-30):** the royal chat (Royalty, the elephant) works on `main` in the main
-  repo folder and tracks all work there. Each build chat works on its own branch in its own worktree
-  (`~/Desktop/Experiments/gstories-worktrees/<branch>`), never in the main folder. A branch merges into
+  repo folder and tracks all work there. Each build chat works on its own branch in its own **jj workspace**
+  (`~/Desktop/Experiments/gstories-worktrees/<branch>`, created by the royal chat with
+  `jj workspace add <path> --name <branch> -r <branch>`), never in the main folder. A workspace has no
+  `.git`, so use `jj`, not `git`, there. A branch merges into
   `main` only after its review passes and the owner gives the go; the royal chat does the merge. Build
-  chats merge `main` into their branch to pick up answers and plan changes.
+  chats merge `main` into their branch to pick up answers and plan changes: `jj new <branch> main`,
+  `jj commit -m "Merge main into <branch>"`, then move the bookmark. This is the one place a pathless
+  commit is allowed: right after `jj new`, before any edit.
 - **Build-chat flow (owner, 2026-12-30): Antigravity chats are mini-elephants with Claude goldfish
   verifiers; Royalty inspects the result.**
   1. **Build.** The Antigravity (Gemini) chat builds one step on its own branch, from its brief or
@@ -83,6 +90,6 @@
   reviewer briefs and hand-offs go in the repo's own folders (`AGENTS.md`, `docs/`, `castle/`,
   `nobility/`), never only inside a tool's folder (`.claude/`, `.gemini/`, `.hermes/`). A tool folder
   may hold a symlink to the shared copy (`.claude/agents/security-architect.md` points to
-  `docs/reviewers/security-architect.md`). Build worktrees live outside `~/.gemini/`, in
+  `docs/reviewers/security-architect.md`). Build workspaces live outside `~/.gemini/`, in
   `~/Desktop/Experiments/gstories-worktrees/<branch>`, so the goldfish guards (which block tool
   folders holding login tokens) let reviewers read them.

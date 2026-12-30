@@ -1,0 +1,1631 @@
+#!/usr/bin/python3 -IB
+"""Numbers-only status writer for AMDServer (SPEC.md v0.9 W-R4, W-R5).
+
+Runs as root every 5 minutes (gsmon-status.timer) and atomically writes:
+  - /var/lib/gsmon/detail/p_egress_live.txt (before status.json)
+  - /var/lib/gsmon/detail/update_packages.txt (when /var/lib/gs-update/unreviewed exists;
+    removed when absent)
+  - /var/lib/gsmon/status.json (strict v1 schema, <= 16384 bytes)
+
+Pure Python 3 standard library. Never reads chats, cards, SPM logs, Postgres tables,
+unit descriptions, or raw journal text (kernel error counts filter on _TRANSPORT=kernel
+with anchored kernel subsystem prefixes).
+"""
+
+from __future__ import annotations
+
+import datetime
+import grp
+import hashlib
+import json
+import os
+import pwd
+import re
+import secrets
+import select
+import stat
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+STATUS_MAX_BYTES = 16384
+SPM_STDOUT_CAP_BYTES = 4096
+KERNEL_JOURNAL_CAP_BYTES = 4 * 1024 * 1024
+MAX_NRESTARTS = 4294967295
+
+DEFAULT_BASE_DIR = Path("/var/lib/gsmon")
+DEFAULT_UPDATE_DIR = Path("/var/lib/gs-update")
+DEFAULT_RUNNING_PATH = Path("/run/gs-update.running")
+DEFAULT_FRONT_CLOSED_PATH = Path("/var/lib/gs-front/closed")
+DEFAULT_SYS_PCI = Path("/sys/bus/pci/devices")
+DEFAULT_SYS_HWMON = Path("/sys/class/hwmon")
+
+# Absolute command paths (N1)
+BIN_SYSTEMCTL = "/usr/bin/systemctl"
+BIN_NFT = "/usr/sbin/nft"
+BIN_JOURNALCTL = "/usr/bin/journalctl"
+BIN_CHRONYC = "/usr/bin/chronyc"
+BIN_TAILSCALE = "/usr/bin/tailscale"
+
+NFT_CHECK_FAILED_DIGEST = hashlib.sha256(b"NFT_CHECK_FAILED").hexdigest()
+
+VALID_ACTIVE_STATES = frozenset(
+    {
+        "active",
+        "reloading",
+        "inactive",
+        "failed",
+        "activating",
+        "deactivating",
+        "maintenance",
+        "not-found",
+    }
+)
+SUB_STATE_RE = re.compile(r"^[a-z0-9_-]{1,24}\Z")
+ASCII_UINT_RE = re.compile(r"^[0-9]{1,10}\Z")
+UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z"
+)
+UTC_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
+SLOT_RE = re.compile(r"^[0-9a-f]{2}\Z")
+NEVRA_RE = re.compile(r"^[A-Za-z0-9._+:~^-]{1,128}\Z")
+
+VALID_UPDATE_RESULTS = frozenset(
+    {
+        "ok_installed",
+        "ok_none",
+        "refused_egress_inactive",
+        "failed_download",
+        "failed_cg_not_empty",
+        "failed_install",
+    }
+)
+
+ALLOWED_HASH_CATEGORIES = frozenset(
+    {
+        "p_egress_files",
+        "p_egress_live",
+        "p_gstories",
+        "p_usr_local",
+        "p_spm_code",
+        "p_st_code",
+        "p_units",
+        "p_net_dnf",
+        "p_containers_cron",
+        "p_sudoers_d",
+        "p_admin_auth",
+        "p_amdgpu_mod",
+        "p_perms",
+        "u_systemd",
+        "u_net",
+        "u_ssh_pam",
+        "u_accounts_sudo",
+        "u_cron",
+        "u_dnf_sysctl",
+        "u_firewall",
+        "s_st",
+        "s_st_perms",
+        "s_spm",
+        "s_llm",
+        "s_stfront",
+    }
+)
+
+PER_ACCOUNT_KEYS = (
+    "stfront",
+    "st",
+    "spm",
+    "llm",
+    "gsmon",
+    "gsstew",
+    "gh_home",
+    "gh_front",
+    "gh_watcher",
+)
+ACCOUNT_TO_KEY = {
+    "stfront": "stfront",
+    "st": "st",
+    "spm": "spm",
+    "llm": "llm",
+    "gsmon": "gsmon",
+    "gsstew": "gsstew",
+    "gh-home": "gh_home",
+    "gh-front": "gh_front",
+    "gh-watcher": "gh_watcher",
+}
+DEST_CLASSES = ("loopback", "tailnet", "lan_private", "public")
+
+SYSTEM_UNITS: tuple[tuple[str, str], ...] = (
+    ("egress-rules", "egress-rules.service"),
+    ("gpu-tune", "gpu-tune.service"),
+    ("llm-embed", "llm-embed.service"),
+    ("spm-engine", "spm-engine.service"),
+    ("spm-proxy", "spm-proxy.service"),
+    ("sillytavern", "sillytavern.service"),
+    ("stfront", "stfront.service"),
+    ("tailscaled", "tailscaled.service"),
+    ("chronyd", "chronyd.service"),
+    ("gs-heat-guard", "gs-heat-guard.service"),
+    ("gsmon-status.timer", "gsmon-status.timer"),
+    ("gsmon-hash.timer", "gsmon-hash.timer"),
+    ("gatehouse-home", "gatehouse-home.service"),
+    ("gatehouse-front", "gatehouse-front.service"),
+    ("gatehouse-watcher", "gatehouse-watcher.service"),
+)
+
+EXPECTED_DYNAMIC_CGROUPS: dict[str, frozenset[str]] = {
+    "tailscaled_cg": frozenset({"system.slice/tailscaled.service"}),
+    "update_cg": frozenset({"system.slice/gs-update-dl.service"}),
+}
+
+# Anchored to kernel subsystem prefixes on the full MESSAGE field from `journalctl -b
+# _TRANSPORT=kernel -o json --output-fields=MESSAGE -g ...` (never matches user-space
+# process names in segfault lines, embedded newlines, or normal AER boot messages; S2, NS1, NS2).
+_PCI_ADDR = r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]"
+KERNEL_ERROR_PATTERNS: dict[str, re.Pattern[str]] = {
+    "mce": re.compile(r"\Amce:\s+\[Hardware Error\]"),
+    "aer": re.compile(
+        rf"\Apcieport\s+{_PCI_ADDR}:\s+AER:\s+(?:Multiple\s+)?(?:Correct|Uncorrect)"
+    ),
+    "gpu_ring_timeout": re.compile(
+        rf"\Aamdgpu\s+{_PCI_ADDR}:\s+amdgpu:\s+ring\s+\S+\s+timeout"
+    ),
+    "gpu_reset": re.compile(
+        rf"\Aamdgpu\s+{_PCI_ADDR}:\s+amdgpu:\s+GPU reset"
+    ),
+}
+# Combined PCRE2 pre-filter passed to `journalctl -g` so a flood of unrelated kernel lines
+# (e.g. segfaults) never fills memory (NS3).
+KERNEL_JOURNAL_GREP = (
+    r"^(mce:\s+\[Hardware Error\]"
+    rf"|pcieport\s+{_PCI_ADDR}:\s+AER:\s+(?:Multiple\s+)?(?:Correct|Uncorrect)"
+    rf"|amdgpu\s+{_PCI_ADDR}:\s+amdgpu:\s+(?:ring\s+\S+\s+timeout|GPU reset))"
+)
+
+_SAFE_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+
+CommandRunner = Callable[..., subprocess.CompletedProcess[str]]
+
+
+# --- Safe I/O and strict JSON -------------------------------------------------------------------
+
+
+def format_utc(ts: float | None = None) -> str:
+    moment = time.time() if ts is None else ts
+    return datetime.datetime.fromtimestamp(moment, datetime.UTC).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in obj:
+            raise ValueError("duplicate_key")
+        obj[k] = v
+    return obj
+
+
+def _reject_constant(val: str) -> Any:
+    raise ValueError("invalid_constant")
+
+
+def strict_json_loads(raw: bytes | str) -> Any:
+    text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
+    return json.loads(
+        text,
+        object_pairs_hook=_no_duplicate_keys,
+        parse_constant=_reject_constant,
+    )
+
+
+def read_regular_bytes(path: Path, max_bytes: int) -> bytes:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    fd = os.open(path, flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("not_regular")
+        if st.st_size > max_bytes:
+            raise OSError("oversize")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, min(65536, max_bytes - total + 1))
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise OSError("oversize")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def _sync_dir(folder: Path) -> None:
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def replace_file(
+    path: Path,
+    data: bytes,
+    *,
+    mode: int = 0o640,
+    gid: int | None = None,
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / f".{path.name}.{secrets.token_hex(8)}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = os.open(tmp, flags, mode)
+    try:
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view) :]
+            os.fchmod(fd, mode)
+            if gid is not None and os.geteuid() == 0:
+                os.fchown(fd, 0, gid)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    _sync_dir(path.parent)
+
+
+def _lookup_gsmon_gid() -> int | None:
+    try:
+        return grp.getgrnam("gsmon").gr_gid
+    except KeyError:
+        return None
+
+
+def _default_runner(
+    cmd: list[str],
+    *,
+    timeout: float = 5.0,
+    env: dict[str, str] | None = None,
+    user: int | None = None,
+    group: int | None = None,
+    extra_groups: list[int] | None = None,
+    max_stdout_bytes: int | None = None,
+    truncate_on_cap: bool = False,
+    capture_stderr: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    run_env = _SAFE_ENV if env is None else env
+    if max_stdout_bytes is None:
+        kwargs: dict[str, Any] = {
+            "capture_output": True,
+            "text": True,
+            "timeout": timeout,
+            "env": run_env,
+            "check": False,
+        }
+        if user is not None:
+            kwargs["user"] = user
+        if group is not None:
+            kwargs["group"] = group
+        if extra_groups is not None:
+            kwargs["extra_groups"] = extra_groups
+        return subprocess.run(cmd, **kwargs)
+
+    # Bounded Popen stdout reader (B2, NS3): kills child immediately on overflow or timeout.
+    popen_kwargs: dict[str, Any] = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE if capture_stderr else subprocess.DEVNULL,
+        "env": run_env,
+    }
+    if user is not None:
+        popen_kwargs["user"] = user
+    if group is not None:
+        popen_kwargs["group"] = group
+    if extra_groups is not None:
+        popen_kwargs["extra_groups"] = extra_groups
+
+    proc = subprocess.Popen(cmd, **popen_kwargs)
+    assert proc.stdout is not None
+    out_fd = proc.stdout.fileno()
+    os.set_blocking(out_fd, False)
+    err_fd: int | None = None
+    if capture_stderr and proc.stderr is not None:
+        err_fd = proc.stderr.fileno()
+        os.set_blocking(err_fd, False)
+
+    open_fds = [out_fd] + ([err_fd] if err_fd is not None else [])
+    deadline = time.monotonic() + timeout
+    buf = bytearray()
+    err_buf = bytearray()
+    max_stderr_bytes = 4096
+    truncated = False
+    try:
+        while open_fds:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                proc.kill()
+                proc.wait()
+                raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
+            ready, _, _ = select.select(open_fds, [], [], remaining)
+            if not ready:
+                proc.kill()
+                proc.wait()
+                raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
+            for fd in ready:
+                if fd == out_fd:
+                    chunk = os.read(out_fd, max_stdout_bytes - len(buf) + 1)
+                    if not chunk:
+                        open_fds.remove(out_fd)
+                        continue
+                    buf.extend(chunk)
+                    if len(buf) > max_stdout_bytes:
+                        proc.kill()
+                        proc.wait()
+                        if truncate_on_cap:
+                            del buf[max_stdout_bytes:]
+                            truncated = True
+                            open_fds.clear()
+                            break
+                        raise ValueError("stdout_oversize")
+                elif err_fd is not None and fd == err_fd:
+                    chunk = os.read(err_fd, 4096)
+                    if not chunk:
+                        open_fds.remove(err_fd)
+                        continue
+                    if len(err_buf) < max_stderr_bytes:
+                        err_buf.extend(chunk[: max_stderr_bytes - len(err_buf)])
+        if truncated:
+            rc = 0
+        else:
+            remaining = max(0.05, deadline - time.monotonic())
+            rc = proc.wait(timeout=remaining)
+    except BaseException:
+        try:
+            proc.kill()
+            proc.wait(timeout=1.0)
+        except Exception:
+            pass
+        raise
+    finally:
+        try:
+            proc.stdout.close()
+        except OSError:
+            pass
+        if proc.stderr is not None:
+            try:
+                proc.stderr.close()
+            except OSError:
+                pass
+    return subprocess.CompletedProcess(
+        cmd,
+        rc,
+        stdout=buf.decode("utf-8", errors="replace"),
+        stderr=err_buf.decode("utf-8", errors="replace"),
+    )
+
+
+# --- Units --------------------------------------------------------------------------------------
+
+
+def _parse_restarts(raw: str) -> int | None:
+    """Strictly parse ASCII uint32 NRestarts (0..4294967295); None if invalid (B2)."""
+    text = raw.strip()
+    if not text:
+        return 0
+    if not ASCII_UINT_RE.match(text):
+        return None
+    val = int(text)
+    if val < 0 or val > MAX_NRESTARTS:
+        return None
+    return val
+
+
+def _clamp_unit_state(active_raw: str, sub_raw: str, restarts_raw: str) -> dict[str, Any]:
+    active = active_raw.strip()
+    if active not in VALID_ACTIVE_STATES:
+        active = "failed"
+    sub = sub_raw.strip().lower()
+    if not SUB_STATE_RE.match(sub):
+        sub = "unknown"
+    restarts = _parse_restarts(restarts_raw)
+    return {"active": active, "sub": sub, "restarts": 0 if restarts is None else restarts}
+
+
+def _query_system_unit(unit: str, runner: CommandRunner) -> dict[str, Any]:
+    try:
+        cp = runner(
+            [
+                BIN_SYSTEMCTL,
+                "show",
+                "-p",
+                "LoadState",
+                "-p",
+                "ActiveState",
+                "-p",
+                "SubState",
+                "-p",
+                "NRestarts",
+                unit,
+            ],
+            timeout=5.0,
+        )
+        if cp.returncode != 0:
+            return {"active": "not-found", "sub": "unknown", "restarts": 0}
+        props: dict[str, str] = {}
+        for line in cp.stdout.splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                props[k.strip()] = v.strip()
+        if props.get("LoadState") == "not-found":
+            return {"active": "not-found", "sub": "dead", "restarts": 0}
+        return _clamp_unit_state(
+            props.get("ActiveState", ""),
+            props.get("SubState", ""),
+            props.get("NRestarts", "0"),
+        )
+    except Exception:
+        return {"active": "failed", "sub": "unknown", "restarts": 0}
+
+
+def _discover_llm_chat_unit(runner: CommandRunner) -> str:
+    """Discover active llm-chat@*.service via `systemctl show` (avoids DESCRIPTION column; N3)."""
+    try:
+        cp = runner(
+            [
+                BIN_SYSTEMCTL,
+                "show",
+                "-p",
+                "Id",
+                "-p",
+                "ActiveState",
+                "llm-chat@*.service",
+            ],
+            timeout=5.0,
+        )
+        if cp.returncode == 0:
+            candidates: list[tuple[int, str]] = []
+            cur_id = ""
+            cur_active = ""
+            for line in cp.stdout.splitlines() + [""]:
+                if not line.strip():
+                    if cur_id.startswith("llm-chat@") and cur_id.endswith(".service"):
+                        rank = 0 if cur_active == "active" else 1
+                        candidates.append((rank, cur_id))
+                    cur_id = ""
+                    cur_active = ""
+                elif line.startswith("Id="):
+                    cur_id = line[3:].strip()
+                elif line.startswith("ActiveState="):
+                    cur_active = line[12:].strip()
+            if candidates:
+                candidates.sort()
+                return candidates[0][1]
+    except Exception:
+        pass
+    return "llm-chat@hauhau.service"
+
+
+def query_spm_postgres(
+    runner: CommandRunner,
+    *,
+    spm_pw: pwd.struct_passwd | None = None,
+) -> dict[str, Any]:
+    """Query spm's user Quadlet under a 3 s timeout, 4096 B cap, and strict clamping (W-R4, B2)."""
+    failed_triple = {"active": "failed", "sub": "unknown", "restarts": 0}
+    try:
+        pw = spm_pw if spm_pw is not None else pwd.getpwnam("spm")
+    except KeyError:
+        return {"active": "not-found", "sub": "dead", "restarts": 0}
+    except Exception:
+        return failed_triple
+
+    runtime_dir = f"/run/user/{pw.pw_uid}"
+    env = {
+        "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+        "LC_ALL": "C",
+        "XDG_RUNTIME_DIR": runtime_dir,
+        "DBUS_SESSION_BUS_ADDRESS": f"unix:path={runtime_dir}/bus",
+    }
+    try:
+        use_drop = os.geteuid() == 0
+        cp = runner(
+            [
+                BIN_SYSTEMCTL,
+                "--user",
+                "show",
+                "-p",
+                "LoadState",
+                "-p",
+                "ActiveState",
+                "-p",
+                "SubState",
+                "-p",
+                "NRestarts",
+                "spm-postgres.service",
+            ],
+            timeout=3.0,
+            env=env,
+            user=pw.pw_uid if use_drop else None,
+            group=pw.pw_gid if use_drop else None,
+            extra_groups=[] if use_drop else None,
+            max_stdout_bytes=SPM_STDOUT_CAP_BYTES,
+        )
+        if cp.returncode != 0:
+            return failed_triple
+        if len(cp.stdout.encode("utf-8", errors="replace")) > SPM_STDOUT_CAP_BYTES:
+            return failed_triple
+
+        props: dict[str, str] = {}
+        for line in cp.stdout.splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                props[k.strip()] = v.strip()
+        if props.get("LoadState") == "not-found":
+            return {"active": "not-found", "sub": "dead", "restarts": 0}
+        raw_active = props.get("ActiveState", "").strip()
+        raw_sub = props.get("SubState", "").strip().lower()
+        parsed_restarts = _parse_restarts(props.get("NRestarts", "0"))
+        if (
+            raw_active not in VALID_ACTIVE_STATES
+            or not SUB_STATE_RE.match(raw_sub)
+            or parsed_restarts is None
+        ):
+            return failed_triple
+        return {"active": raw_active, "sub": raw_sub, "restarts": parsed_restarts}
+    except Exception:
+        return failed_triple
+
+
+def _default_failed_units() -> dict[str, dict[str, Any]]:
+    units = {k: {"active": "failed", "sub": "unknown", "restarts": 0} for k, _ in SYSTEM_UNITS}
+    units["llm-chat"] = {"active": "failed", "sub": "unknown", "restarts": 0}
+    units["spm-postgres"] = {"active": "failed", "sub": "unknown", "restarts": 0}
+    return units
+
+
+def _query_system_units_batch(runner: CommandRunner) -> dict[str, dict[str, Any]]:
+    """Query all fixed system units in one `systemctl show` call (keeps total timeout < 120s)."""
+    unit_to_key = {unit_name: key for key, unit_name in SYSTEM_UNITS}
+    results: dict[str, dict[str, Any]] = {
+        key: {"active": "not-found", "sub": "dead", "restarts": 0}
+        for key, _ in SYSTEM_UNITS
+    }
+    try:
+        cp = runner(
+            [
+                BIN_SYSTEMCTL,
+                "show",
+                "-p",
+                "Id",
+                "-p",
+                "LoadState",
+                "-p",
+                "ActiveState",
+                "-p",
+                "SubState",
+                "-p",
+                "NRestarts",
+                *[unit_name for _, unit_name in SYSTEM_UNITS],
+            ],
+            timeout=5.0,
+        )
+        if cp.returncode != 0:
+            return {
+                key: {"active": "failed", "sub": "unknown", "restarts": 0}
+                for key, _ in SYSTEM_UNITS
+            }
+        props: dict[str, str] = {}
+        for line in cp.stdout.splitlines() + [""]:
+            if not line.strip():
+                unit_id = props.get("Id", "")
+                key = unit_to_key.get(unit_id)
+                if key is not None:
+                    if props.get("LoadState") == "not-found":
+                        results[key] = {"active": "not-found", "sub": "dead", "restarts": 0}
+                    else:
+                        results[key] = _clamp_unit_state(
+                            props.get("ActiveState", ""),
+                            props.get("SubState", ""),
+                            props.get("NRestarts", "0"),
+                        )
+                props = {}
+            elif "=" in line:
+                k, v = line.split("=", 1)
+                props[k.strip()] = v.strip()
+        return results
+    except Exception:
+        return {
+            key: {"active": "failed", "sub": "unknown", "restarts": 0}
+            for key, _ in SYSTEM_UNITS
+        }
+
+
+def collect_units(runner: CommandRunner) -> dict[str, dict[str, Any]]:
+    units = _query_system_units_batch(runner)
+    chat_unit = _discover_llm_chat_unit(runner)
+    units["llm-chat"] = _query_system_unit(chat_unit, runner)
+    units["spm-postgres"] = query_spm_postgres(runner)
+    return units
+
+
+# --- GPUs and CPU sensors -----------------------------------------------------------------------
+
+
+def _read_sysfs_text(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="ascii", errors="ignore").strip()
+    except OSError:
+        return None
+
+
+def _read_sysfs_int(path: Path) -> int | None:
+    text = _read_sysfs_text(path)
+    if text is None:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _parse_dpm_active_mhz(path: Path) -> int | None:
+    text = _read_sysfs_text(path)
+    if not text:
+        return None
+    for line in text.splitlines():
+        if "*" in line:
+            m = re.search(r"(\d+)\s*Mhz", line, re.IGNORECASE)
+            if m:
+                return int(m.group(1))
+    return None
+
+
+def collect_gpus(sys_pci: Path = DEFAULT_SYS_PCI) -> list[dict[str, Any]]:
+    found: list[tuple[str, dict[str, Any]]] = []
+    if not sys_pci.is_dir():
+        return []
+    for dev in sorted(sys_pci.iterdir()):
+        vendor = _read_sysfs_text(dev / "vendor")
+        device = _read_sysfs_text(dev / "device")
+        if vendor != "0x1002" or device != "0x73bf":
+            continue
+        parts = dev.name.split(":")
+        slot = parts[1].lower() if len(parts) >= 3 else ""
+        if not SLOT_RE.match(slot):
+            continue
+
+        edge_c: int | None = None
+        junction_c: int | None = None
+        mem_c: int | None = None
+        power_w: int | None = None
+        sclk_mhz: int | None = None
+        mclk_mhz: int | None = None
+
+        hwmon_root = dev / "hwmon"
+        if hwmon_root.is_dir():
+            for hw in sorted(hwmon_root.iterdir()):
+                if not hw.name.startswith("hwmon"):
+                    continue
+                for lbl_path in sorted(hw.glob("temp*_label")):
+                    label = (_read_sysfs_text(lbl_path) or "").lower()
+                    inp_path = lbl_path.with_name(
+                        lbl_path.name.replace("_label", "_input")
+                    )
+                    mdeg = _read_sysfs_int(inp_path)
+                    if mdeg is None:
+                        continue
+                    deg = round(mdeg / 1000)
+                    if label == "edge":
+                        edge_c = deg
+                    elif label == "junction":
+                        junction_c = deg
+                    elif label == "mem":
+                        mem_c = deg
+
+                uw = _read_sysfs_int(hw / "power1_average")
+                if uw is None:
+                    uw = _read_sysfs_int(hw / "power1_input")
+                if uw is not None:
+                    power_w = round(uw / 1_000_000)
+
+                f1 = _read_sysfs_int(hw / "freq1_input")
+                if f1 is not None:
+                    sclk_mhz = round(f1 / 1_000_000)
+                f2 = _read_sysfs_int(hw / "freq2_input")
+                if f2 is not None:
+                    mclk_mhz = round(f2 / 1_000_000)
+                break
+
+        if sclk_mhz is None:
+            sclk_mhz = _parse_dpm_active_mhz(dev / "pp_dpm_sclk")
+        if mclk_mhz is None:
+            mclk_mhz = _parse_dpm_active_mhz(dev / "pp_dpm_mclk")
+
+        sensors_ok = (
+            edge_c is not None and junction_c is not None and mem_c is not None
+        )
+        found.append(
+            (
+                slot,
+                {
+                    "slot": slot,
+                    "edge_c": edge_c,
+                    "junction_c": junction_c,
+                    "mem_c": mem_c,
+                    "power_w": power_w,
+                    "sclk_mhz": sclk_mhz,
+                    "mclk_mhz": mclk_mhz,
+                    "sensors_ok": sensors_ok,
+                },
+            )
+        )
+    found.sort(key=lambda item: item[0])
+    return [entry for _slot, entry in found[:4]]
+
+
+def collect_cpu(sys_hwmon: Path = DEFAULT_SYS_HWMON) -> dict[str, Any]:
+    tdie: int | None = None
+    tctl: int | None = None
+    if sys_hwmon.is_dir():
+        for hw in sorted(sys_hwmon.iterdir()):
+            if _read_sysfs_text(hw / "name") != "k10temp":
+                continue
+            for lbl_path in sorted(hw.glob("temp*_label")):
+                label = _read_sysfs_text(lbl_path)
+                inp_path = lbl_path.with_name(lbl_path.name.replace("_label", "_input"))
+                mdeg = _read_sysfs_int(inp_path)
+                if mdeg is None:
+                    continue
+                if label == "Tdie":
+                    tdie = round(mdeg / 1000)
+                elif label == "Tctl":
+                    tctl = round(mdeg / 1000)
+            break
+    temp_c = tdie if tdie is not None else tctl
+    return {"temp_c": temp_c, "sensors_ok": temp_c is not None}
+
+
+# --- Resources ----------------------------------------------------------------------------------
+
+
+def _fs_stats(path: str) -> tuple[int, int]:
+    try:
+        st = os.statvfs(path)
+        total = st.f_blocks * st.f_frsize
+        avail = st.f_bavail * st.f_frsize
+        free = st.f_bfree * st.f_frsize
+        if total <= 0:
+            return 0, 0
+        used_pct = min(100, max(0, round(((total - free) * 100) / total)))
+        avail_mib = max(0, avail // (1024 * 1024))
+        return used_pct, avail_mib
+    except OSError:
+        return 0, 0
+
+
+def _mem_stats(meminfo_path: Path = Path("/proc/meminfo")) -> tuple[int, int]:
+    total_kib = 0
+    avail_kib = 0
+    try:
+        for line in meminfo_path.read_text(encoding="ascii").splitlines():
+            if line.startswith("MemTotal:"):
+                total_kib = int(line.split()[1])
+            elif line.startswith("MemAvailable:"):
+                avail_kib = int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        return 0, 0
+    if total_kib <= 0:
+        return 0, 0
+    used_pct = min(100, max(0, round(((total_kib - avail_kib) * 100) / total_kib)))
+    return used_pct, max(0, avail_kib // 1024)
+
+
+def _journal_mib(runner: CommandRunner) -> int:
+    try:
+        cp = runner([BIN_JOURNALCTL, "--disk-usage"], timeout=5.0)
+        if cp.returncode == 0:
+            m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*([KMGT])", cp.stdout)
+            if m:
+                val = float(m.group(1))
+                unit = m.group(2)
+                mult = {"K": 1 / 1024, "M": 1.0, "G": 1024.0, "T": 1024.0 * 1024.0}[unit]
+                return max(0, round(val * mult))
+    except Exception:
+        pass
+    return 0
+
+
+def collect_resources(runner: CommandRunner) -> dict[str, int]:
+    root_used_pct, root_avail_mib = _fs_stats("/")
+    models_used_pct, _models_avail = _fs_stats("/srv/models")
+    mem_used_pct, mem_avail_mib = _mem_stats()
+    return {
+        "root_used_pct": root_used_pct,
+        "root_avail_mib": root_avail_mib,
+        "models_used_pct": models_used_pct,
+        "mem_used_pct": mem_used_pct,
+        "mem_avail_mib": mem_avail_mib,
+        "journal_mib": _journal_mib(runner),
+    }
+
+
+# --- Live egress verification, canonical p_egress_live, and drop counters -----------------------
+
+
+def _strip_nft_noise(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        cleaned: dict[str, Any] = {}
+        for k, v in sorted(obj.items()):
+            if k == "handle":
+                continue
+            if k == "counter" and isinstance(v, dict):
+                cleaned[k] = {"packets": 0, "bytes": 0}
+                continue
+            cleaned[k] = _strip_nft_noise(v)
+        return cleaned
+    if isinstance(obj, list):
+        return [_strip_nft_noise(x) for x in obj]
+    return obj
+
+
+def _empty_drops(*, egress_rules_active: bool, egress_last_bad_at: str | None) -> dict[str, Any]:
+    return {
+        "egress_rules_active": egress_rules_active,
+        "egress_last_bad_at": egress_last_bad_at,
+        "split_enabled": False,
+        "per_account": {k: 0 for k in PER_ACCOUNT_KEYS},
+        "drop_service": {c: 0 for c in DEST_CLASSES},
+        "drop_other": {c: 0 for c in DEST_CLASSES},
+        "kernel_ts_rs": 0,
+        "kernel_mcast": 0,
+        "forward": 0,
+    }
+
+
+def _extract_set_elements(set_obj: dict[str, Any]) -> list[str]:
+    elems = set_obj.get("elem")
+    if elems is None:
+        return []
+    if not isinstance(elems, list):
+        return ["<invalid>"]
+    out: list[str] = []
+    for item in elems:
+        if isinstance(item, str):
+            out.append(item)
+        else:
+            out.append(json.dumps(item, sort_keys=True, separators=(",", ":")))
+    return out
+
+
+def parse_and_canonicalize_nft(
+    raw_json: str,
+) -> tuple[bool, list[str], dict[str, Any]]:
+    try:
+        doc = strict_json_loads(raw_json)
+    except Exception:
+        return False, [], {}
+    if not isinstance(doc, dict) or not isinstance(doc.get("nftables"), list):
+        return False, [], {}
+
+    has_table = False
+    has_output_hook = False
+    has_forward_hook = False
+
+    grouped: dict[tuple[str, str], list[str]] = {}
+    per_account: dict[str, int] = {k: 0 for k in PER_ACCOUNT_KEYS}
+    drop_service: dict[str, int] = {c: 0 for c in DEST_CLASSES}
+    drop_other: dict[str, int] = {c: 0 for c in DEST_CLASSES}
+    kernel_ts_rs = 0
+    kernel_mcast = 0
+    forward_count = 0
+    split_enabled = False
+
+    for entry in doc["nftables"]:
+        if not isinstance(entry, dict) or "metainfo" in entry:
+            continue
+        if "table" in entry:
+            tbl = entry["table"]
+            if tbl.get("family") == "inet" and tbl.get("name") == "egress":
+                has_table = True
+                canon = json.dumps(_strip_nft_noise(tbl), sort_keys=True, separators=(",", ":"))
+                grouped.setdefault(("table", "egress"), []).append(canon)
+        elif "chain" in entry:
+            ch = entry["chain"]
+            cname = str(ch.get("name", ""))
+            if ch.get("hook") == "output" and cname == "output":
+                has_output_hook = True
+            if ch.get("hook") == "forward" and cname == "forward":
+                has_forward_hook = True
+            canon = json.dumps(_strip_nft_noise(ch), sort_keys=True, separators=(",", ":"))
+            grouped.setdefault(("chain", cname), []).append(canon)
+        elif "set" in entry:
+            st_obj = dict(entry["set"])
+            sname = str(st_obj.get("name", ""))
+            if sname in EXPECTED_DYNAMIC_CGROUPS:
+                elems = _extract_set_elements(st_obj)
+                allowed = EXPECTED_DYNAMIC_CGROUPS[sname]
+                if any(e not in allowed for e in elems):
+                    return False, [], {}
+                st_obj.pop("elem", None)
+            canon = json.dumps(_strip_nft_noise(st_obj), sort_keys=True, separators=(",", ":"))
+            grouped.setdefault(("set", sname), []).append(canon)
+        elif "counter" in entry:
+            ctr = entry["counter"]
+            cname = str(ctr.get("name", ""))
+            pkts = ctr.get("packets", 0)
+            pkts_int = pkts if (type(pkts) is int and pkts >= 0) else 0
+            if cname == "forward":
+                forward_count = pkts_int
+            elif cname == "kernel_ts_rs":
+                kernel_ts_rs = pkts_int
+            elif cname == "kernel_mcast":
+                kernel_mcast = pkts_int
+            elif cname.startswith("drop_service_"):
+                cls = cname[len("drop_service_") :]
+                if cls in drop_service:
+                    drop_service[cls] = pkts_int
+                    split_enabled = True
+            elif cname.startswith("drop_other_"):
+                cls = cname[len("drop_other_") :]
+                if cls in drop_other:
+                    drop_other[cls] = pkts_int
+                    split_enabled = True
+            elif cname.startswith("drop_acct_"):
+                acct = cname[len("drop_acct_") :]
+                if acct in ACCOUNT_TO_KEY:
+                    per_account[ACCOUNT_TO_KEY[acct]] = pkts_int
+            elif cname in ACCOUNT_TO_KEY:
+                per_account[ACCOUNT_TO_KEY[cname]] = pkts_int
+
+            canon_ctr = {
+                k: v for k, v in _strip_nft_noise(ctr).items() if k not in ("packets", "bytes")
+            }
+            canon = json.dumps(canon_ctr, sort_keys=True, separators=(",", ":"))
+            grouped.setdefault(("counter", cname), []).append(canon)
+        elif "rule" in entry:
+            rule = entry["rule"]
+            cname = str(rule.get("chain", ""))
+            exprs = rule.get("expr", [])
+            if isinstance(exprs, list):
+                matched_uid: str | None = None
+                inline_pkts: int | None = None
+                is_drop = False
+                for ex in exprs:
+                    if not isinstance(ex, dict):
+                        continue
+                    if "match" in ex:
+                        left = ex["match"].get("left", {})
+                        right = ex["match"].get("right")
+                        if isinstance(left, dict) and left.get("meta", {}).get("key") == "skuid":
+                            if isinstance(right, str):
+                                matched_uid = right
+                            elif type(right) is int:
+                                try:
+                                    matched_uid = pwd.getpwuid(right).pw_name
+                                except KeyError:
+                                    matched_uid = None
+                    if "counter" in ex and isinstance(ex["counter"], dict):
+                        p = ex["counter"].get("packets")
+                        if type(p) is int and p >= 0:
+                            inline_pkts = p
+                    if "drop" in ex:
+                        is_drop = True
+                if cname == "forward" and inline_pkts is not None and not split_enabled:
+                    forward_count = inline_pkts
+                elif (
+                    cname == "output"
+                    and is_drop
+                    and matched_uid in ACCOUNT_TO_KEY
+                    and inline_pkts is not None
+                    and not split_enabled
+                ):
+                    per_account[ACCOUNT_TO_KEY[matched_uid]] += inline_pkts
+
+            canon = json.dumps(_strip_nft_noise(rule), sort_keys=True, separators=(",", ":"))
+            grouped.setdefault(("rule", cname), []).append(canon)
+
+    if not (has_table and has_output_hook and has_forward_hook):
+        return False, [], {}
+
+    detail_lines: list[str] = []
+    for (obj_type, obj_name), items in sorted(grouped.items()):
+        safe_type = re.sub(r"[^a-z0-9_-]", "_", obj_type.lower())
+        safe_name = re.sub(r"[^a-z0-9_-]", "_", obj_name.lower()) or "unnamed"
+        for idx, canon_str in enumerate(items):
+            digest = hashlib.sha256(canon_str.encode("utf-8")).hexdigest()
+            detail_lines.append(f"{digest}  /live/nft/{safe_type}/{safe_name}/{idx}\n")
+    detail_lines.sort()
+
+    counters = {
+        "split_enabled": split_enabled,
+        "per_account": per_account,
+        "drop_service": drop_service,
+        "drop_other": drop_other,
+        "kernel_ts_rs": kernel_ts_rs,
+        "kernel_mcast": kernel_mcast,
+        "forward": forward_count,
+    }
+    return True, detail_lines, counters
+
+
+def collect_egress_and_live_hash(
+    *,
+    unit_active: bool,
+    now_utc: str,
+    base_dir: Path,
+    gsmon_gid: int | None,
+    runner: CommandRunner,
+    retry_delay_s: float = 10.0,
+) -> tuple[dict[str, Any], str]:
+    last_bad_file = base_dir / ".egress-last-bad"
+    prev_last_bad: str | None = None
+    try:
+        raw_bad = read_regular_bytes(last_bad_file, 64).decode("ascii").strip()
+        if UTC_RE.match(raw_bad):
+            prev_last_bad = raw_bad
+    except OSError:
+        pass
+
+    if not unit_active:
+        try:
+            replace_file(last_bad_file, (now_utc + "\n").encode("ascii"), mode=0o600)
+        except OSError:
+            pass
+        return (
+            _empty_drops(egress_rules_active=False, egress_last_bad_at=now_utc),
+            NFT_CHECK_FAILED_DIGEST,
+        )
+
+    ok = False
+    detail_lines: list[str] = []
+    counters: dict[str, Any] = {}
+    for attempt in range(2):
+        try:
+            cp = runner([BIN_NFT, "-j", "list", "table", "inet", "egress"], timeout=5.0)
+            if cp.returncode == 0:
+                ok, detail_lines, counters = parse_and_canonicalize_nft(cp.stdout)
+                if ok:
+                    break
+        except Exception:
+            ok = False
+        if attempt == 0 and retry_delay_s > 0:
+            time.sleep(retry_delay_s)
+
+    if not ok:
+        try:
+            replace_file(last_bad_file, (now_utc + "\n").encode("ascii"), mode=0o600)
+        except OSError:
+            pass
+        return (
+            _empty_drops(egress_rules_active=False, egress_last_bad_at=now_utc),
+            NFT_CHECK_FAILED_DIGEST,
+        )
+
+    detail_bytes = "".join(detail_lines).encode("ascii")
+    detail_path = base_dir / "detail" / "p_egress_live.txt"
+    replace_file(detail_path, detail_bytes, mode=0o640, gid=gsmon_gid)
+    live_digest = hashlib.sha256(detail_bytes).hexdigest()
+
+    drops = {
+        "egress_rules_active": True,
+        "egress_last_bad_at": prev_last_bad,
+        **counters,
+    }
+    return drops, live_digest
+
+
+# --- Kernel errors, time sync, Tailscale --------------------------------------------------------
+
+
+def _load_prior_kernel_errors(base_dir: Path, boot_id: str) -> dict[str, int]:
+    """Carry forward last known kernel_errors for the same boot_id on journalctl failure (NS2)."""
+    zeros = {k: 0 for k in KERNEL_ERROR_PATTERNS}
+    try:
+        raw = read_regular_bytes(base_dir / "status.json", STATUS_MAX_BYTES)
+        doc = strict_json_loads(raw.decode("utf-8"))
+        if not isinstance(doc, dict) or doc.get("boot_id") != boot_id:
+            return zeros
+        prev = doc.get("kernel_errors")
+        if not isinstance(prev, dict):
+            return zeros
+        out: dict[str, int] = {}
+        for k in KERNEL_ERROR_PATTERNS:
+            v = prev.get(k)
+            if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+                out[k] = v
+            else:
+                return zeros
+        return out
+    except Exception:
+        return zeros
+
+
+def collect_kernel_errors(
+    runner: CommandRunner,
+    *,
+    base_dir: Path = DEFAULT_BASE_DIR,
+    boot_id: str = "",
+) -> dict[str, int]:
+    """Count kernel hardware errors via JSON records + PCRE2 pre-filter + 4 MiB cap (NS1-NS3)."""
+    counts = {k: 0 for k in KERNEL_ERROR_PATTERNS}
+    try:
+        cp = runner(
+            [
+                BIN_JOURNALCTL,
+                "-b",
+                "_TRANSPORT=kernel",
+                "-q",
+                "--no-pager",
+                "-o",
+                "json",
+                "--output-fields=MESSAGE",
+                "-g",
+                KERNEL_JOURNAL_GREP,
+            ],
+            timeout=10.0,
+            max_stdout_bytes=KERNEL_JOURNAL_CAP_BYTES,
+            truncate_on_cap=True,
+            capture_stderr=True,
+        )
+        if cp.returncode == 1 and not cp.stdout.strip() and not cp.stderr.strip():
+            return counts
+        if cp.returncode != 0:
+            return _load_prior_kernel_errors(base_dir, boot_id)
+
+        # Split strictly on "\n" so embedded CR / Unicode line separators cannot split records (NS2).
+        for line in cp.stdout.split("\n"):
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except Exception:
+                # Ignore a partial trailing line if the 4 MiB cap truncated mid-record (NS3).
+                continue
+            if not isinstance(rec, dict):
+                continue
+            msg = rec.get("MESSAGE")
+            # Non-UTF-8 MESSAGEs are emitted as JSON int arrays by journalctl; skip safely (NS2).
+            if not isinstance(msg, str):
+                continue
+            for key, pat in KERNEL_ERROR_PATTERNS.items():
+                if pat.match(msg):
+                    counts[key] += 1
+        return counts
+    except Exception:
+        return _load_prior_kernel_errors(base_dir, boot_id)
+
+
+def collect_time_sync(runner: CommandRunner) -> dict[str, Any]:
+    try:
+        cp = runner([BIN_CHRONYC, "-c", "tracking"], timeout=5.0)
+        if cp.returncode == 0:
+            parts = cp.stdout.strip().split(",")
+            if len(parts) >= 14:
+                ref_id = parts[0].strip()
+                offset_s = float(parts[4].strip())
+                leap = parts[13].strip()
+                synced = ref_id != "00000000" and leap != "Not synchronised"
+                return {"synced": synced, "offset_ms": round(offset_s * 1000)}
+    except Exception:
+        pass
+    return {"synced": False, "offset_ms": None}
+
+
+def collect_tailscale(runner: CommandRunner) -> dict[str, Any]:
+    try:
+        cp = runner([BIN_TAILSCALE, "status", "--json"], timeout=5.0)
+        if cp.returncode == 0:
+            doc = strict_json_loads(cp.stdout)
+            if isinstance(doc, dict):
+                backend = doc.get("BackendState")
+                self_node = doc.get("Self")
+                online = (
+                    backend == "Running"
+                    and isinstance(self_node, dict)
+                    and self_node.get("Online") is True
+                )
+                key_expiry_disabled: bool | None = None
+                if isinstance(self_node, dict):
+                    ke = self_node.get("KeyExpiry")
+                    if ke is None or ke == "" or str(ke).startswith("0001-01-01"):
+                        key_expiry_disabled = True
+                    else:
+                        key_expiry_disabled = False
+                return {
+                    "online": online,
+                    "key_expiry_disabled": key_expiry_disabled,
+                }
+    except Exception:
+        pass
+    return {"online": False, "key_expiry_disabled": None}
+
+
+# --- Update marks, heat guard, hashes metadata --------------------------------------------------
+
+
+def _read_utc_field(path: Path, field: str, max_bytes: int = 4096) -> str | None:
+    try:
+        doc = strict_json_loads(read_regular_bytes(path, max_bytes))
+        if isinstance(doc, dict):
+            val = doc.get(field)
+            if isinstance(val, str) and UTC_RE.match(val):
+                return val
+    except Exception:
+        pass
+    return None
+
+
+def _default_fail_closed_update() -> dict[str, Any]:
+    return {
+        "unreviewed": True,
+        "active_run_started_at": None,
+        "installing_since": None,
+        "run_started_at": None,
+        "run_finished_at": None,
+        "installed_at": None,
+        "last_result": None,
+        "packages_count": 0,
+        "reboot_or_restart_waiting": False,
+        "needs_reboot": False,
+        "services_waiting_count": 0,
+    }
+
+
+def collect_update(
+    *,
+    update_dir: Path,
+    running_path: Path,
+    base_dir: Path,
+    gsmon_gid: int | None,
+) -> dict[str, Any]:
+    unreviewed_path = update_dir / "unreviewed"
+    installing_path = update_dir / "installing"
+    last_run_path = update_dir / "last-run.json"
+    pkg_detail_path = base_dir / "detail" / "update_packages.txt"
+
+    has_unreviewed = os.path.lexists(unreviewed_path)
+    has_installing = os.path.lexists(installing_path)
+    active_run_started_at = _read_utc_field(running_path, "started_at")
+    installing_since = _read_utc_field(installing_path, "started_at") if has_installing else None
+
+    result: dict[str, Any] = {
+        "unreviewed": bool(has_unreviewed or has_installing),
+        "active_run_started_at": active_run_started_at,
+        "installing_since": installing_since,
+        "run_started_at": None,
+        "run_finished_at": None,
+        "installed_at": None,
+        "last_result": None,
+        "packages_count": 0,
+        "reboot_or_restart_waiting": False,
+        "needs_reboot": False,
+        "services_waiting_count": 0,
+    }
+
+    if os.path.lexists(last_run_path):
+        try:
+            lr = strict_json_loads(read_regular_bytes(last_run_path, 4096))
+            if not isinstance(lr, dict) or lr.get("version") != 1:
+                raise ValueError("bad_last_run")
+            res = lr.get("result")
+            run_id = lr.get("run_id")
+            fin = lr.get("finished_at")
+            inst = lr.get("installed_at")
+            pkg_cnt = lr.get("packages_count")
+            rr_wait = lr.get("reboot_or_restart_waiting")
+            n_reb = lr.get("needs_reboot")
+            svc_cnt = lr.get("services_waiting_count")
+            if (
+                res not in VALID_UPDATE_RESULTS
+                or not (isinstance(run_id, str) and UTC_RE.match(run_id))
+                or not (isinstance(fin, str) and UTC_RE.match(fin))
+                or not (inst is None or (isinstance(inst, str) and UTC_RE.match(inst)))
+                or not (type(pkg_cnt) is int and pkg_cnt >= 0)
+                or type(rr_wait) is not bool
+                or type(n_reb) is not bool
+                or not (type(svc_cnt) is int and svc_cnt >= 0)
+            ):
+                raise ValueError("bad_last_run_fields")
+            result.update(
+                {
+                    "run_started_at": run_id,
+                    "run_finished_at": fin,
+                    "installed_at": inst,
+                    "last_result": res,
+                    "packages_count": pkg_cnt,
+                    "reboot_or_restart_waiting": rr_wait,
+                    "needs_reboot": n_reb,
+                    "services_waiting_count": svc_cnt,
+                }
+            )
+        except Exception:
+            result["unreviewed"] = True
+            result["last_result"] = None
+
+    if has_unreviewed:
+        try:
+            unrev = strict_json_loads(read_regular_bytes(unreviewed_path, 65536))
+            if isinstance(unrev, dict) and isinstance(unrev.get("packages"), list):
+                valid_pkgs = [
+                    p
+                    for p in unrev["packages"][:500]
+                    if isinstance(p, str) and NEVRA_RE.match(p)
+                ]
+                payload = ("\n".join(valid_pkgs) + ("\n" if valid_pkgs else "")).encode("ascii")
+                if len(payload) <= 65536:
+                    replace_file(pkg_detail_path, payload, mode=0o640, gid=gsmon_gid)
+        except Exception:
+            pass
+    else:
+        # Remove stale update_packages.txt when unreviewed mark is gone (N5).
+        try:
+            if os.path.lexists(pkg_detail_path):
+                os.unlink(pkg_detail_path)
+        except OSError:
+            pass
+
+    return result
+
+
+def collect_heat_guard(base_dir: Path) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "tripped": False,
+        "trip_reason": None,
+        "trip_slot": None,
+        "trip_peak_c": None,
+        "trip_at": None,
+        "cpu_high_60s_at": None,
+        "last_sample_at": None,
+    }
+    trip_path = base_dir / "heat-trip"
+    if os.path.lexists(trip_path):
+        out["tripped"] = True
+        try:
+            doc = strict_json_loads(read_regular_bytes(trip_path, 4096))
+            if isinstance(doc, dict):
+                if doc.get("reason") in ("gpu_junction", "gpu_mem"):
+                    out["trip_reason"] = doc["reason"]
+                if isinstance(doc.get("slot"), str) and SLOT_RE.match(doc["slot"]):
+                    out["trip_slot"] = doc["slot"]
+                if type(doc.get("peak_c")) is int:
+                    out["trip_peak_c"] = doc["peak_c"]
+                if isinstance(doc.get("tripped_at"), str) and UTC_RE.match(doc["tripped_at"]):
+                    out["trip_at"] = doc["tripped_at"]
+        except Exception:
+            pass
+
+    state_path = base_dir / "heat-state.json"
+    if os.path.lexists(state_path):
+        try:
+            doc = strict_json_loads(read_regular_bytes(state_path, 4096))
+            if isinstance(doc, dict):
+                if isinstance(doc.get("cpu_high_60s_at"), str) and UTC_RE.match(
+                    doc["cpu_high_60s_at"]
+                ):
+                    out["cpu_high_60s_at"] = doc["cpu_high_60s_at"]
+                if isinstance(doc.get("last_sample_at"), str) and UTC_RE.match(
+                    doc["last_sample_at"]
+                ):
+                    out["last_sample_at"] = doc["last_sample_at"]
+        except Exception:
+            pass
+    return out
+
+
+def collect_hashes(base_dir: Path, live_egress_digest: str) -> dict[str, Any]:
+    generated_at: str | None = None
+    categories: dict[str, str] = {"p_egress_live": live_egress_digest}
+    perm_checks_ok = True
+
+    meta_path = base_dir / "hashes-meta.json"
+    if os.path.lexists(meta_path):
+        try:
+            doc = strict_json_loads(read_regular_bytes(meta_path, 16384))
+            if isinstance(doc, dict):
+                ga = doc.get("generated_at")
+                if isinstance(ga, str) and UTC_RE.match(ga):
+                    generated_at = ga
+                if type(doc.get("perm_checks_ok")) is bool:
+                    perm_checks_ok = doc["perm_checks_ok"]
+                cats = doc.get("categories")
+                if isinstance(cats, dict):
+                    for k, v in cats.items():
+                        # Allowlist category keys only (N4).
+                        if (
+                            isinstance(k, str)
+                            and k in ALLOWED_HASH_CATEGORIES
+                            and k != "p_egress_live"
+                            and isinstance(v, str)
+                            and SHA256_RE.match(v)
+                        ):
+                            categories[k] = v
+        except Exception:
+            perm_checks_ok = False
+
+    return {
+        "generated_at": generated_at,
+        "categories": categories,
+        "perm_checks_ok": perm_checks_ok,
+    }
+
+
+# --- Boot id, uptime, orchestration -------------------------------------------------------------
+
+
+def _read_boot_id(path: Path = Path("/proc/sys/kernel/random/boot_id")) -> str:
+    try:
+        val = path.read_text(encoding="ascii").strip().lower()
+        if UUID_RE.match(val):
+            return val
+    except OSError:
+        pass
+    return "00000000-0000-0000-0000-000000000000"
+
+
+def _read_uptime_s(path: Path = Path("/proc/uptime")) -> int:
+    try:
+        first = path.read_text(encoding="ascii").split()[0]
+        return max(0, int(float(first)))
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def build_status(
+    *,
+    base_dir: Path = DEFAULT_BASE_DIR,
+    update_dir: Path = DEFAULT_UPDATE_DIR,
+    running_path: Path = DEFAULT_RUNNING_PATH,
+    front_closed_path: Path = DEFAULT_FRONT_CLOSED_PATH,
+    sys_pci: Path = DEFAULT_SYS_PCI,
+    sys_hwmon: Path = DEFAULT_SYS_HWMON,
+    runner: CommandRunner = _default_runner,
+    now_ts: float | None = None,
+    retry_delay_s: float = 10.0,
+) -> dict[str, Any]:
+    """Assemble status.json v1 with per-collector failure isolation (S1)."""
+    now_utc = format_utc(now_ts)
+    boot_id = _read_boot_id()
+    gsmon_gid = _lookup_gsmon_gid()
+
+    try:
+        units = collect_units(runner)
+    except Exception:
+        units = _default_failed_units()
+
+    egress_unit_active = units.get("egress-rules", {}).get("active") == "active"
+    try:
+        drops, live_digest = collect_egress_and_live_hash(
+            unit_active=egress_unit_active,
+            now_utc=now_utc,
+            base_dir=base_dir,
+            gsmon_gid=gsmon_gid,
+            runner=runner,
+            retry_delay_s=retry_delay_s,
+        )
+    except Exception:
+        drops = _empty_drops(egress_rules_active=False, egress_last_bad_at=now_utc)
+        live_digest = NFT_CHECK_FAILED_DIGEST
+
+    try:
+        gpus = collect_gpus(sys_pci)
+    except Exception:
+        gpus = []
+
+    try:
+        cpu = collect_cpu(sys_hwmon)
+    except Exception:
+        cpu = {"temp_c": None, "sensors_ok": False}
+
+    try:
+        resources = collect_resources(runner)
+    except Exception:
+        resources = {
+            "root_used_pct": 0,
+            "root_avail_mib": 0,
+            "models_used_pct": 0,
+            "mem_used_pct": 0,
+            "mem_avail_mib": 0,
+            "journal_mib": 0,
+        }
+
+    try:
+        kernel_errors = collect_kernel_errors(runner, base_dir=base_dir, boot_id=boot_id)
+    except Exception:
+        kernel_errors = _load_prior_kernel_errors(base_dir, boot_id)
+
+    try:
+        time_sync = collect_time_sync(runner)
+    except Exception:
+        time_sync = {"synced": False, "offset_ms": None}
+
+    try:
+        tailscale = collect_tailscale(runner)
+    except Exception:
+        tailscale = {"online": False, "key_expiry_disabled": None}
+
+    try:
+        update = collect_update(
+            update_dir=update_dir,
+            running_path=running_path,
+            base_dir=base_dir,
+            gsmon_gid=gsmon_gid,
+        )
+    except Exception:
+        update = _default_fail_closed_update()
+
+    try:
+        front_closed = bool(os.path.lexists(front_closed_path))
+    except Exception:
+        front_closed = True  # fail safe: suppress stfront restart if uncertain
+
+    try:
+        heat_guard = collect_heat_guard(base_dir)
+    except Exception:
+        heat_guard = {
+            "tripped": False,
+            "trip_reason": None,
+            "trip_slot": None,
+            "trip_peak_c": None,
+            "trip_at": None,
+            "cpu_high_60s_at": None,
+            "last_sample_at": None,
+        }
+
+    try:
+        hashes = collect_hashes(base_dir, live_digest)
+    except Exception:
+        hashes = {
+            "generated_at": None,
+            "categories": {"p_egress_live": live_digest},
+            "perm_checks_ok": False,
+        }
+
+    return {
+        "schema_version": 1,
+        "generated_at": now_utc,
+        "boot_id": boot_id,
+        "uptime_s": _read_uptime_s(),
+        "units": units,
+        "gpus": gpus,
+        "cpu": cpu,
+        "resources": resources,
+        "drops": drops,
+        "kernel_errors": kernel_errors,
+        "time_sync": time_sync,
+        "tailscale": tailscale,
+        "update": update,
+        "front_closed": front_closed,
+        "heat_guard": heat_guard,
+        "hashes": hashes,
+    }
+
+
+def main() -> int:
+    base_dir = DEFAULT_BASE_DIR
+    gsmon_gid = _lookup_gsmon_gid()
+    status = build_status(base_dir=base_dir)
+    payload = (json.dumps(status, separators=(",", ":"), sort_keys=False) + "\n").encode("ascii")
+    if len(payload) > STATUS_MAX_BYTES:
+        sys.stderr.write(f"gsmon-status: payload exceeds {STATUS_MAX_BYTES} bytes ({len(payload)})\n")
+        return 1
+    replace_file(base_dir / "status.json", payload, mode=0o640, gid=gsmon_gid)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
