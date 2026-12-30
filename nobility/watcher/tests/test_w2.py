@@ -651,7 +651,6 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
     env = dict(os.environ)
     env.update(
         {
-            "W2_TEST_LIB": "1",
             "W2_STATE_ROOT": str(state_root),
             "W2_ETC_DIR": str(etc_dir),
             "W2_LIB_DIR": str(lib_dir),
@@ -660,14 +659,32 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
         }
     )
 
-    def run_fn(cmd: str) -> subprocess.CompletedProcess[str]:
+    def run_fn(cmd: str, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        run_env = dict(env)
+        if extra_env:
+            run_env.update(extra_env)
         return subprocess.run(
             ["bash", "-c", f'source "{W2_DIR}/w2_install.sh"; {cmd}'],
-            env=env,
+            env=run_env,
             capture_output=True,
             text=True,
             check=False,
         )
+
+    # S5: executing w2_install.sh directly ignores W2_TEST_LIB and requires root
+    direct = subprocess.run(
+        ["bash", str(W2_DIR / "w2_install.sh"), "check"],
+        env={**env, "W2_TEST_LIB": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert direct.returncode == 1
+    assert "run as root" in direct.stderr
+
+    # N2: scoped IPv6 rejected by validate_ip
+    assert run_fn('validate_ip "fe80::1%eth0"').returncode != 0
+    assert run_fn('validate_ip "192.0.2.10"').returncode == 0
 
     # B1: planted symlink at data/history is rejected
     (data_dir / "history").symlink_to("/etc")
@@ -685,14 +702,71 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
 
     assert run_fn("check_no_symlinks").returncode == 0
 
-    # S2: invalid hostkey file rejected before any mutation
+    # S3 (R3): read_and_validate_pubkey rejects symlink & multi-line, accepts single ssh-ed25519 line
+    pub = ssh_dir / "id_ed25519.pub"
+    pub.write_text("ssh-ed25519 " + ("A" * 68) + " gs-watch@aiserver\n", encoding="ascii")
+    r_pub_ok = run_fn(f'read_and_validate_pubkey "{pub}"')
+    assert r_pub_ok.returncode == 0
+    assert r_pub_ok.stdout.strip().startswith("ssh-ed25519 ")
+
+    pub.write_text(
+        "ssh-ed25519 " + ("A" * 68) + " one\nssh-ed25519 " + ("B" * 68) + " two\n",
+        encoding="ascii",
+    )
+    assert run_fn(f'read_and_validate_pubkey "{pub}"').returncode != 0
+    pub.unlink()
+    pub.symlink_to("/etc/passwd")
+    assert run_fn(f'read_and_validate_pubkey "{pub}"').returncode != 0
+    pub.unlink()
+
+    # S1 (R3): check_journal_lines rejects spawn_error, pull_state_missing, and write errors
+    assert run_fn('check_journal_lines pull "EVENT=pull_ok bytes=100 status_age_s=5 history_pruned=0"').returncode == 0
+    assert run_fn('check_journal_lines pull "ALERT: ssh_failed reason=nonzero_exit"').returncode == 0
+    assert run_fn('check_journal_lines pull "ALERT: ssh_failed reason=spawn_error"').returncode != 0
+    assert run_fn('check_journal_lines pull "ALERT: pull_state_write_failed\nALERT: ssh_failed reason=nonzero_exit"').returncode != 0
+    assert run_fn('check_journal_lines pull "ALERT: history_write_failed\nEVENT=pull_ok bytes=100"').returncode != 0
+    assert run_fn('check_journal_lines pull "ALERT: history_dir_error\nALERT: ssh_failed reason=nonzero_exit"').returncode != 0
+    assert run_fn('check_journal_lines liveness "EVENT=liveness_ok"').returncode == 0
+    assert run_fn('check_journal_lines liveness "ALERT: pull_missed age_min=65"').returncode == 0
+    assert run_fn('check_journal_lines liveness "ALERT: pull_state_missing"').returncode != 0
+
+    # S2: invalid hostkey file rejected before any mutation; valid returns normalized line (N1)
     bad_hk = tmp_path / "bad_hk.pub"
     bad_hk.write_text("192.0.2.99 ssh-ed25519 AAAA\n", encoding="ascii")
     assert run_fn(f'validate_hostkey_file 192.0.2.10 "{bad_hk}"').returncode != 0
 
     good_hk = tmp_path / "good_hk.pub"
-    good_hk.write_text("192.0.2.10 ssh-ed25519 " + ("A" * 64) + "\n", encoding="ascii")
-    assert run_fn(f'validate_hostkey_file 192.0.2.10 "{good_hk}"').returncode == 0
+    good_hk.write_text("192.0.2.10 ssh-ed25519 " + ("A" * 64) + " comment\n", encoding="ascii")
+    r_hk = run_fn(f'validate_hostkey_file 192.0.2.10 "{good_hk}"')
+    assert r_hk.returncode == 0
+    assert r_hk.stdout.strip() == "192.0.2.10 ssh-ed25519 " + ("A" * 64)
+
+    # S4 (R3): failed first install (unit_*.absent in last-apply) disables timers during do_rollback
+    fake_sc_log = tmp_path / "systemctl.log"
+    fake_sc = tmp_path / "fake_systemctl.sh"
+    fake_sc.write_text(
+        f"#!/usr/bin/env bash\n"
+        f"echo \"$*\" >> \"{fake_sc_log}\"\n"
+        f"if [[ \"$1\" == \"is-active\" ]]; then exit 3; fi\n"
+        f"exit 0\n",
+        encoding="ascii",
+    )
+    fake_sc.chmod(0o755)
+    # Snapshot empty pre-install state into RUN_BACKUP_DIR (creates .absent markers)
+    snap_absent = (
+        'for s in "${CODE_FILES[@]}"; do f="${s%%:*}"; backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "code_${f}" 1; done; '
+        'for u in "${UNIT_FILES[@]}"; do backup_into_dir "$RUN_BACKUP_DIR" "${UNIT_DIR}/${u}" "unit_${u}" 1; done; '
+        'backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/config.json" "etc_config.json" 1; '
+        'backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/known_hosts" "etc_known_hosts" 1'
+    )
+    assert run_fn(snap_absent).returncode == 0
+    (unit_dir / "gs-watch-pull.timer").write_text("[Timer]\n", encoding="ascii")
+    r_rb = run_fn('do_rollback "$RUN_BACKUP_DIR"', {"W2_SYSTEMCTL_BIN": str(fake_sc)})
+    assert r_rb.returncode == 0, r_rb.stderr
+    sc_calls = fake_sc_log.read_text(encoding="ascii")
+    assert "disable --now gs-watch-pull.timer" in sc_calls
+    assert "disable --now gs-watch-liveness.timer" in sc_calls
+    assert not (unit_dir / "gs-watch-pull.timer").exists()
 
     # S3: write_config_file preserves existing w4_enabled=true and custom required_units on re-apply
     cfg_file = etc_dir / "config.json"
@@ -708,6 +782,7 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
     assert updated["required_units"] == ["stfront"]
 
     # S2: per-run backup/restore restores previous working version (not wiping to pre-W2)
+    lib_dir.mkdir(exist_ok=True)
     (lib_dir / "schema.py").write_text("# v1\n", encoding="ascii")
     (lib_dir / "gs-watch-pull").write_text("# v1\n", encoding="ascii")
     (lib_dir / "gs-watch-liveness").write_text("# v1\n", encoding="ascii")
@@ -715,13 +790,7 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
     for u in ("gs-watch-pull.service", "gs-watch-pull.timer", "gs-watch-liveness.service", "gs-watch-liveness.timer"):
         (unit_dir / u).write_text("[Unit]\n", encoding="ascii")
 
-    snap_cmd = (
-        'for s in "${CODE_FILES[@]}"; do f="${s%%:*}"; backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "code_${f}" 1; done; '
-        'for u in "${UNIT_FILES[@]}"; do backup_into_dir "$RUN_BACKUP_DIR" "${UNIT_DIR}/${u}" "unit_${u}" 1; done; '
-        'backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/config.json" "etc_config.json" 1; '
-        'backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/known_hosts" "etc_known_hosts" 1'
-    )
-    assert run_fn(snap_cmd).returncode == 0
+    assert run_fn(snap_absent).returncode == 0
     (lib_dir / "schema.py").write_text("# broken v2\n", encoding="ascii")
     assert run_fn('restore_snapshot "$RUN_BACKUP_DIR"').returncode == 0
     assert (lib_dir / "schema.py").read_text(encoding="ascii") == "# v1\n"

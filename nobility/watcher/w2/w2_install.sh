@@ -12,19 +12,32 @@ set -Eeuo pipefail
 umask 022
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-BACKUP_ROOT="${W2_BACKUP_ROOT:-/root/w2-backup}"
+
+# S5: Honour W2_* path overrides ONLY when sourced by the offline test suite.
+# When executed directly as root, all system paths are strictly hardcoded.
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+  BACKUP_ROOT="${W2_BACKUP_ROOT:-/root/w2-backup}"
+  LIB_DIR="${W2_LIB_DIR:-/usr/local/lib/gs-watch}"
+  ETC_DIR="${W2_ETC_DIR:-/etc/gs-watch}"
+  STATE_ROOT="${W2_STATE_ROOT:-/var/lib/gs-watch}"
+  UNIT_DIR="${W2_UNIT_DIR:-/etc/systemd/system}"
+  SYSTEMCTL_BIN="${W2_SYSTEMCTL_BIN:-/usr/bin/systemctl}"
+else
+  BACKUP_ROOT="/root/w2-backup"
+  LIB_DIR="/usr/local/lib/gs-watch"
+  ETC_DIR="/etc/gs-watch"
+  STATE_ROOT="/var/lib/gs-watch"
+  UNIT_DIR="/etc/systemd/system"
+  SYSTEMCTL_BIN="/usr/bin/systemctl"
+fi
+
 INITIAL_BACKUP_DIR="${BACKUP_ROOT}/initial"
 RUN_BACKUP_DIR="${BACKUP_ROOT}/last-apply"
-
-LIB_DIR="${W2_LIB_DIR:-/usr/local/lib/gs-watch}"
-ETC_DIR="${W2_ETC_DIR:-/etc/gs-watch}"
-STATE_ROOT="${W2_STATE_ROOT:-/var/lib/gs-watch}"
 SSH_DIR="${STATE_ROOT}/ssh"
 BASELINES_DIR="${STATE_ROOT}/baselines"
 CONTROL_DIR="${STATE_ROOT}/control"
 DATA_DIR="${STATE_ROOT}/data"
 HISTORY_DIR="${DATA_DIR}/history"
-UNIT_DIR="${W2_UNIT_DIR:-/etc/systemd/system}"
 
 WATCH_USER="gs-watch"
 WATCH_GROUP="gs-watch"
@@ -48,7 +61,8 @@ validate_ip() {
   /usr/bin/python3 -IB - "$ip" <<'PY'
 import ipaddress, sys
 val = sys.argv[1]
-if not val or val.startswith("-") or any(c.isspace() for c in val):
+# N2: reject scoped IPv6 ('%'), leading '-', or whitespace so puller HOST_RE agrees.
+if not val or val.startswith("-") or "%" in val or any(c.isspace() for c in val):
     sys.exit(1)
 try:
     ipaddress.ip_address(val)
@@ -58,6 +72,7 @@ PY
 }
 
 validate_hostkey_file() {
+  # N1: validates and prints the single normalized host-key line so apply never reads the file twice.
   local amd_ip="$1"
   local src="$2"
   [[ -f "$src" && ! -L "$src" ]] || {
@@ -81,6 +96,7 @@ if len(parts) < 3 or parts[0] != amd_ip or parts[1] not in (
 if not re.match(r"^[A-Za-z0-9+/=]{32,512}\Z", parts[2]):
     sys.stderr.write("invalid base64 host key field\n")
     sys.exit(1)
+print(f"{parts[0]} {parts[1]} {parts[2]}")
 PY
 }
 
@@ -202,6 +218,73 @@ os.replace(tmp, dst)
 PY
 }
 
+read_and_validate_pubkey() {
+  # S3: read id_ed25519.pub safely (O_NOFOLLOW, S_ISREG, <=1024B) and verify exactly one ed25519 line.
+  local path="$1"
+  /usr/bin/python3 -IB - "$path" <<'PY'
+import os, re, stat, sys
+p = sys.argv[1]
+fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+try:
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        sys.stderr.write("pubkey is not a regular file\n")
+        sys.exit(1)
+    raw = os.read(fd, 1025)
+finally:
+    os.close(fd)
+if len(raw) > 1024:
+    sys.stderr.write("pubkey exceeds 1024 bytes\n")
+    sys.exit(1)
+lines = [ln for ln in raw.decode("ascii").splitlines() if ln.strip()]
+if len(lines) != 1:
+    sys.stderr.write("pubkey must contain exactly one non-empty line\n")
+    sys.exit(1)
+m = re.match(r"^ssh-ed25519 ([A-Za-z0-9+/=]{32,256})(?: [A-Za-z0-9._@:-]{1,64})?\Z", lines[0])
+if not m:
+    sys.stderr.write("pubkey is not a valid ssh-ed25519 line\n")
+    sys.exit(1)
+print(lines[0])
+PY
+}
+
+check_journal_lines() {
+  # S1: verify systemd journal output proves the service actually executed without sandbox/write errors.
+  local kind="$1"
+  local text="$2"
+  /usr/bin/python3 -IB - "$kind" "$text" <<'PY'
+import re, sys
+kind, text = sys.argv[1], sys.argv[2]
+lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+forbidden = (
+    "reason=spawn_error",
+    "ALERT: pull_state_missing",
+    "ALERT: pull_state_write_failed",
+    "ALERT: history_write_failed",
+    "ALERT: history_dir_error",
+    "ALERT: config_invalid",
+)
+for ln in lines:
+    for bad in forbidden:
+        if bad in ln:
+            sys.stderr.write(f"forbidden journal line: {ln}\n")
+            sys.exit(1)
+
+if kind == "liveness":
+    ok_re = re.compile(r"^(EVENT=liveness_ok|ALERT: (pull_missed age_min=[0-9]+|pull_state_future_skew))\Z")
+elif kind == "pull":
+    ok_re = re.compile(
+        r"^(EVENT=pull_ok\b|ALERT: (ssh_failed reason=nonzero_exit|ssh_timeout\b|status_oversize\b|status_schema_invalid\b|status_stale\b|pull_missed\b))"
+    )
+else:
+    sys.exit(2)
+
+if not any(ok_re.search(ln) for ln in lines):
+    sys.stderr.write(f"no expected {kind} journal line found\n")
+    sys.exit(1)
+PY
+}
+
 restore_snapshot() {
   local bdir="$1"
   local fail=0
@@ -222,8 +305,9 @@ restore_snapshot() {
 }
 
 do_rollback() {
-  # S1: clear traps immediately so rollback is re-entrancy-safe.
-  trap - ERR INT TERM HUP
+  # S1 & N3: ignore INT/TERM/HUP during rollback so a second Ctrl-C cannot stop it halfway.
+  trap - ERR
+  trap '' INT TERM HUP
   set +e
   local bdir="${1:-$INITIAL_BACKUP_DIR}"
   local fail=0
@@ -234,10 +318,19 @@ do_rollback() {
     return 1
   fi
 
-  if [[ "$bdir" == "$INITIAL_BACKUP_DIR" ]]; then
-    /usr/bin/systemctl disable --now gs-watch-pull.timer gs-watch-liveness.timer 2>/dev/null || true
-    /usr/bin/systemctl stop gs-watch-pull.service gs-watch-liveness.service 2>/dev/null || true
-  fi
+  # S4 & N4: disable any timer whose backup is .absent (or on full initial rollback) and confirm inactive.
+  local t svc
+  for t in gs-watch-pull.timer gs-watch-liveness.timer; do
+    if [[ "$bdir" == "$INITIAL_BACKUP_DIR" || -e "${bdir}/unit_${t}.absent" ]]; then
+      svc="${t%.timer}.service"
+      "$SYSTEMCTL_BIN" disable --now "$t" 2>/dev/null || true
+      "$SYSTEMCTL_BIN" stop "$svc" 2>/dev/null || true
+      if "$SYSTEMCTL_BIN" is-active --quiet "$t" 2>/dev/null; then
+        echo "FAIL: ${t} is still active after disable --now" >&2
+        fail=1
+      fi
+    fi
+  done
 
   restore_snapshot "$bdir" || fail=1
 
@@ -255,7 +348,7 @@ do_rollback() {
     echo "--- Reminder (N4): if ${SSH_DIR}/id_ed25519.pub was added to AMDServer /etc/ssh/authorized_keys/gsmon, remove it there too ---"
   fi
 
-  /usr/bin/systemctl daemon-reload 2>/dev/null || true
+  "$SYSTEMCTL_BIN" daemon-reload 2>/dev/null || true
   if [[ "$fail" -ne 0 ]]; then
     echo "--- W2 rollback completed WITH ERRORS ---" >&2
     return 1
@@ -271,7 +364,7 @@ do_apply() {
     exit 2
   fi
 
-  # Verify all source files, host-key file (S2), and symlink safety (B1) BEFORE any mutation.
+  # Verify all source files, host-key file (S2, N1), and symlink safety (B1) BEFORE any mutation.
   for spec in "${CODE_FILES[@]}"; do
     local f="${spec%%:*}"
     [[ -f "${SCRIPT_DIR}/${f}" ]] || { echo "missing source: ${SCRIPT_DIR}/${f}" >&2; exit 2; }
@@ -279,10 +372,24 @@ do_apply() {
   for u in "${UNIT_FILES[@]}"; do
     [[ -f "${SCRIPT_DIR}/${u}" ]] || { echo "missing unit: ${SCRIPT_DIR}/${u}" >&2; exit 2; }
   done
+  local validated_hostkey=""
   if [[ -n "${AMDSERVER_HOSTKEY_FILE:-}" ]]; then
-    validate_hostkey_file "$amd_ip" "$AMDSERVER_HOSTKEY_FILE" || exit 2
+    validated_hostkey="$(validate_hostkey_file "$amd_ip" "$AMDSERVER_HOSTKEY_FILE")" || exit 2
   fi
   check_no_symlinks || exit 2
+
+  # N2: warn if AMDSERVER_IP changed while known_hosts exists and no new host-key file was supplied.
+  if [[ -z "$validated_hostkey" && -s "${ETC_DIR}/known_hosts" && -f "${ETC_DIR}/config.json" ]]; then
+    local prev_ip=""
+    prev_ip="$(/usr/bin/python3 -IB - "${ETC_DIR}/config.json" <<'PY' 2>/dev/null || true
+import json, sys
+print(json.load(open(sys.argv[1], encoding="utf-8")).get("amdserver_host", ""))
+PY
+)"
+    if [[ -n "$prev_ip" && "$prev_ip" != "$amd_ip" ]]; then
+      echo "WARN (N2): AMDSERVER_IP changed (${prev_ip} -> ${amd_ip}) without AMDSERVER_HOSTKEY_FILE; update ${ETC_DIR}/known_hosts" >&2
+    fi
+  fi
 
   # S2: snapshot current state into both initial (once) and last-apply (every run) BEFORE mutating.
   install -d -m 0700 "$BACKUP_ROOT" "$INITIAL_BACKUP_DIR" "$RUN_BACKUP_DIR"
@@ -300,8 +407,8 @@ do_apply() {
   backup_into_dir "$INITIAL_BACKUP_DIR" "${ETC_DIR}/known_hosts" "etc_known_hosts" 0
   backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/known_hosts" "etc_known_hosts" 1
 
-  # S1 & S2: on mid-apply error, restore RUN_BACKUP_DIR (previous working state, not pre-W2 wipe).
-  trap 'echo "w2_install: error during apply, rolling back to pre-apply state" >&2; do_rollback "$RUN_BACKUP_DIR"; exit 1' ERR INT TERM HUP
+  # S1, S2, N3: set +e before first echo; restore RUN_BACKUP_DIR on mid-apply error.
+  trap 'set +e; echo "w2_install: error during apply, rolling back to pre-apply state" >&2; do_rollback "$RUN_BACKUP_DIR"; exit 1' ERR INT TERM HUP
 
   # 1. System account gs-watch (W-R3: no sudo, no wheel, not in gs-steward).
   if ! id -u "$WATCH_USER" >/dev/null 2>&1; then
@@ -343,16 +450,13 @@ do_apply() {
   # 5. Write /etc/gs-watch/config.json (root:gs-watch 0640), preserving existing settings (S3).
   write_config_file "$amd_ip" "${ETC_DIR}/config.json" "$WATCH_GROUP" "${RESET_CONFIG:-0}" 1
 
-  # 6. Install /etc/gs-watch/known_hosts (root:gs-watch 0640) using random temp (S4).
-  if [[ -n "${AMDSERVER_HOSTKEY_FILE:-}" ]]; then
-    /usr/bin/python3 -IB - "$amd_ip" "$AMDSERVER_HOSTKEY_FILE" "${ETC_DIR}/known_hosts" "$WATCH_GROUP" <<'PY'
+  # 6. Install /etc/gs-watch/known_hosts (root:gs-watch 0640) using the already-validated line (N1).
+  if [[ -n "$validated_hostkey" ]]; then
+    /usr/bin/python3 -IB - "$validated_hostkey" "${ETC_DIR}/known_hosts" "$WATCH_GROUP" <<'PY'
 import grp, os, secrets, sys
-amd_ip, src, dst, watch_group = sys.argv[1:5]
+line, dst, watch_group = sys.argv[1:4]
 gid = grp.getgrnam(watch_group).gr_gid
-with open(src, "r", encoding="ascii") as fh:
-    lines = [ln.strip() for ln in fh.read().splitlines() if ln.strip() and not ln.strip().startswith("#")]
-parts = lines[0].split()
-out = f"{parts[0]} {parts[1]} {parts[2]}\n".encode("ascii")
+out = (line + "\n").encode("ascii")
 tmp = f"{dst}.{secrets.token_hex(8)}.tmp"
 fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
 try:
@@ -374,16 +478,16 @@ PY
     install -o root -g "$WATCH_GROUP" -m 0640 /dev/null "${ETC_DIR}/known_hosts"
   fi
 
-  # 6b. Seed pull_state.json as gs-watch if absent so liveness fires pull_missed even if
-  #     gs-watch-pull is stopped/disabled before its first run.
+  # 6b. Seed pull_state.json as gs-watch if absent (N6: leading dot so TMP_FILE_RE can prune if killed).
   if [[ ! -e "${DATA_DIR}/pull_state.json" ]]; then
     /usr/sbin/runuser -u "$WATCH_USER" -- /usr/bin/python3 -IB - "${DATA_DIR}/pull_state.json" <<'PY'
 import datetime, json, os, secrets, sys
-dst = sys.argv[1]
+from pathlib import Path
+dst = Path(sys.argv[1])
 now = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 data = (json.dumps({"first_started_at": now}, separators=(",", ":")) + "\n").encode("ascii")
-tmp = f"{dst}.{secrets.token_hex(8)}.tmp"
-fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+tmp = dst.parent / f".{dst.name}.{secrets.token_hex(8)}.tmp"
+fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
 try:
     os.fchmod(fd, 0o600)
     os.write(fd, data)
@@ -391,12 +495,12 @@ try:
 except Exception:
     os.close(fd)
     try:
-        os.unlink(tmp)
+        os.unlink(str(tmp))
     except OSError:
         pass
     raise
 os.close(fd)
-os.replace(tmp, dst)
+os.replace(str(tmp), str(dst))
 PY
   fi
 
@@ -406,19 +510,42 @@ PY
   done
 
   if command -v restorecon >/dev/null 2>&1; then
-    restorecon -R "$LIB_DIR" "$ETC_DIR" "$STATE_ROOT"
+    # S2: -R only on root-owned LIB_DIR and ETC_DIR; label STATE_ROOT and direct subfolders without -R.
+    restorecon -R "$LIB_DIR" "$ETC_DIR"
+    restorecon "$STATE_ROOT" "$SSH_DIR" "$BASELINES_DIR" "$CONTROL_DIR" "$DATA_DIR"
     for u in "${UNIT_FILES[@]}"; do
       restorecon "${UNIT_DIR}/${u}"
     done
   fi
 
-  /usr/bin/systemctl daemon-reload
-  /usr/bin/systemctl enable --now gs-watch-pull.timer gs-watch-liveness.timer
+  "$SYSTEMCTL_BIN" daemon-reload
+  "$SYSTEMCTL_BIN" enable --now gs-watch-pull.timer gs-watch-liveness.timer
 
   trap - ERR INT TERM HUP
   echo "--- W2 apply complete ---"
   echo "Public key to install in AMDServer /etc/ssh/authorized_keys/gsmon (prefixed with restrict,from=\"<aiserver_ip>\"):"
-  cat "${SSH_DIR}/id_ed25519.pub"
+  # S3: read pubkey as gs-watch with O_NOFOLLOW and verify single ssh-ed25519 line before printing.
+  /usr/sbin/runuser -u "$WATCH_USER" -- /usr/bin/python3 -IB - "${SSH_DIR}/id_ed25519.pub" <<'PY'
+import os, re, stat, sys
+p = sys.argv[1]
+fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+try:
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        sys.stderr.write("pubkey is not a regular file\n")
+        sys.exit(1)
+    raw = os.read(fd, 1025)
+finally:
+    os.close(fd)
+if len(raw) > 1024:
+    sys.stderr.write("pubkey exceeds 1024 bytes\n")
+    sys.exit(1)
+lines = [ln for ln in raw.decode("ascii").splitlines() if ln.strip()]
+if len(lines) != 1 or not re.match(r"^ssh-ed25519 [A-Za-z0-9+/=]{32,256}(?: [A-Za-z0-9._@:-]{1,64})?\Z", lines[0]):
+    sys.stderr.write("pubkey is not a single valid ssh-ed25519 line\n")
+    sys.exit(1)
+print(lines[0])
+PY
   if [[ ! -s "${ETC_DIR}/known_hosts" ]]; then
     echo "NOTE: ${ETC_DIR}/known_hosts is empty; pin AMDServer's host key before expecting live pulls to succeed."
   fi
@@ -512,9 +639,9 @@ do_check() {
     fi
   done
 
-  # 5. Timer state and live systemd execution checks (S4: proves sandbox + SELinux allow execution).
+  # 5. Timer state and live systemd execution checks (S1, S4: proves sandbox + SELinux allow execution).
   for t in gs-watch-pull.timer gs-watch-liveness.timer; do
-    if /usr/bin/systemctl is-enabled "$t" >/dev/null 2>&1 && /usr/bin/systemctl is-active "$t" >/dev/null 2>&1; then
+    if "$SYSTEMCTL_BIN" is-enabled "$t" >/dev/null 2>&1 && "$SYSTEMCTL_BIN" is-active "$t" >/dev/null 2>&1; then
       echo "OK: ${t} enabled and active"
     else
       echo "FAIL: ${t} not enabled/active" >&2
@@ -522,24 +649,26 @@ do_check() {
     fi
   done
 
-  local check_ts
+  local check_ts jout
   check_ts="$(date +%s)"
-  /usr/bin/systemctl start gs-watch-liveness.service >/dev/null 2>&1 || true
-  if /usr/bin/journalctl -u gs-watch-liveness.service --since "@${check_ts}" --no-pager -o cat \
-      | grep -Eq '^(EVENT=liveness_ok|ALERT: (pull_missed|pull_state_missing|pull_state_future_skew))'; then
-    echo "OK: gs-watch-liveness.service executed under systemd"
+  "$SYSTEMCTL_BIN" start gs-watch-liveness.service >/dev/null 2>&1 || true
+  /usr/bin/journalctl --sync >/dev/null 2>&1 || true
+  jout="$(/usr/bin/journalctl -u gs-watch-liveness.service --since "@${check_ts}" --no-pager -o cat || true)"
+  if check_journal_lines liveness "$jout"; then
+    echo "OK: gs-watch-liveness.service executed cleanly under systemd"
   else
-    echo "FAIL: gs-watch-liveness.service produced no expected journal line under systemd" >&2
+    echo "FAIL: gs-watch-liveness.service failed systemd journal check" >&2
     fail=1
   fi
 
   check_ts="$(date +%s)"
-  /usr/bin/systemctl start gs-watch-pull.service >/dev/null 2>&1 || true
-  if /usr/bin/journalctl -u gs-watch-pull.service --since "@${check_ts}" --no-pager -o cat \
-      | grep -Eq '^(EVENT=pull_ok|ALERT: (ssh_failed|ssh_timeout|status_oversize|status_schema_invalid|status_stale|pull_missed))'; then
-    echo "OK: gs-watch-pull.service executed under systemd"
+  "$SYSTEMCTL_BIN" start gs-watch-pull.service >/dev/null 2>&1 || true
+  /usr/bin/journalctl --sync >/dev/null 2>&1 || true
+  jout="$(/usr/bin/journalctl -u gs-watch-pull.service --since "@${check_ts}" --no-pager -o cat || true)"
+  if check_journal_lines pull "$jout"; then
+    echo "OK: gs-watch-pull.service executed cleanly under systemd"
   else
-    echo "FAIL: gs-watch-pull.service produced no expected journal line under systemd" >&2
+    echo "FAIL: gs-watch-pull.service failed systemd journal check" >&2
     fail=1
   fi
 
@@ -550,7 +679,7 @@ do_check() {
   return "$fail"
 }
 
-if [[ "${W2_TEST_LIB:-0}" != "1" ]]; then
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   [[ "$(id -u)" -eq 0 ]] || { echo "w2_install: run as root" >&2; exit 1; }
   case "${1:-}" in
     apply) do_apply ;;
