@@ -19,7 +19,7 @@ No shell, no ntfy token. Results show in the watcher's next status pull.
 
 ### Progress update (2026-12-30, Steward chat — Antigravity/Gemini)
 
-- **Spec and build plan aligned with `ANSWERS.md`, E8 rev 0.13, and Watcher Contract v0.7.** No code has been built or deployed.
+- **Spec and build plan complete — Claude Opus D6 clean `LGTM` on v0.9/v0.8 (aligned with `ANSWERS.md`, E8 rev 0.13, and Watcher Contract v0.7).** No code has been built or deployed.
   - [`nobility/steward/SPEC.md`](SPEC.md) **v0.9** (`sha256: 66e4ae11c9fd6efd88b6fb8b1cedc8b5914c6231b277f31c723c81e4ff75e17c`)
   - [`nobility/steward/PLAN.md`](PLAN.md) **v0.8** (`sha256: 322965387997b8183fbdc1831f1712df08e7a9468891ab6e7526d186b57ec2f6`)
   - [`docs/audits/contract_state_file_0.7_review_steward.md`](../../docs/audits/contract_state_file_0.7_review_steward.md) (`sha256: 3354f0985185c517ba36cf7a4889f2009ecb28aa1472dbd6782a1f976c12ad99`) — single authoritative Steward review of Watcher's `nobility/CONTRACT_state_file.md` v0.7 (`fits with changes`, 8 mismatches M1–M8).
@@ -30,11 +30,11 @@ No shell, no ntfy token. Results show in the watcher's next status pull.
   - Gemini Carbon (High) internal pre-review → folded into v0.2.
   - Hermes (`gufo-flash`): `LGTM with minor notes` (`docs/audits/steward_spec_0.2_review_hermes.md`).
   - Claude Opus D6 (initial 5 rounds on v0.2–v0.6): `steward_spec_0.{2,3,4,5,6}_review_claude.md` → **clean `LGTM`** on v0.6/v0.5 (`steward_spec_0.6_review_claude.md`).
-  - Claude Opus D6 (post-alignment rechecks on v0.7–v0.9): `steward_spec_0.7_review_claude.md` (`Not ready`), `steward_spec_0.8_review_claude.md` (`LGTM with minor notes`), final recheck in `steward_spec_0.9_review_claude.md`. *(Note: `claude-goldfish` runs in `--safe-mode` without a shell, so the owner verifies the `sha256sum` values above directly per Plan E rev 0.5 §8 gap 2.)*
-- **Remaining gates before starting S1:**
-  1. Watcher chat resolves M1–M8 from [`docs/audits/contract_state_file_0.7_review_steward.md`](../../docs/audits/contract_state_file_0.7_review_steward.md) in `nobility/CONTRACT_state_file.md` (v0.8), and the owner freezes it as **v1.0**.
-  2. Royal chat adds "or `installing`" to E8 H2 update-drift relaxation (before W4/S4).
-  3. Owner verifies the `SPEC.md` / `PLAN.md` hashes and gives the **go** for increment S1 (deployed by the royal chat in an owner Titan window).
+  - Claude Opus D6 (post-alignment rechecks on v0.7–v0.9): `steward_spec_0.7_review_claude.md` (`Not ready`), `steward_spec_0.8_review_claude.md` (`LGTM with minor notes`), **`steward_spec_0.9_review_claude.md` (clean `LGTM`)**. *(Note: `claude-goldfish` runs in `--safe-mode` without a shell, so the owner verifies the `sha256sum` values above directly per Plan E rev 0.5 §8 gap 2.)*
+- **Remaining gates before starting S1 (follow-ups noted in `steward_spec_0.9_review_claude.md` §3):**
+  1. **Watcher chat:** resolve M1–M8 from [`docs/audits/contract_state_file_0.7_review_steward.md`](../../docs/audits/contract_state_file_0.7_review_steward.md) in `nobility/CONTRACT_state_file.md` (v0.8), including defining `source_status_at` as AMDServer's `status.json` `generated_at` (sending `null` + alert if >60 s ahead of aiserver's clock), then owner freezes as **v1.0**.
+  2. **Royal chat:** add "or `installing`" to E8 H2 update-drift relaxation (before W4 and S4).
+  3. **Owner:** verify the `SPEC.md` / `PLAN.md` / contract-review hashes above and give the **go** for increment S1 (deployed by the royal chat in an owner Titan window).
 
 ### Baseline castle & aiserver state (unchanged)
 
