@@ -218,34 +218,53 @@ os.replace(tmp, dst)
 PY
 }
 
+validate_pubkey_text() {
+  # S1 (R4): validate captured pubkey bytes in the caller (root), never inside gs-watch.
+  /usr/bin/python3 -IB -c '
+import re, sys
+raw = sys.stdin.buffer.read(1025)
+if len(raw) > 1024:
+    sys.stderr.write("pubkey exceeds 1024 bytes\n")
+    sys.exit(1)
+try:
+    text = raw.decode("ascii")
+except UnicodeDecodeError:
+    sys.stderr.write("pubkey is not valid ASCII\n")
+    sys.exit(1)
+lines = [ln for ln in text.splitlines() if ln.strip()]
+if len(lines) != 1:
+    sys.stderr.write("pubkey must contain exactly one non-empty line\n")
+    sys.exit(1)
+if not re.match(r"^ssh-ed25519 [A-Za-z0-9+/=]{32,256}(?: [A-Za-z0-9._@:-]{1,64})?\Z", lines[0]):
+    sys.stderr.write("pubkey is not a valid ssh-ed25519 line\n")
+    sys.exit(1)
+print(lines[0])
+'
+}
+
 read_and_validate_pubkey() {
-  # S3: read id_ed25519.pub safely (O_NOFOLLOW, S_ISREG, <=1024B) and verify exactly one ed25519 line.
+  # S1 (R4): read <=1025 bytes as gs-watch (O_NOFOLLOW, S_ISREG), then validate & print as root.
   local path="$1"
-  /usr/bin/python3 -IB - "$path" <<'PY'
-import os, re, stat, sys
-p = sys.argv[1]
-fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+  local use_runuser="${2:-1}"
+  local py_read='
+import os, stat, sys
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
 try:
     st = os.fstat(fd)
     if not stat.S_ISREG(st.st_mode):
         sys.stderr.write("pubkey is not a regular file\n")
         sys.exit(1)
-    raw = os.read(fd, 1025)
+    sys.stdout.buffer.write(os.read(fd, 1025))
 finally:
     os.close(fd)
-if len(raw) > 1024:
-    sys.stderr.write("pubkey exceeds 1024 bytes\n")
-    sys.exit(1)
-lines = [ln for ln in raw.decode("ascii").splitlines() if ln.strip()]
-if len(lines) != 1:
-    sys.stderr.write("pubkey must contain exactly one non-empty line\n")
-    sys.exit(1)
-m = re.match(r"^ssh-ed25519 ([A-Za-z0-9+/=]{32,256})(?: [A-Za-z0-9._@:-]{1,64})?\Z", lines[0])
-if not m:
-    sys.stderr.write("pubkey is not a valid ssh-ed25519 line\n")
-    sys.exit(1)
-print(lines[0])
-PY
+'
+  local raw
+  if [[ "$use_runuser" == "1" ]]; then
+    raw="$(/usr/sbin/runuser -u "$WATCH_USER" -- /usr/bin/python3 -IB -c "$py_read" "$path")" || return 1
+  else
+    raw="$(/usr/bin/python3 -IB -c "$py_read" "$path")" || return 1
+  fi
+  printf '%s' "$raw" | validate_pubkey_text
 }
 
 check_journal_lines() {
@@ -305,9 +324,9 @@ restore_snapshot() {
 }
 
 do_rollback() {
-  # S1 & N3: ignore INT/TERM/HUP during rollback so a second Ctrl-C cannot stop it halfway.
+  # S1, N1 (R4): ignore INT/TERM/HUP/PIPE during rollback so Ctrl-C or broken pipe cannot stop it.
   trap - ERR
-  trap '' INT TERM HUP
+  trap '' INT TERM HUP PIPE
   set +e
   local bdir="${1:-$INITIAL_BACKUP_DIR}"
   local fail=0
@@ -318,7 +337,7 @@ do_rollback() {
     return 1
   fi
 
-  # S4 & N4: disable any timer whose backup is .absent (or on full initial rollback) and confirm inactive.
+  # S4, N3 (R4): disable any timer whose backup is .absent (or on full initial rollback) and confirm inactive & disabled.
   local t svc
   for t in gs-watch-pull.timer gs-watch-liveness.timer; do
     if [[ "$bdir" == "$INITIAL_BACKUP_DIR" || -e "${bdir}/unit_${t}.absent" ]]; then
@@ -327,6 +346,10 @@ do_rollback() {
       "$SYSTEMCTL_BIN" stop "$svc" 2>/dev/null || true
       if "$SYSTEMCTL_BIN" is-active --quiet "$t" 2>/dev/null; then
         echo "FAIL: ${t} is still active after disable --now" >&2
+        fail=1
+      fi
+      if "$SYSTEMCTL_BIN" is-enabled --quiet "$t" 2>/dev/null; then
+        echo "FAIL: ${t} is still enabled after disable --now" >&2
         fail=1
       fi
     fi
@@ -407,8 +430,8 @@ PY
   backup_into_dir "$INITIAL_BACKUP_DIR" "${ETC_DIR}/known_hosts" "etc_known_hosts" 0
   backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/known_hosts" "etc_known_hosts" 1
 
-  # S1, S2, N3: set +e before first echo; restore RUN_BACKUP_DIR on mid-apply error.
-  trap 'set +e; echo "w2_install: error during apply, rolling back to pre-apply state" >&2; do_rollback "$RUN_BACKUP_DIR"; exit 1' ERR INT TERM HUP
+  # S1, S2, N1 (R4): ignore signals/SIGPIPE before echo; restore RUN_BACKUP_DIR on mid-apply error.
+  trap 'trap "" INT TERM HUP PIPE; set +e; echo "w2_install: error during apply, rolling back to pre-apply state" >&2; do_rollback "$RUN_BACKUP_DIR"; exit 1' ERR INT TERM HUP
 
   # 1. System account gs-watch (W-R3: no sudo, no wheel, not in gs-steward).
   if ! id -u "$WATCH_USER" >/dev/null 2>&1; then
@@ -524,28 +547,8 @@ PY
   trap - ERR INT TERM HUP
   echo "--- W2 apply complete ---"
   echo "Public key to install in AMDServer /etc/ssh/authorized_keys/gsmon (prefixed with restrict,from=\"<aiserver_ip>\"):"
-  # S3: read pubkey as gs-watch with O_NOFOLLOW and verify single ssh-ed25519 line before printing.
-  /usr/sbin/runuser -u "$WATCH_USER" -- /usr/bin/python3 -IB - "${SSH_DIR}/id_ed25519.pub" <<'PY'
-import os, re, stat, sys
-p = sys.argv[1]
-fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-try:
-    st = os.fstat(fd)
-    if not stat.S_ISREG(st.st_mode):
-        sys.stderr.write("pubkey is not a regular file\n")
-        sys.exit(1)
-    raw = os.read(fd, 1025)
-finally:
-    os.close(fd)
-if len(raw) > 1024:
-    sys.stderr.write("pubkey exceeds 1024 bytes\n")
-    sys.exit(1)
-lines = [ln for ln in raw.decode("ascii").splitlines() if ln.strip()]
-if len(lines) != 1 or not re.match(r"^ssh-ed25519 [A-Za-z0-9+/=]{32,256}(?: [A-Za-z0-9._@:-]{1,64})?\Z", lines[0]):
-    sys.stderr.write("pubkey is not a single valid ssh-ed25519 line\n")
-    sys.exit(1)
-print(lines[0])
-PY
+  # S1 (R4): single shared helper reads <=1025B as gs-watch, validates & prints as root.
+  read_and_validate_pubkey "${SSH_DIR}/id_ed25519.pub" 1
   if [[ ! -s "${ETC_DIR}/known_hosts" ]]; then
     echo "NOTE: ${ETC_DIR}/known_hosts is empty; pin AMDServer's host key before expecting live pulls to succeed."
   fi
@@ -666,7 +669,12 @@ do_check() {
   /usr/bin/journalctl --sync >/dev/null 2>&1 || true
   jout="$(/usr/bin/journalctl -u gs-watch-pull.service --since "@${check_ts}" --no-pager -o cat || true)"
   if check_journal_lines pull "$jout"; then
-    echo "OK: gs-watch-pull.service executed cleanly under systemd"
+    local last_pull_line
+    last_pull_line="$(printf '%s\n' "$jout" | grep -E '^(EVENT=|ALERT:)' | tail -n 1 || true)"
+    echo "OK: gs-watch-pull.service executed under systemd (${last_pull_line})"
+    if [[ "$last_pull_line" != EVENT=pull_ok* ]]; then
+      echo "WARN (N2): live pull did not succeed yet; verify AMDServer W1, authorized_keys/gsmon, and known_hosts"
+    fi
   else
     echo "FAIL: gs-watch-pull.service failed systemd journal check" >&2
     fail=1

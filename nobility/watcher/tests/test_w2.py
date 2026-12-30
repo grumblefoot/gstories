@@ -671,16 +671,17 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
             check=False,
         )
 
-    # S5: executing w2_install.sh directly ignores W2_TEST_LIB and requires root
-    direct = subprocess.run(
-        ["bash", str(W2_DIR / "w2_install.sh"), "check"],
-        env={**env, "W2_TEST_LIB": "1"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert direct.returncode == 1
-    assert "run as root" in direct.stderr
+    # S5: executing w2_install.sh directly ignores W2_TEST_LIB and requires root (skip if pytest runs as root)
+    if os.geteuid() != 0:
+        direct = subprocess.run(
+            ["bash", str(W2_DIR / "w2_install.sh"), "check"],
+            env={**env, "W2_TEST_LIB": "1"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert direct.returncode == 1
+        assert "run as root" in direct.stderr
 
     # N2: scoped IPv6 rejected by validate_ip
     assert run_fn('validate_ip "fe80::1%eth0"').returncode != 0
@@ -702,33 +703,39 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
 
     assert run_fn("check_no_symlinks").returncode == 0
 
-    # S3 (R3): read_and_validate_pubkey rejects symlink & multi-line, accepts single ssh-ed25519 line
+    # S1 (R4): read_and_validate_pubkey (shared helper) rejects symlink, multi-line & ANSI escapes
     pub = ssh_dir / "id_ed25519.pub"
     pub.write_text("ssh-ed25519 " + ("A" * 68) + " gs-watch@aiserver\n", encoding="ascii")
-    r_pub_ok = run_fn(f'read_and_validate_pubkey "{pub}"')
+    r_pub_ok = run_fn(f'read_and_validate_pubkey "{pub}" 0')
     assert r_pub_ok.returncode == 0
     assert r_pub_ok.stdout.strip().startswith("ssh-ed25519 ")
+
+    pub.write_text("ssh-ed25519 " + ("A" * 68) + " \x1b[31mpwn\n", encoding="ascii")
+    assert run_fn(f'read_and_validate_pubkey "{pub}" 0').returncode != 0
 
     pub.write_text(
         "ssh-ed25519 " + ("A" * 68) + " one\nssh-ed25519 " + ("B" * 68) + " two\n",
         encoding="ascii",
     )
-    assert run_fn(f'read_and_validate_pubkey "{pub}"').returncode != 0
+    assert run_fn(f'read_and_validate_pubkey "{pub}" 0').returncode != 0
     pub.unlink()
     pub.symlink_to("/etc/passwd")
-    assert run_fn(f'read_and_validate_pubkey "{pub}"').returncode != 0
+    assert run_fn(f'read_and_validate_pubkey "{pub}" 0').returncode != 0
     pub.unlink()
 
-    # S1 (R3): check_journal_lines rejects spawn_error, pull_state_missing, and write errors
+    # S1 (R3) & N5 (R4): check_journal_lines rejects spawn_error, pull_state_missing, config_invalid, write errors
     assert run_fn('check_journal_lines pull "EVENT=pull_ok bytes=100 status_age_s=5 history_pruned=0"').returncode == 0
     assert run_fn('check_journal_lines pull "ALERT: ssh_failed reason=nonzero_exit"').returncode == 0
+    assert run_fn('check_journal_lines pull "ALERT: ssh_timeout reason=in_process_timeout"').returncode == 0
     assert run_fn('check_journal_lines pull "ALERT: ssh_failed reason=spawn_error"').returncode != 0
+    assert run_fn('check_journal_lines pull "ALERT: config_invalid reason=config_keys"').returncode != 0
     assert run_fn('check_journal_lines pull "ALERT: pull_state_write_failed\nALERT: ssh_failed reason=nonzero_exit"').returncode != 0
     assert run_fn('check_journal_lines pull "ALERT: history_write_failed\nEVENT=pull_ok bytes=100"').returncode != 0
     assert run_fn('check_journal_lines pull "ALERT: history_dir_error\nALERT: ssh_failed reason=nonzero_exit"').returncode != 0
     assert run_fn('check_journal_lines liveness "EVENT=liveness_ok"').returncode == 0
     assert run_fn('check_journal_lines liveness "ALERT: pull_missed age_min=65"').returncode == 0
     assert run_fn('check_journal_lines liveness "ALERT: pull_state_missing"').returncode != 0
+    assert run_fn('check_journal_lines liveness "ALERT: config_invalid reason=io_error"').returncode != 0
 
     # S2: invalid hostkey file rejected before any mutation; valid returns normalized line (N1)
     bad_hk = tmp_path / "bad_hk.pub"
@@ -741,13 +748,13 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
     assert r_hk.returncode == 0
     assert r_hk.stdout.strip() == "192.0.2.10 ssh-ed25519 " + ("A" * 64)
 
-    # S4 (R3): failed first install (unit_*.absent in last-apply) disables timers during do_rollback
+    # S4 (R3) & N3/N5 (R4): failed first install (unit_*.absent in last-apply) disables timers during do_rollback
     fake_sc_log = tmp_path / "systemctl.log"
     fake_sc = tmp_path / "fake_systemctl.sh"
     fake_sc.write_text(
         f"#!/usr/bin/env bash\n"
         f"echo \"$*\" >> \"{fake_sc_log}\"\n"
-        f"if [[ \"$1\" == \"is-active\" ]]; then exit 3; fi\n"
+        f"if [[ \"$1\" == \"is-active\" || \"$1\" == \"is-enabled\" ]]; then exit 3; fi\n"
         f"exit 0\n",
         encoding="ascii",
     )
@@ -767,6 +774,14 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
     assert "disable --now gs-watch-pull.timer" in sc_calls
     assert "disable --now gs-watch-liveness.timer" in sc_calls
     assert not (unit_dir / "gs-watch-pull.timer").exists()
+
+    # N5 (R4): do_rollback fails loudly if a timer remains active after disable --now
+    fake_sc_stuck = tmp_path / "fake_systemctl_stuck.sh"
+    fake_sc_stuck.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="ascii")
+    fake_sc_stuck.chmod(0o755)
+    r_rb_stuck = run_fn('do_rollback "$RUN_BACKUP_DIR"', {"W2_SYSTEMCTL_BIN": str(fake_sc_stuck)})
+    assert r_rb_stuck.returncode != 0
+    assert "still active" in r_rb_stuck.stderr
 
     # S3: write_config_file preserves existing w4_enabled=true and custom required_units on re-apply
     cfg_file = etc_dir / "config.json"
@@ -792,6 +807,10 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
 
     assert run_fn(snap_absent).returncode == 0
     (lib_dir / "schema.py").write_text("# broken v2\n", encoding="ascii")
-    assert run_fn('restore_snapshot "$RUN_BACKUP_DIR"').returncode == 0
+    # N5 (R4): failed re-apply (no .absent markers for timers) restores previous files & leaves timers alone
+    fake_sc_log.write_text("", encoding="ascii")
+    r_rb_reapply = run_fn('do_rollback "$RUN_BACKUP_DIR"', {"W2_SYSTEMCTL_BIN": str(fake_sc)})
+    assert r_rb_reapply.returncode == 0, r_rb_reapply.stderr
+    assert "disable --now" not in fake_sc_log.read_text(encoding="ascii")
     assert (lib_dir / "schema.py").read_text(encoding="ascii") == "# v1\n"
 
