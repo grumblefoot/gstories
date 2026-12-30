@@ -1,7 +1,7 @@
 <!-- Plan E step 8, refined for the owner's working model of 2026-12-28. Draft. -->
 # Plan E, step 8: controls on AMDServer (outbound block, monitoring, admin path, recipe)
 
-DRAFT rev 0.12, 2026-12-29 (0.12: Gemini's round 4, then round 5 LGTM with one note applied (loopback counter class, a duplicate removed): the partition made exhaustive, the patched module in P, counting-chain details; 0.11: Gemini's round 3 on seed 0.6: drop counters reached by every drop, hash categories partitioned exactly; 0.10: seed 0.6's answers to Gemini's round 2: update drift by category, hash categories split by owner, drop counters split two ways, the port-8000 check only after aiserver's firewall, H4 checks against the owner's manifest; 0.9: seed 0.5's answers to Gemini's seed review: the weekly update pauses after one unreviewed run, update drift vs triggers in H2, named LAN/tailnet drop counters, more hash categories, heartbeat, outside check after closing the front door, H2 accounts split, all proposed; 0.8: standing approval for the weekly update, owner; 0.7: ROCm packages locked, owner; 0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
+DRAFT rev 0.13, 2026-12-30 (0.13: two narrow edits proposed by the steward chat, Claude-reviewed in its spec rounds, signed off by the royal chat: `gs-update` detects a dropped SSH session by polling its output instead of `--pipe`, download limit 3000 s; the cells' sshd drop-ins in bucket P. 0.12: Gemini's round 4, then round 5 LGTM with one note applied (loopback counter class, a duplicate removed): the partition made exhaustive, the patched module in P, counting-chain details; 0.11: Gemini's round 3 on seed 0.6: drop counters reached by every drop, hash categories partitioned exactly; 0.10: seed 0.6's answers to Gemini's round 2: update drift by category, hash categories split by owner, drop counters split two ways, the port-8000 check only after aiserver's firewall, H4 checks against the owner's manifest; 0.9: seed 0.5's answers to Gemini's seed review: the weekly update pauses after one unreviewed run, update drift vs triggers in H2, named LAN/tailnet drop counters, more hash categories, heartbeat, outside check after closing the front door, H2 accounts split, all proposed; 0.8: standing approval for the weekly update, owner; 0.7: ROCm packages locked, owner; 0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
 and the owner's time-source answer; 0.4: round 2;
 0.3: round 1, all in section 7; 0.2: the owner's answers, section 5). H1's DNS part is already live
 as H1a (section 3). H1 built 2026-12-28 (owner's go; files `amdserver/e8/h1/`, record in
@@ -143,10 +143,13 @@ the engine, another repository) still needs the owner's go.
 It holds a lock (`flock -n`) for its whole run, so two can't overlap, refuses to start unless
 `egress-rules` is active, and traps `INT`, `TERM` and `HUP` to stop the download unit, so a dropped
 SSH session doesn't leave it running. The download runs in the background of the script
-(`systemd-run ... & wait`) so the traps fire at once, with `--pipe` so a closed SSH session is
-noticed even without a terminal, and an `EXIT` trap kills the unit (`systemctl kill -s SIGKILL`):
+(`systemd-run ... & wait`) so the traps fire at once. While it runs, the script checks its own
+output channel every 5 seconds for a hang-up or error (`POLLHUP`/`POLLERR`, rev 0.13, replacing
+`--pipe`: OpenSSH without a terminal sends no `SIGHUP`, and `--pipe` only noticed a closed session
+when output was written), and once more just before the offline install; on a hang-up it kills the
+unit and exits without installing. Both cases, with and without a terminal, are tested, and an `EXIT` trap kills the unit (`systemctl kill -s SIGKILL`):
 
-1. **Download.** `systemd-run --wait --collect -u gs-update-dl.service` with `RuntimeMaxSec=3600`,
+1. **Download.** `systemd-run --wait --collect -u gs-update-dl.service` with `RuntimeMaxSec=3000` (rev 0.13: inside the steward's job time limit),
    `TimeoutStopSec=10s`, `KillMode=control-group` and `NFTSet=` putting the unit's cgroup into the set
    `update_cg` (**no** `PartOf=`: tied to the rules, a rules restart would restart the download; the
    rules service kills it instead), running `dnf upgrade -y --downloadonly` with the same repository
@@ -294,7 +297,8 @@ content is read or sent; only counts and states (E-D4).
     folders** by name (`egress-rules`, `gpu-tune`, `llm-*`, `spm-*`, `sillytavern`, `stfront`, H2's
     own status timer and service, the heat guard, `h1-deadman`, and `tailscaled.service.d/`,
     `user@986.service.d/`, plus any `<unit>.d/` for these); the mask links H1a and H1 made;
-    `/etc/NetworkManager/conf.d/9?-gs-*.conf`; `/etc/dnf/repos.override.d/` and the version lock
+    `/etc/NetworkManager/conf.d/9?-gs-*.conf`; the cells' sshd drop-ins `/etc/ssh/sshd_config.d/20-gsmon.conf`
+    and `25-gsstew.conf` (rev 0.13; the rest of `/etc/ssh/` stays in U); `/etc/dnf/repos.override.d/` and the version lock
     file; `/etc/containers/systemd/` (root Quadlets; none today); `/var/spool/cron/`;
     `/etc/sudoers.d/`; root's and
     `amdserveradmin`'s user units; the `authorized_keys` of every account that is not a service
