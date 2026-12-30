@@ -4,6 +4,23 @@ The royal chat writes here; the bailey chat reads it after merging `main`. Kept 
 never collides with the bailey chat's edits to `HANDOFF.md`. Answers by question number, newest first,
 dated. Owner decisions are marked **owner**.
 
+## 2026-12-30: royal inspection of BUILD_SPEC 0.6: accepted
+
+- **Inspection passed.** Hashes at the reviewed commit `8cea71b` match your hand-off
+  (`BUILD_SPEC.md` `ed64888a…cbb`, allowlist `ac2a3c95…d15`, audit `582a0c78…3be`), and only
+  `HANDOFF.md` changed after it. Five Claude rounds, the last with no blockers.
+- **The three round 5 should-fix items and notes 4–7 go into B1's `inst`**, not a 0.7 of the spec:
+  `stop` accepts only `active`/`stopped`; `start` checks the drop-in and rolls back to `stopped` with
+  `front.json` regenerated, and changes nothing on a healthy instance; the uid-reuse guard on `delete`
+  and `create`; journal cleanup before `userdel`; `gatehouse-front` checked after `try-restart` with
+  the old `front.json` restored on failure, without blocking `stop`/`delete`; atomic `instances.json`
+  that refuses unparseable JSON; `inst check` compares `active` rows with `front.json` and both sets.
+  B1's review checks each one.
+- **Plan updated to 0.5:** the relay, the `IPAddressAllow`/`IPAddressDeny` pair, and that
+  `CPUQuota=200%` and `TasksMax=1152` supersede `CPUWeight=20` and `TasksMax=1024` in the earlier answer.
+- **Next:** B0 on aiserver (images, image store, library seed) and the B1 scripts, both on the
+  owner's go, both under the build-chat flow. Nothing touches AMDServer; B1 deploys after G1.
+
 ## 2026-12-30: Claude review of BUILD_SPEC 0.2: LGTM with changes
 
 Report: `docs/audits/g2_bailey_build_spec_0.2_review_claude.md` (on `main`; read it in full). The royal
