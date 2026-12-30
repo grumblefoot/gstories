@@ -417,6 +417,8 @@ proposed, accepted (with the owner's date) or rejected (with the reason).
 
 ### Generation 1's adaptations (2026-12-20 to 2026-12-29)
 
+Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; marked *(12-29)*.
+
 #### Changing a castle safely
 - The pattern that worked (H1a, H1): a script in the repo with `apply`, `cancel` and `rollback`; a
   5-minute dead-man's switch that rolls back unless cancelled; checks from a **new** SSH session; then
@@ -425,6 +427,18 @@ proposed, accepted (with the owner's date) or rejected (with the reason).
   and tell the household.
 - Check what a change touches before making it (H1a first confirmed every service uses addresses,
   not names).
+- *(12-29)* App updates (SillyTavern 1.20.2): build on aiserver; prove the build equals the running one
+  apart from the release itself (same lockfile bar the version, same `node_modules`, same extension);
+  keep the old code beside the new and back up the data; roll back automatically on failure; test the
+  whole user path through the front door with a probe that prints only status codes.
+- *(12-29)* A label is not a proof: the commit id stored inside a download is text next to the content.
+  Check against something that hashes the content (the pinned git commit, a pinned SHA-256). Same idea
+  as "memory reminds, never authorizes".
+- *(12-29)* Prove the fresh path, not a cached one: an open shared SSH connection would have made B1a's
+  tests pass falsely; H1 checks from a new SSH session for the same reason.
+- *(12-29)* Rollback code is the least-tested code. Twice a script would have stopped before its own
+  rollback (`set -e` inside functions and conditions). The SillyTavern update's automatic rollback has
+  never run for real.
 
 #### Reviews (practice, not rule)
 - Check every reviewer claim on the machine before acting on it. Some found real, live gaps; some
@@ -432,6 +446,8 @@ proposed, accepted (with the owner's date) or rejected (with the reason).
 - Rounds tend to narrow: design, then platform behaviour, then build details. Limiting a late round
   to the increment being built is the owner's call each time.
 - A review that isn't a clean LGTM goes back to the owner first.
+- *(12-29)* Root-touching scripts took two rounds both times (B1a, the SillyTavern update), and every
+  first-round finding was real: plan on two rounds.
 
 #### Found by looking, not by plan
 - Name lookups went through a resolver socket open to every account, past the firewall (closed, H1a).
@@ -446,6 +462,13 @@ proposed, accepted (with the owner's date) or rejected (with the reason).
   one had a swap window (fixed in 0.5).
 - A backup job kept failing for days after its database was stopped.
 - The deny rules `AGENTS.md` described had never been installed; the owner narrowed them to `.env` files (2c).
+- *(12-29)* Updates can quietly undo hardening: the Cockpit upgrade would have reinstalled
+  `cockpit-packagekit` (removed by H1) as a weak dependency. `gs-update` now refuses weak
+  dependencies; a `dnf` run by hand still doesn't (a dnf-wide exclude would close it: proposed).
+- *(12-29)* Facts in drafts go stale fast: B1a's OpenSSH version was wrong a day later, after aiserver
+  moved to Fedora 45. Recheck dated facts before building.
+- *(12-29)* Every AMDServer change that day ran through the password-free key any agent on aiserver
+  can use. The owner gave the go each time, but nothing enforced it: the case for B1a.
 
 #### Routine checks worth keeping
 - After a power cut: boot list (clean or abrupt), failed units, `verify-gpus.sh`, kernel errors,
@@ -453,12 +476,20 @@ proposed, accepted (with the owner's date) or rejected (with the reason).
   failed units, Tailscale, cron, containers.
 - A short load test through the live model (key read into a root-only file, never printed),
   sampling power and temperature.
+- *(12-29)* After a physical move: the power-cut checks, plus the LAN address and wired vs Wi-Fi. A
+  move's first reboot is when every "not yet seen across a reboot" item gets proven.
+- *(12-29)* Logs we may not read: count matches by pattern and compare with earlier boots instead of
+  reading lines (the "4 errors" after the SillyTavern update were the usual one per start). Fits the
+  watcher's numbers-only rule.
 
 #### Working with the owner
 - Plain language first; one question where the answer changes what happens, with a recommendation.
 - Drafts before commits for plans and playbooks; decisions recorded the same day in the plan (memory
   only points to them).
 - Each service is built in its own chat; the royal chat deploys and keeps the controls.
+- *(12-29)* Size the controls to the fleet that exists: one castle got a Titan-key window, not three
+  accounts; the dev box got no self-blocks beyond `.env`.
+- *(12-29)* "Approved" to write and review is not a go to build: stop at the go that was promised.
 
 ## 7. Open questions for the owner
 
