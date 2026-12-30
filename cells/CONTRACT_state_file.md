@@ -1,10 +1,10 @@
 # Contract: Watcher–Steward State File, Update Marks, Baseline Refresh, and Control
 
-Version 0.6 (draft), 2026-12-30 (incorporates Claude D6 Round 4 findings R4-S1, R4-S2, Notes
-5–6). Drafted by the watcher chat (`cells/watcher/SPEC.md`). Must be reviewed by the steward chat
-(`cells/steward/HANDOFF.md`), pass D6 review, and be frozen by the owner as v1.0 before either cell
-writes code that produces or consumes these files. Any change after freeze requires a new version
-reviewed by both chats and approved by the owner.
+Version 0.7 (draft), 2026-12-30 (incorporates Claude D6 Round 5 notes 1–2). Drafted by the watcher
+chat (`cells/watcher/SPEC.md`). Must be reviewed by the steward chat (`cells/steward/HANDOFF.md`),
+pass D6 review, and be frozen by the owner as v1.0 before either cell writes code that produces or
+consumes these files. Any change after freeze requires a new version reviewed by both chats and
+approved by the owner.
 
 Governing documents: Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`), E8 rev
 0.12 (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`), Seed 0.8
@@ -301,14 +301,16 @@ interrupted install, or a planned deployment) and clears update marks. Neither `
      (R3-B1).
    - For every category whose digest in `S.hashes.categories` differs from
      `/var/lib/gs-watch/baselines/amdserver.json`:
-     - **Reject failure markers and failed/missing `s_st_perms` rules (R2-S4, R3-B1, R4-S1):**
+     - **Reject failure markers and failed/missing `s_st_perms` rules (R2-S4, R3-B1, R4-S1, R5 Note 2):**
        `SHA256("NFT_CHECK_FAILED")` or any Bucket-S failure marker
        (`SHA256("S_HASH_FAILED:<cat>")`) can NEVER be accepted as a baseline. For `s_st_perms`,
        each line hash MUST be `SHA256("ST_PERMS_PASS:<rule>")` or `SHA256("ST_PERMS_FAIL:<rule>")`;
-       the refresh accepts `s_st_perms` ONLY if every expected rule is present with its
-       `ST_PERMS_PASS` digest. For a failing S category, display it as unacceptable and offer
-       **partial acceptance** (accepting P and U while leaving that S category unaccepted and its
-       `"stop"` latch intact). For `NFT_CHECK_FAILED`, abort until `egress-rules` is healthy.
+       the refresh tool carries its own fixed list of expected `s_st_perms` rules (NEVER derived
+       from the pulled `detail` file) and accepts `s_st_perms` ONLY if every expected rule is
+       present with its `ST_PERMS_PASS` digest. For a failing S category, display it as
+       unacceptable and offer **partial acceptance** (accepting P and U while leaving that S
+       category unaccepted and its `"stop"` latch intact). For `NFT_CHECK_FAILED`, abort until
+       `egress-rules` is healthy.
      - Otherwise pull `detail <category>`, verify `sha256(raw_detail_bytes) ==
        S.hashes.categories[cat]` (every category, including `p_egress_live`, `u_firewall`, and
        `s_st_perms`, uses the unified `<64-hex>  /<path>` line format with fixed pseudo-paths
@@ -378,12 +380,12 @@ root NEVER writes inside `gs-watch`'s own `data/` directory.
   - `update_gate` stays `"blocked"` and zero `"restart"` actions are emitted.
   - The on-host heat guard (`gs-heat-guard`) and Gatehouse alerts (`WatcherCollector`) are
     **unaffected**.
-- **Removal (R2-S1, R3-S5):** After completing the change (and Interface 3 baseline refresh if
-  files changed), the owner MUST wait until `/var/lib/gs-cells/export/latest_status.json` shows an
-  accepted pull whose own `status.generated_at` (AMDServer's status timestamp) is strictly later
-  than the end of the change and of any refresh before removing `hold.json`, so counter changes
-  from an `egress-rules` restart are absorbed inside the hold window. Otherwise `hold.json` expires
-  automatically after at most 4 hours.
+- **Removal (R2-S1, R3-S5, R5 Note 1):** After completing the change (and Interface 3 baseline
+  refresh if files changed), the owner MUST wait until `/var/lib/gs-cells/export/latest_status.json`
+  shows an accepted pull with `drops.egress_rules_active == true` whose own `status.generated_at`
+  (AMDServer's status timestamp) is strictly later than the end of the change and of any refresh
+  before removing `hold.json`, so counter changes from an `egress-rules` restart are absorbed
+  inside the hold window. Otherwise `hold.json` expires automatically after at most 4 hours.
 - **Schema evolution rule:** Any `status.json` schema addition MUST be deployed to aiserver's
   validator before AMDServer's `gsmon-status` emits it.
 

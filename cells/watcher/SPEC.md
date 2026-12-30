@@ -1,9 +1,9 @@
 # Watcher cell spec (`gs-watch` / `gsmon`)
 
-Version 0.7 (draft), 2026-12-30 (incorporates Claude D6 Round 4 findings R4-S1, R4-S2, Notes 1–6;
-Rounds 1–3 findings; owner decisions on §8 items 1–6; and initial Carbon pre-review fixes). Needs
-final D6 sign-off check (Claude, following `.claude/agents/security-architect.md`) and the owner's
-go before any code is built. Format and wording rules: `docs/specs/README.md`.
+Version 0.8 (draft), 2026-12-30 (incorporates Claude D6 Round 5 finding R5-S1 and Notes 1–2;
+Rounds 1–4 findings; owner decisions on §8 items 1–6; and initial Carbon pre-review fixes). Needs
+final D6 LGTM confirmation (Claude) and the owner's go before any code is built. Format and
+wording rules: `docs/specs/README.md`.
 
 ## 1. Purpose and boundary
 
@@ -53,7 +53,7 @@ regrows the watcher from this repo alone.
     (for Python 3.14 `.venv` + `node_modules`), and armed `forward` chain counter rises latch
     `front_door = "close"` (stricter than E8's alert-only).
 - Seed 0.8 (`docs/plans/drafts/nobility_seed.md`), sections 2a, 2d, 2e, 2f step 6, 4
-- `cells/README.md` and `cells/CONTRACT_state_file.md` (draft v0.6)
+- `cells/README.md` and `cells/CONTRACT_state_file.md` (draft v0.7)
 - Gatehouse: `gatehouse/SPEC.md` (GH-R20, GH-R21, GH-R24), `gatehouse/CONTRACT.md` (section 7)
 
 ## 3. Assets, attackers, and trust boundary
@@ -273,13 +273,13 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       for the next snapshot with `egress_rules_active == true`. This prevents a brief `nft` failure
       during an update from tripping `counter_reset_same_boot` (N → 0) or a false post-recovery
       rise (0 → N), while still catching any real reset once `egress_rules_active` returns `true`.
-    - **Bounded update-overlap guard (R2-B1, R3-S1, Note 1):** A non-null `active_run_started_at`
-      or `installing_since` counts as active ONLY while `0 <= status.generated_at - mark < 10800` s
-      (under 3 hours old) AND `mark <= status.generated_at + 60` s (not more than 60 s in the
-      future). If a mark is `>= 3 hours` old OR `> 60 s` in the future, raise `update_stuck` and
-      stop suppressing latches. Define `update_active` as true when a valid bounded
-      `active_run_started_at` or `installing_since` is present in either `T_prev` or `T_now`, OR
-      when `[T_prev, T_now]` overlaps `[run_started_at, run_finished_at]`.
+    - **Bounded update-overlap guard (R2-B1, R3-S1, R5-S1):** A non-null `active_run_started_at`
+      or `installing_since` counts as active ONLY while
+      `-60 <= status.generated_at - mark < 10800` s (at most 60 s in the future and under 3 hours
+      old). If a mark is `>= 10800` s old OR `> 60` s ahead of `status.generated_at`, raise
+      `update_stuck` and stop suppressing latches. Define `update_active` as true when a valid
+      bounded `active_run_started_at` or `installing_since` is present in either `T_prev` or
+      `T_now`, OR when `[T_prev, T_now]` overlaps `[run_started_at, run_finished_at]`.
     - **`drop_other` and `forward` evaluated independently:** Compare each counter with the last
       good snapshot (`egress_rules_active == true`):
       - For `drop_other`: if it rose while `update_active` is true, raise `drop_other_during_update`
@@ -625,7 +625,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 | W-C4 | W-R6, W-R8 | An oversize (>16 KB) or malformed `status.json` (or missing hash category after W4) is refused with a fixed-code alert (no raw exception text) and latches `front_door = "close"`; a hung/garbage `spm` user D-Bus clamps cleanly to `spm-postgres` `failed` without poisoning `status.json`. |
 | W-C5 | W-R2, W-R6 | `sshd -T -C user=gsmon,addr=<aiserver>` and `user=amdserveradmin,addr=<aiserver>` both show expected settings; `gsmon` from any other address is refused; `ssh gsmon@ 'id'`, shell, TCP/streamlocal forward, and unknown commands return 0 bytes and non-zero exit; `gsmon` has no `sudo`, no `systemd-journal`, and zero outbound/loopback access. |
 | W-C6 | W-R12 | With a lowered test limit, `gs-heat-guard` writes `/var/lib/gsmon/heat-trip` first, then stops `llm-chat@*.service`; the unit stays stopped after a reboot (`AssertPathExists=!`); `llm-switch.sh` refuses at the top and reports the trip until the owner removes the trip file; `state.json` does NOT emit `"restart"` for `llm-chat` while tripped; an unreadable sensor sample does not reset the 60 s counter; a hung guard triggers `heat_guard_stale`. |
-| W-C7 | W-R8 | A reboot with non-zero drops immediately after raises an alert; a counter decreasing with the same `boot_id` raises `counter_reset_same_boot` (and latches `front_door = "close"` when armed); a `drop_other` rise overlapping an active or finished `gs-update` run alerts `drop_other_during_update` without latching; a brief `egress_rules_active == false` during `update_active` skips counter comparisons and resumes against the last good snapshot without false `counter_reset_same_boot` or post-recovery rise (R4-S2); an update mark `>= 3 h` old or `> 60 s` in the future raises `update_stuck` and stops suppressing latches (Notes 1–2). |
+| W-C7 | W-R8 | A reboot with non-zero drops immediately after raises an alert; a counter decreasing with the same `boot_id` raises `counter_reset_same_boot` (and latches `front_door = "close"` when armed); a `drop_other` rise overlapping an active or finished `gs-update` run alerts `drop_other_during_update` without latching; a brief `egress_rules_active == false` during `update_active` skips counter comparisons and resumes against the last good snapshot without false `counter_reset_same_boot` or post-recovery rise (R4-S2); an update mark 30 s ahead of `status.generated_at` counts as active (R5-S1), while a mark `>= 10800` s old or `> 60` s ahead raises `update_stuck` and stops suppressing latches. |
 | W-C8 | W-R9 | ntfy refuses reads and publishes without valid tokens (`401`/`403`); web UI disabled; `ss -tlnp` shows listening TCP socket ONLY on `<tailnet_ip>:2586` (no loopback listener, 0 SELinux AVCs); `gs-watch` publishes via `/run/gs-ntfy/ntfy.sock` (`2750` `tmpfiles.d`) while `osmon` gets `EACCES`; flooding bad tokens as `osmon` does NOT block alerts reaching the phone; non-200 publish queues and retries. |
 | W-C9 | W-R1, W-R3, W-R15 | As `osmon`: reading `gs-watch`'s key, ntfy token/socket, logs, mirror, or state fails; writing `/var/lib/gs-cells/watcher-state/state.json` or `/var/lib/gs-cells/export/` fails; reading `/var/lib/gs-cells/export/latest_status.json` succeeds. As `gs-watch`: writing `/usr/local/lib/gs-watch/`, `/etc/gs-watch/`, `/var/lib/gs-watch/baselines/`, `/var/lib/gs-watch/control/`, or renaming `baselines/` fails. As `gs-steward`: reading a freshly atomically-replaced `state.json` succeeds (`2750` setgid). |
 | W-C10 | W-R7, W-R8 | A week of status snapshots stays under a few MB; journald caps and `su`-scoped logrotate configs pass `logrotate --debug` without errors. |
@@ -695,6 +695,10 @@ churn in `.claude/settings.local.json` or `~/.local/bin/`):
 
 ## 10. Changelog
 
+- `0.8` (2026-12-30): Folded in Claude D6 Round 5 finding R5-S1 and Notes 1–2
+  (`docs/audits/watcher_spec_review_claude_r5.md`): fixed `-60 <= status.generated_at - mark <
+  10800` bound + 30 s test in W-C7 (R5-S1); required `egress_rules_active == true` on hold-release
+  pull (Note 1); fixed expected `s_st_perms` rule list owned by refresh tool (Note 2).
 - `0.7` (2026-12-30): Folded in Claude D6 Round 4 findings
   (`docs/audits/watcher_spec_review_claude_r4.md`, R4-S1, R4-S2, Notes 1–6): explicit
   `SHA256("ST_PERMS_PASS:<rule>")` / `SHA256("ST_PERMS_FAIL:<rule>")` digests + missing-rule check
