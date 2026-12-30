@@ -1,11 +1,12 @@
 # Contract: Watcher–Steward State File, Update Marks, Baseline Refresh, and Control
 
-Version 0.8 (draft), 2026-12-30 (incorporates Steward contract review M1–M8 from
-`docs/audits/contract_state_file_0.7_review_steward.md` and E8 rev 0.13). Drafted by the watcher
-chat (`nobility/watcher/SPEC.md`). Must pass Claude's review of v0.8 changes, Steward confirmation,
-and be frozen by the owner as v1.0 before either cell writes code that produces or consumes these
-files. Any change after freeze requires a new version reviewed by both chats and approved by the
-owner.
+Version 0.9 (draft), 2026-12-30 (addresses royal D6 review S1–S7 and notes N1–N10 from
+`docs/audits/contract_state_file_0.8_review_claude.md`). Drafted by the watcher
+chat (`nobility/watcher/SPEC.md`). Must pass Claude's review of v0.9 changes, Steward confirmation,
+and be frozen by the owner as v1.0 (together with a golden `state.json` examples fixture modeled on
+`gatehouse/contract/examples.json`; N9) before either cell writes code that produces or consumes
+these files. Any change after freeze requires a new version reviewed by both chats and approved by
+the owner.
 
 Governing documents: Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`), E8 rev
 0.13 (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`), Seed 0.8
@@ -22,9 +23,11 @@ Governing documents: Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin
 - **Atomic writes:** Every writer creates a temporary file in the same directory with `O_CREAT |
   O_EXCL | O_NOFOLLOW`, writes full bytes, `fsync`s the file, atomically `rename`s it into place,
   and `fsync`s the parent directory.
-- **Safe reads:** Every reader opens with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, verifies `S_ISREG`
-  via `fstat`, verifies file ownership and permissions (not group- or world-writable beyond what
-  this contract specifies), and enforces the hard byte cap before parsing.
+- **Safe reads (S6):** Every reader opens with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC`,
+  verifies `S_ISREG` via `fstat`, verifies the exact file ownership, permissions, and link count
+  required by each interface (for Interface 1 `state.json`: `uid == gs-watch`, `gid == gs-steward`,
+  `(st_mode & 0o7777) == 0o640`, and `st_nlink == 1`), and enforces the hard byte cap before
+  parsing.
 - **Fail closed:** Any missing, unreadable, symlinked, oversize, malformed, or stale file causes the
   consumer to take **no update and no action**.
 
@@ -45,10 +48,15 @@ it before any scheduled update or action.
 
 `gs-watch` MUST NOT be in group `gs-steward` (the setgid `2750` directory supplies the shared
 group on `state.json`). Before atomic `rename` into `/var/lib/gs-cells/watcher-state/state.json`,
-`gs-watch` MUST explicitly `chmod 0640` the temporary file (M2: default `0022` umask would produce
-`0644`, which the steward's `(st_mode & 0o027) == 0` check rejects, failing closed permanently).
-`osmon` MUST NOT be in group `gs-watch` or `gs-steward`, and MUST NOT be able to read or write
-anything inside `/var/lib/gs-cells/watcher-state/`.
+`gs-watch` MUST call `fchmod(fd, 0o640)` on the open temporary file descriptor (M2: default `0022`
+umask would produce `0644`, which the steward rejects) and then `fstat(fd)` to verify
+`st_gid == gs-steward` (S6: setgid inheritance fails silently if someone `chmod`s the directory). If
+that `fstat` check fails, `gs-watch` MUST NOT rename the file and MUST raise alert
+`state_file_perm_bad`. The steward's reader MUST enforce the exact predicate: open with
+`O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC`, `S_ISREG`, `uid == gs-watch`,
+`gid == gs-steward`, `(st_mode & 0o7777) == 0o640`, and `st_nlink == 1` (S6). `osmon` MUST NOT be
+in group `gs-watch` or `gs-steward`, and MUST NOT be able to read or write anything inside
+`/var/lib/gs-cells/watcher-state/`.
 
 ### 1.2 Size cap and freshness
 
@@ -68,11 +76,11 @@ All top-level fields are required; no extra fields are permitted.
 |---|---|---|---|
 | `version` | int | `1` | Contract schema version |
 | `generated_at` | string | UTC `YYYY-MM-DDThh:mm:ssZ` | Time on aiserver when the watcher wrote this file |
-| `source_status_at` | string \| null | UTC or `null` | AMDServer's `status.json` `generated_at` snapshot timestamp (never aiserver's `state.json` write time; M8), or `null` if the last pull failed or was stale/invalid |
-| `boot_id` | string \| null | `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` or `null` | AMDServer's current `boot_id` from `status.json`, or `null` if no valid pull |
-| `update_gate` | string | `"clear"` \| `"blocked"` | `"clear"` ONLY when the last pull succeeded and is fresh, no hold is active, zero blocking alerts/triggers/latches are open (contained `drop_service` summaries and `kernel_mcast` alerts do NOT block `update_gate`), and `unreviewed_on_castle` is `false`. Otherwise `"blocked"` |
+| `source_status_at` | string \| null | UTC or `null` | AMDServer's `status.json` `generated_at` snapshot timestamp (never aiserver's `state.json` write time; M8), or `null` if the last pull failed or was stale/invalid. Cross-field invariants (N4, steward MUST reject violations): non-null iff `boot_id` is non-null; when non-null, `source_status_at <= generated_at + 60`; when `null`, `update_gate == "blocked"`, `unreviewed_on_castle == true`, and `unit_actions` contains zero `"restart"` entries |
+| `boot_id` | string \| null | `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` or `null` | AMDServer's current `boot_id` from `status.json`, or `null` if no valid pull (non-null iff `source_status_at` is non-null; N4) |
+| `update_gate` | string | `"clear"` \| `"blocked"` | `"clear"` ONLY when the last pull succeeded and is fresh, no hold is active, zero blocking alerts/triggers/latches are open (non-blocking alerts that do NOT block `update_gate`: contained `drop_service` summaries, `kernel_mcast`, and `steward_update_overdue`; S1), and `unreviewed_on_castle` is `false`. Otherwise `"blocked"` |
 | `unreviewed_on_castle` | bool | `true` \| `false` | Mirrors whether `/var/lib/gs-update/unreviewed` OR `/var/lib/gs-update/installing` exists on AMDServer (`true` if pull failed or unknown) |
-| `front_door` | string | `"normal"` \| `"close"` | `"close"` when any armed host-level trigger (seed 2d) is active **outside a valid hold and outside the `update_active` exemptions (W-R8)** OR already latched; `"normal"` otherwise |
+| `front_door` | string | `"normal"` \| `"close"` | `"close"` when any armed host-level trigger (seed 2d) or an `s_stfront` mismatch (N5) is active **outside a valid hold and outside the `update_active` exemptions (W-R8)** OR already latched; `"normal"` otherwise |
 | `front_door_reason` | string \| null | Fixed enum below when `front_door == "close"`; `null` when `"normal"` | Audit/logging code for why `front_door` is `"close"`; steward acts solely on `front_door == "close"` |
 | `unit_actions` | object | Map of `<unit_key>` → `"stop"` \| `"restart"` (may be `{}`) | Contained-in-place unit actions requested by the watcher |
 
@@ -121,12 +129,18 @@ All top-level fields are required; no extra fields are permitted.
      fresh `state.json` (`generated_at = now`, `source_status_at = null`, `update_gate = "blocked"`,
      `unreviewed_on_castle = true`, preserving any latched `front_door` and `"stop"` actions, and
      emitting zero `"restart"` actions).
-  5. Otherwise, `"restart"` is emitted ONLY when a listed stack unit reports `active` equal to
-     `"failed"` or `"inactive"` on **two consecutive fresh, valid pulls** (never on `"activating"`,
+  5. Otherwise, `"restart"` is emitted ONLY for listed stack units that are **also in
+     `required_units`** (`/etc/gs-watch/config.json`; S4) and report `active` equal to `"failed"`
+     or `"inactive"` on **two consecutive fresh, valid pulls** (never on `"activating"`,
      `"reloading"`, or a single transient pull). Once `front_door` is unlatched via Interface 4
-     **and** the owner has cleared `/var/lib/gs-front/closed` on AMDServer (M3), this rule allows
-     the steward to restart `stfront` if it remains `"inactive"` across two fresh pulls (or the
-     owner restarts it directly).
+     **and** the owner has cleared `/var/lib/gs-front/closed` on AMDServer (M3, S3), this rule
+     allows the steward to restart `stfront` if it is in `required_units` and remains `"inactive"`
+     across two fresh pulls (or the owner restarts it directly).
+     - **Owner hand-stop procedure (S4):** To close the front door intentionally by hand without
+       automation reopening it, the owner runs `/usr/local/sbin/gs-stop-front` as root on
+       AMDServer; it writes `/var/lib/gs-front/closed` so `front_closed == true` suppresses
+       `stfront` restarts persistently. To keep any other unit stopped by hand, place an Interface
+       4 hold (up to 4 h) or remove that unit from `required_units`.
 
 #### Allowed `unit_actions` keys and values (M1, M7)
 
@@ -134,21 +148,26 @@ All top-level fields are required; no extra fields are permitted.
   Decision 1):
   `"stfront"`, `"sillytavern"`, `"spm-proxy"`, `"spm-engine"`, `"llm-chat"`, `"llm-embed"`.
   - **Excluded / never allowed:** `"spm-postgres"` (stays manual; rootless user Quadlet under `spm`
-    D-Bus), `"egress-rules"`, `"tailscaled"`, `"sshd"`, `"gpu-tune"`, `"gs-heat-guard"`,
-    `"gsmon-status"`, `"gsmon-hash"`.
+    D-Bus — accepted that an `s_spm` mismatch leaves Postgres running until the owner stops it by
+    hand per the `s_spm` runbook; N10), `"egress-rules"`, `"tailscaled"`, `"sshd"`, `"gpu-tune"`,
+    `"gs-heat-guard"`, `"gsmon-status"`, `"gsmon-hash"`.
   - **`"stfront"` action restriction (M1):** `"stfront"` is valid in `unit_actions` ONLY with value
     `"restart"`, NEVER `"stop"`. Closing `stfront` goes exclusively through `front_door == "close"`
     → `gs-stop-front`.
-  - Note: symbolic names carry no `@` parameters or paths; the steward's fixed wrapper on AMDServer
-    maps `"llm-chat"` to the active chat unit.
+  - Note (S5): symbolic names carry no `@` parameters or paths; everywhere across the watcher
+    (`gsmon-status`), `gs-update` (§2.3), and the steward's `gs-svc` wrapper (ST-R6), `"llm-chat"`
+    maps to the **active `llm-chat@*` instance** (falling back to `llm-chat@hauhau.service` if none
+    is active).
 - **Values:**
   - `"stop"` — contained-in-place fault (e.g., bucket S hash or permission mismatch) for any listed
     key other than `"stfront"`. Steward invokes its `gs-stop` wrapper for that unit.
-  - `"restart"` — listed unit is `"failed"` or `"inactive"` on two consecutive fresh pulls (and not
-    suppressed by the precedence rules above). Steward invokes its `gs-restart` wrapper subject to
-    its own local restart count and 24-hour cooldown (1 restart per 24 h; steward never trusts
-    watcher counts). When a unit hits the 24-hour restart limit, the steward invokes `gs-stop` so a
-    broken unit with `Restart=on-failure` stays stopped until the owner intervenes (M7).
+  - `"restart"` — listed unit (in `required_units`; S4) is `"failed"` or `"inactive"` on two
+    consecutive fresh pulls (and not suppressed by the precedence rules above). Steward invokes its
+    `gs-restart` wrapper subject to its own local restart count and 24-hour cooldown (1 restart per
+    24 h; steward never trusts watcher counts). When a unit hits the 24-hour restart limit, the
+    steward invokes `gs-stop` so a broken unit with `Restart=on-failure` stays stopped until the
+    owner intervenes (M7) — **except `stfront`: at the limit, no action** (`gs-svc` refuses
+    `stop stfront` with exit `64`; the required-unit alert covers it; S5).
 
 ### 1.4 Example
 
@@ -230,12 +249,13 @@ or `/var/lib/gs-front/closed`.
     remove `/var/lib/gs-update/installing` without creating `unreviewed`.
   - `gs-update` may ONLY remove `installing` (never `unreviewed`), and only after `unreviewed` is
     on disk or `ok_none` is confirmed.
-- **Post-install hash sync (M8):** Immediately after writing `last-run.json` and removing
-  `installing`, remove `/run/gs-update.running` first, then restart `gsmon-hash.service` and
-  `gsmon-status.service` **independently** (never chained under `set -e`) whenever each unit
-  exists, each bounded with `timeout 120 systemctl restart <unit> || log "..."` so a missing or
-  failing `gsmon-hash` (e.g. W1 before W4) never skips `gsmon-status` or aborts `gs-update` before
-  it prints its stdout status word.
+- **Post-install hash sync (M8, N1):** For `ok_installed` and `failed_install` (matching steward
+  ST-R9; running it after `ok_none` is also harmless), immediately after writing `last-run.json`
+  and removing `installing`, remove `/run/gs-update.running` first, then restart
+  `gsmon-hash.service` and `gsmon-status.service` **independently** (never chained under `set -e`)
+  whenever each unit exists, each bounded with `timeout 120 systemctl restart <unit> || log "..."`
+  so a missing or failing `gsmon-hash` (e.g. W1 before W4) never skips `gsmon-status` or aborts
+  `gs-update` before it prints its stdout status word.
 - **Schema for `/var/lib/gs-update/unreviewed` (`version: 1`, max `65536` bytes):**
 
 | Field | Type | Format / Rule |
@@ -251,6 +271,9 @@ or `/var/lib/gs-front/closed`.
 
 - **When written:** Atomically updated by `gs-update` ONLY while holding `/run/gs-update.lock`, at
   the end of an executed non-download-only run (never on `REFUSED_LOCKED` or `REFUSED_UNREVIEWED`).
+  *Accepted operational note (N6):* `refused_egress_inactive` and `failed_*` rewrite
+  `last-run.json` with `needs_reboot = false`, which may overwrite an unhandled `needs_reboot =
+  true` from an earlier run; accepted as operational rather than security-relevant.
 - **Fail-closed read & owner recovery:** If `last-run.json` exists on disk and is malformed or
   unreadable, `gsmon-status` MUST set `update.unreviewed = true` and `update.last_result = null` so
   updates stay paused. The owner clears a malformed `last-run.json` by removing it during an
@@ -267,7 +290,7 @@ or `/var/lib/gs-front/closed`.
 | `packages_count` | int | Non-negative integer (`0` if nothing installed) |
 | `reboot_or_restart_waiting` | bool | `true` if `needs_reboot` is `true` OR `services_waiting_count > 0` |
 | `needs_reboot` | bool | `true` if offline `dnf -C --repo=fedora --repo=updates needs-restarting` exits non-zero (M4: NEVER bare `dnf needs-restarting`, which refreshes repos over the network and trips `drop_other`; `-r` is a DNF4 no-op on dnf5) |
-| `services_waiting_count` | int | Non-negative integer: non-empty line count from offline `dnf -C --repo=fedora --repo=updates needs-restarting -s` (treating non-zero `rc` with empty output as `>= 1`) PLUS count of active hand-written stack unit cgroups (`stfront`, `sillytavern`, `spm-proxy`, `spm-engine`, `llm-chat@hauhau`, `llm-embed`) whose `/proc/<pid>/maps` reference `(deleted)` files under `/usr/` (M4) |
+| `services_waiting_count` | int | Non-negative integer: non-empty line count from offline `dnf -C --repo=fedora --repo=updates needs-restarting -s` (treating non-zero `rc` with empty output as `>= 1`) PLUS count of active hand-written stack unit cgroups (`stfront`, `sillytavern`, `spm-proxy`, `spm-engine`, the active `llm-chat@*` instance — falling back to `llm-chat@hauhau` if none is active — and `llm-embed`; S5) whose `/proc/<pid>/maps` reference `(deleted)` files under `/usr/` (M4) |
 
 ### 2.4 How the package list reaches the owner and silent-steward alerts (M7)
 
@@ -277,10 +300,24 @@ or `/var/lib/gs-front/closed`.
   names).
 - When `last_result == "ok_installed"`, the watcher sends a fixed-word ntfy alert including
   `packages_count` and `reboot_or_restart_waiting`.
-- **Silent-steward alerts (M7):** The watcher alerts if (a) `last-run.json` has not been updated
-  for `> 8 days` while `update_gate == "clear"` (`steward_update_overdue`), or (b) `stfront` is
-  still `active` one pull after `front_door == "close"` was latched
-  (`containment_stfront_still_up`).
+- **Silent-steward and containment alerts (M7, S1, S2):**
+  - `steward_update_overdue` (**non-blocking**: listed with `drop_service`/`kernel_mcast` so it
+    never blocks `update_gate` or flaps; S1): armed by a root-owned `steward_armed_at` (UTC
+    timestamp, or `null` before S4 is active) in `/etc/gs-watch/config.json`. Fires when
+    `steward_armed_at` is non-null, `max(update.run_finished_at, steward_armed_at)` is more than 8
+    days (`> 691200` s) before `status.generated_at` (a `null` `update.run_finished_at` counts as
+    old), AND `update_gate` has been `"clear"` without a break for at least 7 days (`>= 604800` s,
+    tracked via `gate_clear_since` in `/var/lib/gs-watch/data/`). *Runbook note:* this alert is
+    also the only way the owner learns of a stuck aiserver-side `/var/lib/gs-steward/unreviewed`
+    mark, which `gs-watch` cannot see.
+  - `containment_stfront_still_up` (S2): fires if `front_door == "close"` was latched and
+    `units["stfront"].active ∈ {"active", "activating", "reloading", "deactivating"}` on the first
+    fresh pull whose `status.generated_at` is `> 60` s after the emit time.
+  - `containment_unit_still_up unit=<key>` (S2): fires if `unit_actions[key] == "stop"` was emitted
+    and `units[key].active ∈ {"active", "activating", "reloading", "deactivating"}` on the first
+    fresh pull whose `status.generated_at` is `> 60` s after the emit time.
+  - `containment_mark_missing` (S2): fires if `front_door == "close"` was latched and
+    `front_closed == false` on that same pull (`status.generated_at` `> 60` s after the emit time).
 - The root status writer copies the validated NEVRA lines from `/var/lib/gs-update/unreviewed` to
   `/var/lib/gsmon/detail/update_packages.txt` (`root:gsmon 0640`, max 64 KB).
 - The owner reads the package list through the owner-only `detail update_packages` pull (or inside
@@ -307,6 +344,9 @@ journal (`logger -t gs-update`).
 | `FAILED_CG_NOT_EMPTY` | `79` | `update_cg` did not empty after download; nothing installed |
 | `FAILED_INSTALL` | `80` | Offline `dnf upgrade` exited non-zero (`unreviewed` written defensively) |
 
+*Note (N8):* Exit codes `77`/`78`/`79` have different meanings for `gs-update` and `gs-svc`; the
+steward's restart-counter refund rule applies to `gs-svc` only.
+
 ---
 
 ## Interface 3: The owner's baseline refresh (owner-only path)
@@ -321,7 +361,9 @@ interrupted install, or a planned deployment) and clears update marks. Neither `
   together with an owner-opened Titan SSH window to AMDServer.
 - **After `gs-run` (B1 steps 4–5):** run by the owner at the `osmonadmin` console via
   `sudo gs-run refresh-baseline` (for aiserver-side baselines, steward mark, and unlatch) and
-  `gs-run refresh-castle-mark` (for AMDServer's hash trigger and mark removal over Titan SSH).
+  `gs-run refresh-castle-mark` (for AMDServer's hash trigger, update mark removal, and — when
+  explicitly reopening a closed front door per §4.3 — `/var/lib/gs-front/closed` removal over
+  Titan SSH, or via a dedicated `gs-run reopen-front`; S3).
 
 ### 3.2 Exact order of steps (R2-B2, R2-S4, R3-B1, R3-S1, Note 5)
 
@@ -334,7 +376,9 @@ interrupted install, or a planned deployment) and clears update marks. Neither `
      instruct the owner to finish or undo the interrupted package transaction first, and wait for
      confirmation before proceeding.
    - Record AMDServer's current UTC time (`T_refresh`), then run
-     `systemctl restart gsmon-hash.service && systemctl restart gsmon-status.service` on AMDServer.
+     `systemctl restart gsmon-hash.service && systemctl restart gsmon-status.service` on AMDServer
+     (N2: these MUST stay chained here so the refresh stops if hashing fails — unlike §2.2's
+     independent post-install restarts).
    - Pull and save **one** `status.json` snapshot in memory (`S`), and verify
      `S.hashes.generated_at >= T_refresh` (where `hashes.generated_at` is recorded *before* the
      first hashed file is read). This guarantees fresh post-change digests for updates, interrupted
@@ -376,9 +420,15 @@ interrupted install, or a planned deployment) and clears update marks. Neither `
 6. **Optional unlatch:** If the owner accepted clearing hash-trigger latches in step 2, write ONLY
    the matching latch IDs to `/var/lib/gs-watch/control/unlatch.json` (Interface 4, merging with
    any unprocessed `unlatch.json`).
-7. **Record:** Append a numbers-only audit entry (timestamp, baseline SHA-256, `packages_count`) to
-   the owner's run log (`/var/log/gs-run/` once `gs-run` exists; `/root/run/refresh-baseline.log`
-   until then).
+7. **Optional front-door reopen (S3):** Only when the owner is explicitly reopening a closed front
+   door, follow the exact order in §4.3: after `unlatch.json` has been processed and
+   `/var/lib/gs-cells/export/latest_status.json` shows no `fd:*` latch, remove
+   `/var/lib/gs-front/closed` on AMDServer (via `gs-run refresh-castle-mark` / `gs-run
+   reopen-front` once B1 steps 4–5 exist, or via the owner's root route / Titan SSH window until
+   then) and start `stfront` (or wait two fresh pulls).
+8. **Record:** Append a numbers-only audit entry (timestamp, baseline SHA-256, `packages_count`,
+   and whether `front_closed` was cleared) to the owner's run log (`/var/log/gs-run/` once
+   `gs-run` exists; `/root/run/refresh-baseline.log` until then).
 
 ### 3.3 Ordering and failure invariants
 
@@ -454,16 +504,27 @@ root NEVER writes inside `gs-watch`'s own `data/` directory.
   `issued_at` is newer than the last processed `issued_at` in `data/latches.json`, `gs-watch`
   removes ONLY the matching `latch_id` entries from `data/latches.json`, records `issued_at`, and
   re-evaluates `state.json`. Unlatching all `fd:*` latches returns `front_door` to `"normal"` (if
-  no trigger is still active). To actually reopen `stfront` after a front-door close, the owner
-  MUST ALSO remove `/var/lib/gs-front/closed` on AMDServer (M3: `stfront.service` has
-  `AssertPathExists=!/var/lib/gs-front/closed`, and the watcher suppresses `unit_actions["stfront"]
-  = "restart"` while `front_closed == true`).
+  no trigger is still active).
+- **Exact order to reopen the front door (M3, S3):** Because `stfront.service` has
+  `AssertPathExists=!/var/lib/gs-front/closed` and the steward re-invokes `gs-stop-front` on every
+  new `generated_at` while `front_door == "close"`, removing the mark before the unlatch propagates
+  causes the steward to stop `stfront` and rewrite the mark. Follow this exact order:
+  1. Write `unlatch.json` clearing all `fd:*` latch IDs.
+  2. Wait until `/var/lib/gs-cells/export/latest_status.json` shows no `fd:*` latch (so `state.json`
+     now reports `front_door == "normal"`).
+  3. Remove `/var/lib/gs-front/closed` as root on AMDServer (Interface 3 step 7: `gs-run
+     refresh-castle-mark` / `gs-run reopen-front`, or the root route / Titan SSH window before B1
+     steps 4–5; numbers-only logging).
+  4. Start `stfront` (`systemctl start stfront.service`), or wait for two fresh pulls (if `stfront`
+     is in `required_units`).
 
 ---
 
 ## Status before freeze
 
-All eight mismatches (`M1`–`M8`) from the steward's review
-(`docs/audits/contract_state_file_0.7_review_steward.md`) are resolved in v0.8. Pending: Claude
-review of v0.8 changes, steward confirmation, and owner freeze as **v1.0** before W7 or S4 code is
-written.
+All eight mismatches (`M1`–`M8`) from the steward's review and all seven should-fix items
+(`S1`–`S7`) plus text notes (`N1`–`N10`) from the royal D6 review
+(`docs/audits/contract_state_file_0.8_review_claude.md`) are addressed in v0.9. Pending: fresh
+`claude-goldfish` review of v0.9 / SPEC v0.10 to a clean LGTM, steward confirmation, and owner
+freeze as **v1.0** (together with golden `state.json` valid/invalid examples modeled on
+`gatehouse/contract/examples.json`; N9) before W7 or S4 code is written.
