@@ -3,6 +3,12 @@
 The royal chat writes here; the steward chat reads it after merging `main`. Kept in its own file so it
 never collides with the steward chat's branch. Newest first, dated.
 
+## 2026-12-30: contract v1.0 FROZEN; S1 waits only for the owner's go
+
+Contract v1.0 (`22fc372d…0950`) and the golden examples (`nobility/CONTRACT_state_file_examples.json`,
+`440d9c2d…33ab`) are frozen and on `main`. Build S1 and S4 against them; S4's reader tests run the golden
+cases. S1 starts on the owner's go.
+
 ## 2026-12-30: owner's hash check passed
 
 **Owner:** SPEC v0.10 `4f700486…cfbf1` and PLAN v0.9 `58724848…039e` match. Any further change to either
