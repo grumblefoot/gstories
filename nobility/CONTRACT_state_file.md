@@ -1,7 +1,9 @@
 # Contract: Watcher–Steward State File, Update Marks, Baseline Refresh, and Control
 
-Version 0.9 (draft), 2026-12-30 (addresses royal D6 review S1–S7 and notes N1–N10 from
-`docs/audits/contract_state_file_0.8_review_claude.md`). Drafted by the watcher
+Version 0.9 (draft, Round 3), 2026-12-30 (addresses royal D6 review S1–S7 and notes N1–N10 from
+`docs/audits/contract_state_file_0.8_review_claude.md`, Round 1 findings F1–F4 and N-a–N-g from
+`docs/audits/contract_state_file_0.9_r1_claude.md`, and Round 2 findings R2-1–R2-2 and N1–N8 from
+`docs/audits/contract_state_file_0.9_r2_claude.md`). Drafted by the watcher
 chat (`nobility/watcher/SPEC.md`). Must pass Claude's review of v0.9 changes, Steward confirmation,
 and be frozen by the owner as v1.0 (together with a golden `state.json` examples fixture modeled on
 `gatehouse/contract/examples.json`; N9) before either cell writes code that produces or consumes
@@ -47,21 +49,24 @@ it before any scheduled update or action.
 | `/var/lib/gs-cells/watcher-state/state.json` | `gs-watch:gs-steward` | `0640` | The state file |
 
 `gs-watch` MUST NOT be in group `gs-steward` (the setgid `2750` directory supplies the shared
-group on `state.json`). Before atomic `rename` into `/var/lib/gs-cells/watcher-state/state.json`,
-`gs-watch` MUST validate the serialized bytes against the strict contract validator (raising fixed
-alert `state_file_schema_invalid` and aborting on failure; N-c), call `fchmod(fd, 0o640)` on the
-open temporary file descriptor (M2: default `0022` umask would produce `0644`, which the steward
-rejects), and then call `fstat(fd)` to verify `st_gid == gs-steward` (S6: setgid inheritance fails
-silently if someone `chmod`s the directory). On any validation, `fchmod`, `fstat`, or write
-failure, `gs-watch` MUST unlink the temporary file (so a leftover file never breaks `O_EXCL` on
-later cycles; N-c), MUST NOT rename it, and MUST raise the corresponding fixed alert
-(`state_file_schema_invalid` or `state_file_perm_bad`). `gs-watch` MUST rename `state.json`
-**before** updating `/var/lib/gs-cells/export/latest_status.json`, and the export MUST show a latch
-as cleared ONLY if that `state.json` rename succeeded (N-b). The steward's reader MUST enforce the
-exact predicate: open with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC`, `S_ISREG`,
-`uid == gs-watch`, `gid == gs-steward`, `(st_mode & 0o7777) == 0o640`, and `st_nlink == 1` (S6).
-`osmon` MUST NOT be in group `gs-watch` or `gs-steward`, and MUST NOT be able to read or write
-anything inside `/var/lib/gs-cells/watcher-state/`.
+group on `state.json`). Before creating the temporary file (`.state.json.tmp`) with
+`O_CREAT | O_EXCL | O_NOFOLLOW`, `gs-watch` MUST unlink any stale leftover `.state.json.tmp` from
+a previously killed run (safe because only `gs-watch` can write inside
+`/var/lib/gs-cells/watcher-state/`; R2-1). Before atomic `rename` into
+`/var/lib/gs-cells/watcher-state/state.json`, `gs-watch` MUST validate the serialized bytes against
+the strict contract validator (raising fixed alert `state_file_schema_invalid` and aborting on
+failure; N-c), call `fchmod(fd, 0o640)` on the open temporary file descriptor (M2: default `0022`
+umask would produce `0644`, which the steward rejects), and then call `fstat(fd)` to verify
+`st_gid == gs-steward` (S6: setgid inheritance fails silently if someone `chmod`s the directory). On
+any validation, `fchmod`, `fstat`, or write failure, `gs-watch` MUST unlink the temporary file,
+MUST NOT rename it, and MUST raise the corresponding fixed alert (`state_file_schema_invalid` or
+`state_file_perm_bad`). `gs-watch` MUST rename `state.json` **before** updating
+`/var/lib/gs-cells/export/latest_status.json`, and the export MUST show a latch as cleared ONLY if
+that `state.json` rename succeeded (N-b). The steward's reader MUST enforce the exact predicate:
+open with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC`, `S_ISREG`, `uid == gs-watch`,
+`gid == gs-steward`, `(st_mode & 0o7777) == 0o640`, and `st_nlink == 1` (S6). `osmon` MUST NOT be
+in group `gs-watch` or `gs-steward`, and MUST NOT be able to read or write anything inside
+`/var/lib/gs-cells/watcher-state/`.
 
 ### 1.2 Size cap and freshness
 
@@ -110,22 +115,24 @@ All top-level fields are required; no extra fields are permitted.
   lowercase `latch_id`, and `update_gate = "blocked"`) in persistent local state across all
   subsequent pull cycles until cleared via Interface 4's owner-only unlatch mechanism. A subsequent
   clean `status.json` MUST NOT clear `front_door = "close"`.
-- **Persistent front-door mark & reboot while latched (M3):** On `front_door == "close"`, the
+- **Persistent front-door mark & reboot while latched (M3, R2-2):** On `front_door == "close"`, the
   steward's `gs-stop-front` atomically writes `/var/lib/gs-front/closed` (`root:root 0644`, failing
   open to still stop `stfront` if the disk is full), and `stfront.service` carries
   `/etc/systemd/system/stfront.service.d/20-gs-front-closed.conf`
   (`AssertPathExists=!/var/lib/gs-front/closed`, bucket P) so a reboot cannot reopen a closed front
-  door. As defense in depth, the steward still invokes `gs-stop-front` whenever `stfront` is active
-  while `front_door == "close"`. The watcher MUST NOT emit `unit_actions["stfront"] = "restart"`
-  whenever `front_closed == true` (as reported by `status.json`; Interface 2).
-- **Bucket-S stop latch:** A Bucket-S mismatch (including `s_st_perms` or a Bucket-S child
-  cap/failure marker) latches `unit_actions[u] = "stop"` for the affected listed service unit(s)
-  (except `s_stfront`, which latches `front_door = "close"` with `front_door_reason =
+  door. While `front_door == "close"` is latched, the steward invokes `gs-stop-front` on **every**
+  new `generated_at` without checking `stfront`'s state first (the wrapper is idempotent if
+  `stfront` is already stopped, and retries writing a missing `/var/lib/gs-front/closed` mark;
+  R2-2). The watcher MUST NOT emit `unit_actions["stfront"] = "restart"` whenever `front_closed ==
+  true` (as reported by `status.json`; Interface 2).
+- **Bucket-S stop latch (F3, R2-2):** A Bucket-S mismatch (including `s_st_perms` or a Bucket-S
+  child cap/failure marker) latches `unit_actions[u] = "stop"` for the affected listed service
+  unit(s) (except `s_stfront`, which latches `front_door = "close"` with `front_door_reason =
   "stfront_s_mismatch"`; M1) until cleared by the owner's baseline refresh (Interface 3) or
-  Interface 4 unlatch. While `unit_actions[u] == "stop"` is latched, the steward re-applies
-  `gs-stop` on each new `generated_at` whenever the unit is in
-  `{"active", "activating", "reloading", "deactivating"}` (e.g. if an enabled unit starts again
-  after a reboot; F3).
+  Interface 4 unlatch. While `unit_actions[u] == "stop"` is latched, the steward invokes `gs-stop
+  <u>` on **every** new `generated_at` without checking unit state first (the wrapper is idempotent
+  if the unit is already stopped, and re-stops any enabled unit that restarted after a reboot;
+  R2-2).
 - **`unit_actions` precedence:**
   1. While `front_door == "close"`, OR `egress_rules_active == false`, OR a change-window hold
      (Interface 4) is active, OR the pull failed/was stale, the watcher MUST emit **zero
@@ -164,32 +171,34 @@ All top-level fields are required; no extra fields are permitted.
   - **`"stfront"` action restriction (M1):** `"stfront"` is valid in `unit_actions` ONLY with value
     `"restart"`, NEVER `"stop"`. Closing `stfront` goes exclusively through `front_door == "close"`
     → `gs-stop-front`.
-  - Note (S5, F1): symbolic names carry no `@` parameters or paths. For `"llm-chat"`, the watcher
-    (`gsmon-status`), `gs-update` (§2.3), and the steward's `gs-svc` wrapper (ST-R6) use one
-    consistent rule per purpose (never guessing `hauhau`):
+  - Note (S5, F1, N2): symbolic names carry no `@` parameters or paths. For `"llm-chat"`, the
+    watcher (`gsmon-status`), `gs-update` (§2.3), and the steward's `gs-svc` wrapper (ST-R6) use
+    one consistent rule per purpose (never guessing `hauhau`):
     - **Stop (`gs-stop llm-chat`):** stop **every loaded** `llm-chat@*.service` (matching
       `gs-heat-guard`, SPEC W-R12).
     - **Restart (`gs-restart llm-chat`):** restart the single **enabled** `llm-chat@*.service`
       instance (maintained by `llm-switch.sh`); if there is not **exactly one** enabled instance,
-      refuse (never guess `hauhau`). *(Owner confirmation requested to allow any enabled profile
-      beyond `llm-chat@hauhau`.)*
+      refuse (never guess `hauhau`).
     - **Status and `(deleted)` scan:** inspect the instance in
       `{"active", "activating", "reloading", "deactivating"}`; otherwise the single enabled
-      instance.
+      instance. If none is in those four states and there is not **exactly one** enabled instance,
+      `gsmon-status` reports `active: "not-found"` (raising the required-unit alert without
+      emitting `"restart"`; N2).
 - **Values:**
   - `"stop"` — contained-in-place fault (e.g., bucket S hash or permission mismatch) for any listed
-    key other than `"stfront"`. Steward invokes its `gs-stop` wrapper for that unit (and re-applies
-    it on each new `generated_at` if the unit is in
-    `{"active", "activating", "reloading", "deactivating"}`; F3).
+    key other than `"stfront"`. Steward invokes its `gs-stop` wrapper for that unit on **every**
+    new `generated_at` while latched, without checking unit state first (idempotent if already
+    stopped; R2-2).
   - `"restart"` — listed unit (in `required_units`; S4) is `"failed"` or `"inactive"` on two
     consecutive fresh pulls (and not suppressed by the precedence rules above). Steward invokes its
     `gs-restart` wrapper subject to its own local restart count and 24-hour cooldown (1 restart per
     24 h; steward never trusts watcher counts). When a unit hits the 24-hour restart limit, the
     steward invokes `gs-stop` so a broken unit with `Restart=on-failure` stays stopped until the
     owner intervenes (M7) — **except `stfront`: at the limit, no action** (`gs-svc` refuses
-    `stop stfront` with exit `64`; the required-unit alert covers it; S5). *(Note, N-f: because
+    `stop stfront` with exit `64`; the required-unit alert covers it; S5). *(Note, N-f, N5: because
     `spm-proxy.service` declares `Requires=spm-engine.service`, the steward should suppress
-    `spm-proxy` restarts while `spm-engine` is stopped at its 24-hour limit.)*
+    `spm-proxy` restarts while `spm-engine` is stopped at its 24-hour limit **or** while
+    `spm-engine` has a latched `"stop"`.)*
 
 ### 1.4 Example
 
@@ -325,24 +334,27 @@ or `/var/lib/gs-front/closed`.
 - **Silent-steward, update-failure, and containment alerts (M7, S1, S2, F2, F3, F4):**
   - `steward_update_overdue` (**non-blocking**: listed with `drop_service`/`kernel_mcast`/
     `update_failed` so it never blocks `update_gate` or flaps; S1, F2): armed by a root-owned
-    `steward_armed_at` (UTC timestamp, or `null` before S4 is active) in `/etc/gs-watch/config.json`
-    (if `steward_armed_at > now_utc + 60` s, treat as a config error and raise
-    `config_invalid_steward_armed_at`). Fires when `steward_armed_at` is non-null, the reference
-    timestamp (`steward_armed_at` alone when `update.run_finished_at` is `null`, otherwise
-    `max(update.run_finished_at, steward_armed_at)`) is more than 8 days (`> 691200` s) before
-    `status.generated_at`, AND `update_gate` has been `"clear"` for at least 7 days (`>= 604800` s,
-    tracked via `gate_clear_since` in `/var/lib/gs-watch/data/`). `gate_clear_since` resets ONLY
-    after `update_gate` has been `"blocked"` for **more than 2 hours in a row** (`> 7200` s), so a
-    single brief pull blip cannot reset the 7-day clock. Once open, `steward_update_overdue` closes
-    ONLY when `update.run_finished_at` is `<= 8 days` old OR `steward_armed_at` becomes `null`
-    (gate changes MUST NOT close it). *Runbook note:* this alert is also the only way the owner
+    `steward_armed_at` (UTC timestamp, set by the owner in `/etc/gs-watch/config.json` as part of
+    S4 deploy and check, or `null` before S4 is active; N6; if `steward_armed_at > now_utc + 60` s,
+    treat as a config error and raise `config_invalid_steward_armed_at`). Fires when
+    `steward_armed_at` is non-null, the reference timestamp (`steward_armed_at` alone when
+    `update.run_finished_at` is `null`, otherwise `max(update.run_finished_at, steward_armed_at)`)
+    is more than 8 days (`> 691200` s) before `status.generated_at`, AND `update_gate` has been
+    `"clear"` for at least 7 days (`>= 604800` s, tracked via `gate_clear_since` in
+    `/var/lib/gs-watch/data/`). `gate_clear_since` resets ONLY after `update_gate` has been
+    `"blocked"` for **more than 2 hours in a row** (`> 7200` s), so a single brief pull blip cannot
+    reset the 7-day clock. Once open, `steward_update_overdue` closes ONLY when
+    `update.run_finished_at` is `<= 8 days` old OR `steward_armed_at` becomes `null` (gate changes
+    MUST NOT close it). Sent **once** on transition to open and included in the daily heartbeat
+    until cleared (no 4-hour repeat; N3). *Runbook note:* this alert is also the only way the owner
     learns of a stuck aiserver-side `/var/lib/gs-steward/unreviewed` mark, which `gs-watch` cannot
     see.
   - `update_failed result=<enum>` (**non-blocking**, listed with `drop_service`/`kernel_mcast`/
     `steward_update_overdue`; F4): fires whenever `update.last_result` is any `failed_*`
-    (`failed_download`, `failed_cg_not_empty`, `failed_install`) or `refused_egress_inactive`, and
-    stays open until a later `ok_*` (`ok_installed` or `ok_none`) result. (`failed_install` still
-    blocks `update_gate` via `unreviewed_on_castle == true`.)
+    (`failed_download`, `failed_cg_not_empty`, `failed_install`) or `refused_egress_inactive`,
+    stays open until a later `ok_*` (`ok_installed` or `ok_none`) result, and is sent **once** on
+    transition to open then listed in the daily heartbeat until cleared (no 4-hour repeat; N3).
+    (`failed_install` still blocks `update_gate` via `unreviewed_on_castle == true`.)
   - `containment_stfront_still_up` (S2, F3): evaluated on **every** fresh pull whose
     `status.generated_at` is `> 60` s after the **first** emission of the `front_door == "close"`
     latch, for as long as it remains latched; fires if
@@ -564,9 +576,18 @@ root NEVER writes inside `gs-watch`'s own `data/` directory.
 
 ## Status before freeze
 
-All eight mismatches (`M1`–`M8`) from the steward's review and all seven should-fix items
-(`S1`–`S7`) plus text notes (`N1`–`N10`) from the royal D6 review
-(`docs/audits/contract_state_file_0.8_review_claude.md`) are addressed in v0.9. Pending: fresh
-`claude-goldfish` review of v0.9 / SPEC v0.10 to a clean LGTM, steward confirmation, and owner
-freeze as **v1.0** (together with golden `state.json` valid/invalid examples modeled on
-`gatehouse/contract/examples.json`; N9) before W7 or S4 code is written.
+All eight mismatches (`M1`–`M8`) from the steward's review, all seven should-fix items (`S1`–`S7`)
+plus notes (`N1`–`N10`) from the royal D6 review
+(`docs/audits/contract_state_file_0.8_review_claude.md`), Round 1 findings `F1`–`F4` and `N-a`–`N-g`
+(`docs/audits/contract_state_file_0.9_r1_claude.md`), and Round 2 findings `R2-1`–`R2-2` and `N1`–`N8`
+(`docs/audits/contract_state_file_0.9_r2_claude.md`) are addressed in v0.9 (Round 3). Pending
+before **v1.0** freeze (together with golden `state.json` valid/invalid examples modeled on
+`gatehouse/contract/examples.json`; N9):
+1. Clean `claude-goldfish` LGTM on v0.9 (Round 3) / SPEC v0.10 (Round 3) and Royalty inspection.
+2. **Owner decision (N1):** confirm allowing any single enabled `llm-chat@*` profile for
+   `gs-restart llm-chat` (F1 narrowed Royalty's "active instance" preference; recorded allowlist in
+   `nobility/steward/ANSWERS.md` currently names `llm-chat@hauhau`).
+3. **Steward confirmation:** confirm (a) invoking `gs-stop` on every new `generated_at` while
+   latched without checking unit state first (R2-2), (b) suppressing `spm-proxy` restarts while
+   `spm-engine` is stopped at its 24 h limit or latched `"stop"` (N-f, N5), and (c) acting within
+   60 s of a new `state.json` (N7).
