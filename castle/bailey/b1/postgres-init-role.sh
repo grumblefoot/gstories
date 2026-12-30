@@ -69,3 +69,4 @@ TMP_HBA="$(mktemp)"
 } > "$TMP_HBA"
 cat "$TMP_HBA" > "$HBA"
 rm -f "$TMP_HBA"
+
