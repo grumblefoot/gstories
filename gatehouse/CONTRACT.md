@@ -224,7 +224,7 @@ All answered by `front` alone. `home` never sees its requests, passkeys, codes o
 - `front` reads the whitelist on every request, and also with every health check, so every 5 seconds. A person not on it loses tickets and sessions at once and for good, also if they are listed again later. Open replies end within one minute. The owner ends anyone's sessions this way: take the person off, wait for `session_ended`, put them back.
 - Cookies ignore ports, so both sites and the proxied port receive them. No Gatehouse cookie is passed to a service.
 ### 4.2 Request tokens
-Each ticket has its own request token, and each session has two separate request tokens — one for the home site and one for the confirm site — derived independently from an internal per-session secret so that neither can be computed from the other. Each is a 43-character base64url token and goes in the `Gatehouse-CSRF` header.
+Each ticket has its own random request token. Each session has two separate request tokens — a random token for the home site, and a confirm-site token derived as HMAC-SHA-256 of the session's HttpOnly cookie value with a fixed label (`gatehouse-csrf-confirm-v1`) so that `home` (which never receives the session cookie) can neither obtain nor compute it. Each is a 43-character base64url token and goes in the `Gatehouse-CSRF` header.
 - `/signin/*` and `/register/*` need the ticket's token. The page gets it from `/signin`.
 - `/api/*` on the home site needs the session's home-site token, from `GET /api/session`.
 - `/key/*` on the confirm site needs the session's confirm-site token, from the `/key` page. `GET /api/session` MUST NOT return it.

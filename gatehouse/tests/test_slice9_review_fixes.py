@@ -99,11 +99,11 @@ def test_front_unit_has_ip_deny_any_and_tailnet_loopback_allow():
         assert allowed in allow_lines[0]
 
 
-def test_watcher_unit_keeps_private_network_and_has_exec_start_pre():
+def test_watcher_unit_keeps_private_network_without_exec_start_pre():
     text = (DEPLOY / "gatehouse-watcher.service").read_text("utf-8")
     assert "\nPrivateNetwork=yes\n" in text
     assert "\nRestrictAddressFamilies=none\n" in text
-    assert "ExecStartPre=+/usr/local/lib/gatehouse/bin/check-egress.sh gh-watcher" in text
+    assert "ExecStartPre=" not in text
 
 
 def test_check_egress_script_enforces_account_and_rules(tmp_path):
@@ -115,9 +115,10 @@ def test_check_egress_script_enforces_account_and_rules(tmp_path):
     fake_nft = fake_bin / "nft"
     env = {"PATH": f"{fake_bin}:/usr/bin:/bin"}
 
-    # Unknown account refused before calling nft.
-    res = subprocess.run([str(CHECK_EGRESS), "root"], env=env, capture_output=True, check=False)
-    assert res.returncode == 64
+    # Unknown or watcher account refused before calling nft.
+    for bad_acct in ("root", "gh-watcher"):
+        res = subprocess.run([str(CHECK_EGRESS), bad_acct], env=env, capture_output=True, check=False)
+        assert res.returncode == 64
 
     # Missing table inet egress -> fails closed.
     fake_nft.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
@@ -133,25 +134,38 @@ def test_check_egress_script_enforces_account_and_rules(tmp_path):
     res = subprocess.run([str(CHECK_EGRESS), "gh-home"], env=env, capture_output=True, check=False)
     assert res.returncode == 1
 
+    # Lone accept rule, narrow drop, or comment mentioning drop -> fails closed (N1, R2-N1).
+    for bad_rule in (
+        'table inet egress {\n  chain output {\n    meta skuid "gh-home" tcp dport 443 accept\n  }\n}\n',
+        'table inet egress {\n  chain output {\n    meta skuid "gh-home" ip daddr 1.2.3.4 drop\n  }\n}\n',
+        'table inet egress {\n  chain output {\n    meta skuid "gh-home" accept comment "not a drop"\n  }\n}\n',
+    ):
+        fake_nft.write_text(
+            f"#!/usr/bin/env bash\nprintf '%s' '{bad_rule}'\n",
+            encoding="utf-8",
+        )
+        res = subprocess.run([str(CHECK_EGRESS), "gh-home"], env=env, capture_output=True, check=False)
+        assert res.returncode == 1
+
     # Partial numeric uid match (9950 != 995) -> fails closed.
     fake_nft.write_text(
-        "#!/usr/bin/env bash\nprintf 'table inet egress { meta skuid 9950 counter drop }\n'\n",
+        "#!/usr/bin/env bash\nprintf 'table inet egress {\\n  meta skuid 9950 counter drop\\n}\\n'\n",
         encoding="utf-8",
     )
     res = subprocess.run([str(CHECK_EGRESS), "gh-home"], env=env, capture_output=True, check=False)
     assert res.returncode == 1
 
-    # Symbolic account name -> succeeds.
+    # Symbolic account name with unconditional counter packets/bytes drop -> succeeds.
     fake_nft.write_text(
-        '#!/usr/bin/env bash\nprintf \'table inet egress { meta skuid "gh-home" counter drop }\n\'\n',
+        '#!/usr/bin/env bash\nprintf \'table inet egress {\\n  meta skuid "gh-home" counter packets 0 bytes 0 drop\\n}\\n\'\n',
         encoding="utf-8",
     )
     res = subprocess.run([str(CHECK_EGRESS), "gh-home"], env=env, capture_output=True, check=False)
     assert res.returncode == 0
 
-    # Numeric uid matching id -u -> succeeds.
+    # Numeric uid matching id -u with unconditional drop -> succeeds.
     fake_nft.write_text(
-        "#!/usr/bin/env bash\nprintf 'table inet egress { meta skuid 995 counter drop }\n'\n",
+        "#!/usr/bin/env bash\nprintf 'table inet egress {\\n  meta skuid 995 counter drop\\n}\\n'\n",
         encoding="utf-8",
     )
     res = subprocess.run([str(CHECK_EGRESS), "gh-front"], env=env, capture_output=True, check=False)
@@ -364,6 +378,7 @@ def test_google_oidc_provider_output_passes_front_validation():
         auth_location(prompt="consent"),
         auth_location() + "&login_hint=user@gmail.com",
         auth_location() + "&prompt=select_account",
+        f"{GOOGLE_AUTH_URL}?{urlencode({k: v for k, v in BASE_PARAMS.items() if k != 'nonce'})}&prompt=select_account",
         f"{GOOGLE_AUTH_URL}?{urlencode({k: v for k, v in BASE_PARAMS.items() if k != 'nonce'})}",
         auth_location().replace("client_id=", "client%5Fid="),
         auth_location() + "&",
@@ -483,7 +498,25 @@ def test_watcher_main_parses_missing_ok_and_installer_watches_egress_and_dropins
     files = slice8.documents()
     watcher_doc = files["watcher.json"]
     settings = watcher_main.load_settings(watcher_doc)
-    assert {"unit_home_d", "unit_front_d", "unit_watcher_d"} <= settings.optional_watched
+    expected_optional_paths = {
+        "unit_home_d": "/etc/systemd/system/gatehouse-home.service.d",
+        "unit_front_d": "/etc/systemd/system/gatehouse-front.service.d",
+        "unit_watcher_d": "/etc/systemd/system/gatehouse-watcher.service.d",
+        "ctrl_etc": "/etc/systemd/system.control",
+        "ctrl_run": "/run/systemd/system.control",
+        "run_home_d": "/run/systemd/system/gatehouse-home.service.d",
+        "run_front_d": "/run/systemd/system/gatehouse-front.service.d",
+        "run_watcher_d": "/run/systemd/system/gatehouse-watcher.service.d",
+        "run_egress_d": "/run/systemd/system/egress-rules.service.d",
+        "run_gatehouse_prefix_d": "/run/systemd/system/gatehouse-.service.d",
+        "run_service_global_d": "/run/systemd/system/service.d",
+        "unit_gatehouse_prefix_d": "/etc/systemd/system/gatehouse-.service.d",
+        "unit_service_global_d": "/etc/systemd/system/service.d",
+        "unit_egress_d": "/etc/systemd/system/egress-rules.service.d",
+    }
+    assert set(expected_optional_paths) <= settings.optional_watched
+    for label, expected_path in expected_optional_paths.items():
+        assert str(settings.watched[label]) == expected_path
     assert {
         "unit_egress",
         "egress_nft",
@@ -563,6 +596,126 @@ def test_embedded_source_and_wheel_manifests_in_installer():
         "pycparser-3.12-",
     ):
         assert any(name.startswith(pinned) for name in whl_entries), pinned
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    assert "--find-links" not in code
+    assert "--no-deps" in code
+    assert '"${WHEEL_PATHS[@]}"' in code
+
+
+def test_installer_verification_rejects_tampered_file_extra_wheel_and_ignores_html(tmp_path):
+    """Exercise the installer's exact copy-and-verify logic against tampered/extra files."""
+    text = INSTALLER.read_text("utf-8")
+    whl_match = re.search(
+        r"WHEEL_MANIFEST=\$\(cat <<'MANIFEST'\n(.*?)\nMANIFEST\n\)", text, re.DOTALL
+    )
+    src_match = re.search(
+        r"SOURCE_MANIFEST=\$\(cat <<'MANIFEST'\n(.*?)\nMANIFEST\n\)", text, re.DOTALL
+    )
+    assert whl_match is not None and src_match is not None
+
+    # Build a self-contained staging copy + fake wheelhouse matching a synthetic wheel manifest.
+    src_copy = tmp_path / "gatehouse"
+    (src_copy / "src" / "gatehouse").mkdir(parents=True)
+    (src_copy / "deploy").mkdir(parents=True)
+    for line in src_match[1].splitlines():
+        _digest, rel = line.split("  ", 1)
+        (src_copy / rel).write_bytes((GATEHOUSE / rel).read_bytes())
+
+    wheels_dir = tmp_path / "wheels"
+    wheels_dir.mkdir()
+    fake_whl_lines = []
+    for line in whl_match[1].splitlines():
+        _digest, whl = line.split("  ", 1)
+        content = f"wheel:{whl}".encode()
+        (wheels_dir / whl).write_bytes(content)
+        fake_whl_lines.append(f"{hashlib.sha256(content).hexdigest()}  {whl}")
+    fake_whl_manifest = "\n".join(fake_whl_lines)
+
+    # Extract the exact copy-and-verify block from gatehouse-install.sh.
+    start = text.index("# Reject unexpected files in the staging folders before copying.")
+    end = text.index('install -d "$NEW/src/gatehouse" "$NEW/bin"')
+    verify_block = text[start:end]
+
+    def run_verify(
+        source_dir: Path, whl_dir: Path, *, extra_path: Path | None = None
+    ) -> tuple[subprocess.CompletedProcess[str], Path]:
+        stage = tmp_path / f"stage_{os.urandom(4).hex()}"
+        (stage / "source" / "src" / "gatehouse").mkdir(parents=True)
+        (stage / "source" / "deploy").mkdir(parents=True)
+        (stage / "wheels").mkdir(parents=True)
+        script = (
+            "set -euo pipefail\n"
+            "die() { echo \"$*\" >&2; exit 1; }\n"
+            f'SOURCE="{source_dir}"\n'
+            f'WHEELS="{whl_dir}"\n'
+            f'STAGE="{stage}"\n'
+            f"SOURCE_MANIFEST=$(cat <<'MANIFEST'\n{src_match[1]}\nMANIFEST\n)\n"
+            f"WHEEL_MANIFEST=$(cat <<'MANIFEST'\n{fake_whl_manifest}\nMANIFEST\n)\n"
+            f"{verify_block}\n"
+            'printf "%s\\n" "${WHEEL_PATHS[@]}"\n'
+        )
+        env = None
+        if extra_path is not None:
+            env = {**os.environ, "PATH": f"{extra_path}:{os.environ['PATH']}"}
+        res = subprocess.run(
+            ["bash", "-c", script], env=env, capture_output=True, text=True, check=False
+        )
+        return res, stage
+
+    # 1. Clean source + wheels -> passes, outputs exactly 9 wheel paths inside STAGE/wheels.
+    ok, _stage = run_verify(src_copy, wheels_dir)
+    assert ok.returncode == 0, ok.stderr
+    assert len(ok.stdout.strip().splitlines()) == 9
+
+    # 2. Extra .html file in WHEELS (A2 attack 2) -> never copied into STAGE/wheels, ignored.
+    (wheels_dir / "evil.html").write_text(
+        '<a href="file:///tmp/cryptography-99.0.whl">evil</a>', encoding="utf-8"
+    )
+    ok_html, _stage = run_verify(src_copy, wheels_dir)
+    assert ok_html.returncode == 0, ok_html.stderr
+    assert "evil.html" not in ok_html.stdout
+    (wheels_dir / "evil.html").unlink()
+
+    # 3. Extra unmanifested .whl -> refused.
+    extra_whl = wheels_dir / "evil-1.0-py3-none-any.whl"
+    extra_whl.write_bytes(b"evil")
+    bad_extra, _stage = run_verify(src_copy, wheels_dir)
+    assert bad_extra.returncode == 1
+    extra_whl.unlink()
+
+    # 4. Tampered source file -> refused.
+    target = src_copy / "src" / "gatehouse" / "front_main.py"
+    original = target.read_bytes()
+    target.write_bytes(original + b"\n# tampered\n")
+    bad_src, _stage = run_verify(src_copy, wheels_dir)
+    assert bad_src.returncode == 1
+    target.write_bytes(original)
+
+    # 5. TOCTOU symlink swap between `[ ! -L ]` and `cp` (A2 round 2): fake cp swaps source to a
+    # symlink before calling real cp. Staged copy must be a regular file (not a symlink), so
+    # mutating the symlink target afterwards cannot alter the verified copy.
+    swap_target = tmp_path / "attacker_backing.py"
+    swap_target.write_bytes(original)
+    fake_bin = tmp_path / "fake_bin"
+    fake_bin.mkdir()
+    fake_cp = fake_bin / "cp"
+    fake_cp.write_text(
+        "#!/usr/bin/env bash\n"
+        f'if [[ "${{2:-}}" == "{target}" ]]; then\n'
+        f'  rm -f "{target}" && ln -s "{swap_target}" "{target}"\n'
+        "fi\n"
+        'exec /usr/bin/cp "$@"\n',
+        encoding="utf-8",
+    )
+    fake_cp.chmod(0o755)
+    ok_swap, stage = run_verify(src_copy, wheels_dir, extra_path=fake_bin)
+    assert ok_swap.returncode == 0, ok_swap.stderr
+    staged_file = stage / "source" / "src" / "gatehouse" / "front_main.py"
+    assert staged_file.is_file() and not staged_file.is_symlink()
+    swap_target.write_bytes(b"# attacker payload after verification\n")
+    assert staged_file.read_bytes() == original
+    target.unlink()
+    target.write_bytes(original)
 
 
 # --- Finding 7: Separate confirm-site request token ----------------------------------------------

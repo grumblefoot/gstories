@@ -53,10 +53,10 @@ cfd775ed4acb005403b9df6d420354f560604d016746c780b4fcb200c62fd080  src/gatehouse/
 2c71cdbf886ccb8e72f1c9474881c7c766582faa4073b8f753c94976dd06454e  src/gatehouse/watcher_main.py
 85cf77aba8f8e11e218ad7bc09c02fec203459dfd9a8fccf9f2a1b352f687392  src/gatehouse/watcher.py
 51b4e91021e974c06057c24fc27281ea2346607c0d506833ab439306fef5eb62  src/gatehouse/whitelist.py
-41267b729db7dac742954dd6b345000980f41007d3a16e2683a7bbd1cf66595f  deploy/check-egress.sh
+662465f6f33a6bfaebe349152bfb6b1ccabf686f7e4794cca5de3055c8ebfc6f  deploy/check-egress.sh
 6783fcf98e86038e47004f40b37519adb0334107bb82781a737fbd042f1cccd5  deploy/gatehouse-front.service
 8567e69dd9dd5f327e39a61bbd0dc7878742c83283dbe75856514b82e4fbd5e1  deploy/gatehouse-home.service
-332b0a6dea47c3281bf131ab7611229e3bc1a1e0277bc7ba2c09f71189b5dafb  deploy/gatehouse-watcher.service
+c2e444951a8e636bc74701a467b1fc48f90672d46a709f7090a35960a263154e  deploy/gatehouse-watcher.service
 MANIFEST
 )
 # --- END EMBEDDED SOURCE MANIFEST ---
@@ -131,30 +131,56 @@ usermod --append --groups gh-logs gh-watcher
 
 # --- 2. Code: root's, readable by all, writable by no gh- account (GH-R27) ------------------------
 say "2/6 Code"
-(cd "$SOURCE" && sha256sum --check --strict --quiet <<<"$SOURCE_MANIFEST") ||
-    die "a source or deploy file does not match the embedded manifest"
+install -d -o root -g root -m 0755 "$LIB"
+STAGE="$(mktemp -d "$LIB/.stage.XXXXXXXX")"
+NEW="$(mktemp -d "$LIB/.new.XXXXXXXX")"
+trap 'rm -rf -- "$NEW" "$STAGE"' EXIT
+chmod 0700 "$STAGE"
+mkdir -p "$STAGE/source/src/gatehouse" "$STAGE/source/deploy" "$STAGE/wheels"
+
+# Reject unexpected files in the staging folders before copying.
 for pyfile in "$SOURCE"/src/gatehouse/*.py; do
     rel="src/gatehouse/$(basename -- "$pyfile")"
     awk '{print $2}' <<<"$SOURCE_MANIFEST" | grep -qxF -- "$rel" ||
         die "unexpected source file not in embedded manifest: $rel"
 done
-(cd "$WHEELS" && sha256sum --check --strict --quiet <<<"$WHEEL_MANIFEST") ||
-    die "a wheel does not match the embedded manifest"
 for wheel in "$WHEELS"/*.whl; do
     awk '{print $2}' <<<"$WHEEL_MANIFEST" | grep -qxF -- "$(basename -- "$wheel")" ||
         die "a wheel isn't in the embedded manifest"
 done
 
-install -d -o root -g root -m 0755 "$LIB"
-NEW="$(mktemp -d "$LIB/.new.XXXXXXXX")"
-trap 'rm -rf -- "$NEW"' EXIT
+# Copy only manifested regular files into the root-owned 0700 staging directory (dereferencing so
+# a late symlink swap can never place a symlink inside $STAGE), verify every staged entry is a
+# regular file or directory, hash the copies, and install exclusively from those verified copies.
+while read -r _digest rel; do
+    src_file="$SOURCE/$rel"
+    [[ -f "$src_file" && ! -L "$src_file" ]] || die "missing or unsafe source file: $rel"
+    cp -- "$src_file" "$STAGE/source/$rel"
+done <<<"$SOURCE_MANIFEST"
+
+WHEEL_PATHS=()
+while read -r _digest whl; do
+    whl_file="$WHEELS/$whl"
+    [[ -f "$whl_file" && ! -L "$whl_file" ]] || die "missing or unsafe wheel: $whl"
+    cp -- "$whl_file" "$STAGE/wheels/$whl"
+    WHEEL_PATHS+=("$STAGE/wheels/$whl")
+done <<<"$WHEEL_MANIFEST"
+
+[[ -z "$(find "$STAGE" ! -type f ! -type d)" ]] || die "non-regular file in staging copy"
+
+(cd "$STAGE/source" && sha256sum --check --strict --quiet <<<"$SOURCE_MANIFEST") ||
+    die "a source or deploy file does not match the embedded manifest"
+(cd "$STAGE/wheels" && sha256sum --check --strict --quiet <<<"$WHEEL_MANIFEST") ||
+    die "a wheel does not match the embedded manifest"
+
 install -d "$NEW/src/gatehouse" "$NEW/bin"
-install -m 0644 "$SOURCE"/src/gatehouse/*.py "$NEW/src/gatehouse/"
-install -m 0755 "$SOURCE/deploy/check-egress.sh" "$NEW/bin/check-egress.sh"
+install -m 0644 "$STAGE/source"/src/gatehouse/*.py "$NEW/src/gatehouse/"
+install -m 0755 "$STAGE/source/deploy/check-egress.sh" "$NEW/bin/check-egress.sh"
 # -P: nothing in the folder this is run from may pass for a module.
+# Exact verified wheel paths only with --no-deps (no --find-links, so no .html index can inject).
 python3 -P -m pip --isolated --disable-pip-version-check install --quiet --no-cache-dir \
-    --no-index --find-links "$WHEELS" --only-binary=:all: --no-compile \
-    --target "$NEW/deps" cryptography httpx
+    --no-index --no-deps --only-binary=:all: --no-compile \
+    --target "$NEW/deps" "${WHEEL_PATHS[@]}"
 chown -R root:root "$NEW"
 find "$NEW" -type d -exec chmod 0755 {} +
 find "$NEW/src" "$NEW/deps" -type f -exec chmod 0644 {} +
@@ -254,7 +280,18 @@ owner_file "$ETC/watcher.json" <<'JSON'
     "unit_home_d": {"path": "/etc/systemd/system/gatehouse-home.service.d", "missing_ok": true},
     "unit_front_d": {"path": "/etc/systemd/system/gatehouse-front.service.d", "missing_ok": true},
     "unit_watcher_d": {"path": "/etc/systemd/system/gatehouse-watcher.service.d", "missing_ok": true},
+    "ctrl_etc": {"path": "/etc/systemd/system.control", "missing_ok": true},
+    "ctrl_run": {"path": "/run/systemd/system.control", "missing_ok": true},
+    "run_home_d": {"path": "/run/systemd/system/gatehouse-home.service.d", "missing_ok": true},
+    "run_front_d": {"path": "/run/systemd/system/gatehouse-front.service.d", "missing_ok": true},
+    "run_watcher_d": {"path": "/run/systemd/system/gatehouse-watcher.service.d", "missing_ok": true},
+    "run_egress_d": {"path": "/run/systemd/system/egress-rules.service.d", "missing_ok": true},
+    "run_gatehouse_prefix_d": {"path": "/run/systemd/system/gatehouse-.service.d", "missing_ok": true},
+    "run_service_global_d": {"path": "/run/systemd/system/service.d", "missing_ok": true},
+    "unit_gatehouse_prefix_d": {"path": "/etc/systemd/system/gatehouse-.service.d", "missing_ok": true},
+    "unit_service_global_d": {"path": "/etc/systemd/system/service.d", "missing_ok": true},
     "unit_egress": "/etc/systemd/system/egress-rules.service",
+    "unit_egress_d": {"path": "/etc/systemd/system/egress-rules.service.d", "missing_ok": true},
     "egress_nft": "/etc/nftables/egress.nft",
     "egress_local_nft": "/etc/nftables/egress.local.nft",
     "code": "/usr/local/lib/gatehouse/src",
@@ -325,7 +362,7 @@ LIST
 # --- 6. Units ------------------------------------------------------------------------------------
 say "6/6 Units"
 for name in home front watcher; do
-    install -o root -g root -m 0644 "$SOURCE/deploy/gatehouse-$name.service" "$UNITS/"
+    install -o root -g root -m 0644 "$STAGE/source/deploy/gatehouse-$name.service" "$UNITS/"
 done
 if [[ -n "$DNS_IP" ]]; then
     install -d -o root -g root -m 0755 "$UNITS/gatehouse-home.service.d"

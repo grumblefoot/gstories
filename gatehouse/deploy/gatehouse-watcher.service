@@ -13,7 +13,6 @@ Group=gh-watcher
 SupplementaryGroups=gh-logs
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PYTHONPATH=/usr/local/lib/gatehouse/src:/usr/local/lib/gatehouse/deps
-ExecStartPre=+/usr/local/lib/gatehouse/bin/check-egress.sh gh-watcher
 ExecStart=/usr/bin/python3 -sP -m gatehouse.watcher_main --config /etc/gatehouse/watcher.json
 Restart=on-failure
 RestartSec=5

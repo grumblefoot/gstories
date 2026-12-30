@@ -67,7 +67,7 @@ def _digest(token: str) -> str:
 
 
 def _derive_token(secret: bytes, label: bytes) -> str:
-    """Derive a domain-separated 43-char base64url token from an internal secret."""
+    """Derive a domain-separated 43-char base64url token from a secret (e.g. the session cookie)."""
     digest = hmac.new(secret, label, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
 
