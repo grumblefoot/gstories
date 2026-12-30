@@ -32,7 +32,12 @@ from .confirm_site import ConfirmSite
 from .devices import DeviceStore
 from .front_events import FrontEventLogger
 from .front_server import FrontConfig, FrontHooks, FrontServer, ProxiedAllowlist
-from .home_channel import HealthMonitor, HomeChannelClient, check_provider_prefix
+from .home_channel import (
+    HealthMonitor,
+    HomeChannelClient,
+    check_google_client_id,
+    check_provider_prefix,
+)
 from .key_routes import KeyRoutes
 from .limits import RefusalLimiter
 from .passkeys import ApprovedPasskeyStore, PasskeyManager, WaitingPasskeyStore
@@ -74,6 +79,9 @@ _FIELDS = (
     "listen_address",
     "rp_id",
     "provider_prefix",
+    "google_client_id",
+    "max_connections_per_source",
+    "exempt_source_address",
     "tls_cert_path",
     "tls_key_path",
     "home_user",
@@ -92,6 +100,7 @@ class FrontSettings:
     listen_address: str
     rp_id: str
     provider_prefix: str
+    google_client_id: str
     tls: ssl.SSLContext
     home_uid: int
     event_log: EventFile
@@ -148,6 +157,13 @@ def load_settings(document: object) -> FrontSettings:
     allowlist = read_file(
         absolute_path(fields["allowlist_path"]), MAX_CONFIG_BYTES, forbidden_mode=0o022
     )
+    exempt_raw = fields["exempt_source_address"]
+    exempt_source = (
+        None if exempt_raw is None else str(ipaddress.ip_address(text_field(exempt_raw)))
+    )
+    max_per_source = fields["max_connections_per_source"]
+    if type(max_per_source) is not int:
+        raise ConfigError("not a connection cap")
     paths = {name: absolute_path(fields[name]) for name in _PATHS}
     settings = FrontSettings(
         front=FrontConfig(
@@ -158,11 +174,14 @@ def load_settings(document: object) -> FrontSettings:
             user_upstreams=_upstreams(fields["user_upstreams"]),
             spm_upstreams=_upstreams(fields["spm_upstreams"]),
             allowlist=ProxiedAllowlist.from_json(allowlist),
+            max_connections_per_source=max_per_source,
+            exempt_source_address=exempt_source,
         ),
         ports=ports,
         listen_address=str(address),
         rp_id=text_field(fields["rp_id"]),
         provider_prefix=check_provider_prefix(text_field(fields["provider_prefix"])),
+        google_client_id=check_google_client_id(text_field(fields["google_client_id"])),
         tls=load_tls(
             absolute_path(fields["tls_cert_path"]), absolute_path(fields["tls_key_path"])
         ),
@@ -204,6 +223,7 @@ def make_front(settings: FrontSettings) -> FrontServer:
         config.home_origin.removeprefix("https://"),
         settings.provider_prefix,
         events,
+        google_client_id=settings.google_client_id,
     )
     front = FrontServer(
         config,

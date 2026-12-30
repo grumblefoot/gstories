@@ -144,7 +144,11 @@ class KeyRoutes:
         self, exchange: Exchange, session: SessionRecord, names: Collection[str] = ()
     ) -> dict[str, object]:
         fields = check_site_post(
-            exchange.headers, exchange.body, self._confirm_origin, session.csrf_token, names
+            exchange.headers,
+            exchange.body,
+            self._confirm_origin,
+            session.confirm_csrf_token,
+            names,
         )
         self._server.check_signed_in(exchange)  # accepted, so it counts as use
         return fields
@@ -158,7 +162,7 @@ class KeyRoutes:
         self._keys.require(session.user_id, action)
         title, text, button = _TEXTS[action]
         page = _PAGE.format(
-            csrf=html.escape(session.csrf_token),
+            csrf=html.escape(session.confirm_csrf_token),
             home=html.escape(self._home_origin),
             action=action,
             title=title,

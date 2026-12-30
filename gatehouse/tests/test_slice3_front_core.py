@@ -72,7 +72,19 @@ ATTEMPT = "A" * 42 + "Q"
 ATTEMPT_LINE = (
     f"__Host-gh_attempt={ATTEMPT}; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Lax"
 )
-GOOGLE = "https://accounts.google.com/o/oauth2/v2/auth?state=x"
+GOOGLE_CLIENT_ID = "client-sample.apps.googleusercontent.com"
+GOOGLE = (
+    "https://accounts.google.com/o/oauth2/v2/auth"
+    "?response_type=code"
+    f"&client_id={GOOGLE_CLIENT_ID}"
+    "&redirect_uri=https%3A%2F%2Fgatehouse.example.com%3A8443%2Fauth%2Fcallback"
+    "&scope=openid+email+profile"
+    "&state=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
+    "&nonce=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA"
+    "&code_challenge=DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDA"
+    "&code_challenge_method=S256"
+    "&prompt=select_account"
+)
 PROTECTIVE = {
     "Content-Security-Policy",
     "Cross-Origin-Opener-Policy",
@@ -352,6 +364,7 @@ class Stack:
             HOME_HOST,
             home_channel.PROVIDER_PREFIX,
             self.logger,
+            google_client_id=GOOGLE_CLIENT_ID,
             reply_timeout_s=self.options.get("home_timeout", 5.0),
         )
         self.health = HealthMonitor(
@@ -368,6 +381,7 @@ class Stack:
                 ["/scripts/"],
             ),
             timeouts=self.options.get("timeouts", FrontTimeouts()),
+            max_connections_per_source=self.options.get("max_connections_per_source", 8),
         )
         self.front = FrontServer(
             config,
@@ -511,18 +525,19 @@ async def assert_cut(reader, service):
 
 
 def test_there_are_28_sample_replies():
-    assert len(EXAMPLES["home_replies"]) == 28
+    assert len(EXAMPLES["home_replies"]) == 32
 
 
 @pytest.mark.parametrize("sample", EXAMPLES["home_replies"], ids=lambda sample: sample["name"])
 def test_sample_home_reply(sample):
     reply = sample["reply"]
     args = (sample["route"], reply["status"], reply["headers"], reply["body"].encode())
+    kwargs = {"google_client_id": GOOGLE_CLIENT_ID, "redirect_uri": f"{HOME}/auth/callback"}
     if not sample["accepted"]:
         with pytest.raises(InvalidHomeReplyError):
-            validate_home_reply(*args)
+            validate_home_reply(*args, **kwargs)
         return
-    accepted = validate_home_reply(*args)
+    accepted = validate_home_reply(*args, **kwargs)
     assert (accepted.status, accepted.body) == (reply["status"], reply["body"].encode())
     names = {name for name, _ in accepted.headers}
     assert names <= {"Content-Type", "Content-Length", "Location", "Set-Cookie"}
@@ -774,7 +789,7 @@ def test_connection_65_is_closed_and_other_ports_go_on(tmp_path):
         await until(lambda: not stack.front._connections)
         assert (await stack.ask("/")).status == 200
 
-    run(tmp_path, scenario)
+    run(tmp_path, scenario, max_connections_per_source=64)
 
 
 # --- Device records ------------------------------------------------------------------------------
@@ -1809,7 +1824,7 @@ def test_a_guessing_device_is_slowed_and_nobody_else(tmp_path):
         assert len({reply.raw for reply in replies[:5]}) == 1  # the same answer, only later
         assert len(stack.named("device_limited")) == 1
 
-    run(tmp_path, scenario)
+    run(tmp_path, scenario, max_connections_per_source=16)
 
 
 def test_a_held_callback_waits_once(tmp_path):

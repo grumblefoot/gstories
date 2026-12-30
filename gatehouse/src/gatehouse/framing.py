@@ -13,8 +13,11 @@ from dataclasses import dataclass, field
 from .refusals import Headers, header_values
 
 __all__ = [
+    "MAX_CONNECTIONS",
+    "MAX_CONNECTIONS_PER_SOURCE",
     "MAX_SERVICE_BODY_BYTES",
     "MAX_SITE_BODY_BYTES",
+    "SITE_REQUEST_TIMEOUT_S",
     "BodyReader",
     "ClientGoneError",
     "ConnectionLimiter",
@@ -30,7 +33,9 @@ MAX_SITE_BODY_BYTES = 65536
 MAX_SERVICE_BODY_BYTES = 32 * 1024 * 1024
 HEAD_TIMEOUT_S = 15.0
 BODY_TIMEOUT_S = 30.0
+SITE_REQUEST_TIMEOUT_S = 30.0
 MAX_CONNECTIONS = 64
+MAX_CONNECTIONS_PER_SOURCE = 8
 
 # More than a StreamReader with the default limit ever holds. One read so takes everything that
 # has arrived, and no bytes beyond the declared body stay behind unseen.
@@ -77,20 +82,42 @@ class ClientGoneError(Exception):
 
 
 class ConnectionLimiter:
-    """At most `limit` open connections. It never queues."""
+    """At most `limit` open connections, and at most `per_source_limit` per source. Never queues."""
 
-    def __init__(self, limit: int = MAX_CONNECTIONS) -> None:
+    def __init__(
+        self,
+        limit: int = MAX_CONNECTIONS,
+        *,
+        per_source_limit: int = MAX_CONNECTIONS_PER_SOURCE,
+        exempt_source: str | None = None,
+    ) -> None:
+        if limit < 1 or per_source_limit < 1:
+            raise ValueError("connection limits must be positive")
         self.limit = limit
+        self.per_source_limit = per_source_limit
+        self.exempt_source = exempt_source
         self.active = 0
+        self._by_source: dict[str, int] = {}
 
-    def try_acquire(self) -> bool:
+    def try_acquire(self, source: str | None = None) -> bool:
         if self.active >= self.limit:
             return False
+        if source is not None and source != self.exempt_source:
+            count = self._by_source.get(source, 0)
+            if count >= self.per_source_limit:
+                return False
+            self._by_source[source] = count + 1
         self.active += 1
         return True
 
-    def release(self) -> None:
+    def release(self, source: str | None = None) -> None:
         self.active -= 1
+        if source is not None and source != self.exempt_source:
+            count = self._by_source.get(source, 0)
+            if count <= 1:
+                self._by_source.pop(source, None)
+            else:
+                self._by_source[source] = count - 1
 
 
 def parse_header_lines(lines: list[bytes], *, allow_tab: bool = False) -> Headers:

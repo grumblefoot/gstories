@@ -19,6 +19,7 @@ RuntimeDirectoryMode=0750
 LoadCredential=google_client_secret:/etc/gatehouse/secrets/google_client_secret
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PYTHONPATH=/usr/local/lib/gatehouse/src:/usr/local/lib/gatehouse/deps
+ExecStartPre=+/usr/local/lib/gatehouse/bin/check-egress.sh gh-home
 ExecStart=/usr/bin/python3 -sP -m gatehouse.home_main --config /etc/gatehouse/home.json
 Restart=on-failure
 RestartSec=5
@@ -44,6 +45,10 @@ ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# Second wall independent of nftables: block loopback, link-local, multicast, private ranges and
+# the tailnet. Router DNS IPAddressAllow= is written by the installer into
+# /etc/systemd/system/gatehouse-home.service.d/dns.conf, never hard-coded here.
+IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7 fd7a:115c:a1e0::/48
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes

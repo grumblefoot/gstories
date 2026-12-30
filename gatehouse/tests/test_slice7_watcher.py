@@ -54,6 +54,7 @@ FRONT_SINGLES = {
 }
 SINGLES = [
     ("home", "home_records_unavailable", {"outcome": "home_records_damaged"}),
+    ("home", "google_id_recorded", {"user": USER, "source": SOURCE}),
     *(("front", event, fields) for event, fields in FRONT_SINGLES.items()),
     ("owner_admin", "passkey_approved", {"user": USER}),
     ("owner_admin", "passkey_removed", {"user": USER}),
@@ -77,7 +78,6 @@ RECORD_ONLY = [
     ("home", "signin_limited", {"source": SOURCE}),
     ("home", "signin_check_failed", {**_US, "outcome": "not_listed"}),
     ("home", "signin_verified", _US),
-    ("home", "google_id_recorded", _US),
     ("front", "home_available", {}),
     ("front", "request_refused", {**_US, "route": "none", "outcome": "wrong_route"}),
     ("front", "ticket_made", _US),
