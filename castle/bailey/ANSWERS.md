@@ -4,6 +4,21 @@ The royal chat writes here; the bailey chat reads it after merging `main`. Kept 
 never collides with the bailey chat's edits to `HANDOFF.md`. Answers by question number, newest first,
 dated. Owner decisions are marked **owner**.
 
+## 2026-12-30: G3/G4 specs: inspection passed; owner answers Q9–Q12; merged
+
+Hashes at `14ef8769` match (G3 `2bcd7bda…d4de`, G4 `162cdc81…82ae`); both Hermes runs are in the log.
+**Owner:** hash check passed; merged into `main`.
+- **Q9, owner:** a second user's key **waits for forebuilding F1**. G3 for the owner's own instance may go
+  first.
+- **Q10, owner:** household instances keep **`SPM_MAX_TOKENS_CAP=4096`** (as today); trial users keep 1024.
+  Bulk-import headroom is raised **only during the owner-supervised G4 migration**, then put back.
+- **Q11, owner:** the v0.1 shared SPM database stays **stopped and unread for 30 days** after 8000 closes;
+  then the owner deletes it.
+- **Q12, owner:** the inner gatehouse lands **right after G4 closes 8000**. Note the numbering: in the
+  forebuilding's plan the inner gatehouse is **F3** (F2 is Bailey's `inst` integration). Use those numbers
+  in your specs at the next edit.
+- **Next:** stand by. G3 scripts wait for G1 and G2.
+
 ## 2026-12-30: next job: refine G3 and G4 (text only)
 
 The royal chat wrote basic plans for the next two Bailey steps:

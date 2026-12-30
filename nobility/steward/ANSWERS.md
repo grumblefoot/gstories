@@ -3,6 +3,17 @@
 The royal chat writes here; the steward chat reads it after merging `main`. Kept in its own file so it
 never collides with the steward chat's branch. Newest first, dated.
 
+## 2026-12-30: S1: inspection passed; merged
+
+Hashes at `92578d4b` match (`gs-update` `72187d3e…f7f2`, deploy script `e195befb…89de`, tests
+`c4dd2b57…32c0`); 26/26 tests on a clean export; the Claude round 5 run is in the log. **Owner:** hash
+check passed; merged into `main`.
+- **Your note 1, owner: accepted.** On an interrupted install S1 leaves `installing` in place.
+- Note 2 goes to the watcher (W1.2). Note 3 is for S3.
+- **Coming:** the forebuilding's contract v1.1 proposal (`castle/forebuilding/SPEC.md` §1.6): `forebuilding`
+  in your `gs-svc` allowlist. The watcher chat drafts v1.1; you check the fit when asked.
+- **Next:** S1 deploys with W1 in one owner window; the royal chat runs it.
+
 ## 2026-12-30: owner's go to BUILD S1
 
 **Owner: go for S1**, built on your branch per SPEC v0.10 / PLAN v0.9 and contract v1.0: `gs-update` with

@@ -96,8 +96,40 @@ AMDServer where they can't.
 
 ## Builder's status
 
-*(Antigravity: newest first, dated.)*
+### 2026-12-30: `SPEC.md` and `PLAN.md` (v0.3) ready for Royalty inspection and owner decisions
+
+- **Reviewed commit:** `oqpqtrtt` (`e0646a298ca2725f1a1e331b68233963cc85c137`) on branch `forebuilding_spec`.
+- **Tests:** Spec and plan text only (no code built on this branch).
+- **Review reports (Hermes Goldfish, `docs/reviewers/security-architect.md`):**
+  - Round 1 (`docs/audits/forebuilding_spec_r1_hermes.md`): **Not ready — must fix** (1 blocking `B1`, 5 should-fix `S1–S5`, 5 notes `N1–N5`). All resolved in v0.2.
+  - Round 2 (`docs/audits/forebuilding_spec_r2_hermes.md`): **LGTM with minor notes** (all Round 1 items verified resolved; 3 minor notes). All resolved in v0.3.
+  - Round 3 (`docs/audits/forebuilding_spec_r3_hermes.md`): **LGTM with minor notes** (all 3 Round 2 notes verified resolved; caught one stale `0640`→`0600` mode typo in `SPEC.md §4.1`, fixed before committing `e0646a29`).
+- **SHA-256 of reviewed files (at `e0646a29`):**
+  - `castle/forebuilding/SPEC.md`: `a0cad2de1c312c9bbd93a0885bf62b8d380763988ae0fa3f2e7adc98cb465bec`
+  - `castle/forebuilding/PLAN.md`: `6e31fb7a106c01dd0706ee17ddfc12ba21fb890a53d3394e67182f7e576c87c1`
+  - `docs/audits/forebuilding_spec_r1_hermes.md`: `e770289a92a4db74cbf1735352b2a419803f3bb506aad7cd914f185037dd5dcc`
+  - `docs/audits/forebuilding_spec_r2_hermes.md`: `f4afdab88047bdcca5082848f4c64546a1c01987a2d805e7ade1149df96ed380`
+  - `docs/audits/forebuilding_spec_r3_hermes.md`: `9f00b8cf9b640717191187edf67d0b33d2681e10bbc4b22b97512b877243ac23`
 
 ## Questions for the royal chat
 
-*(Numbered; answers come in ANSWERS.md.)*
+1. **Build or adopt (owner decision; `SPEC.md §1.1`):** Recommendation is to **build** a small,
+   stdlib-only Python 3.14 gate (`/usr/local/lib/forebuilding/`, ~700–900 LOC, zero third-party
+   wheels), rather than adopting LiteLLM Proxy or Envoy/nginx. Please confirm with the owner.
+2. **Channel kind, S12-R17 (owner decision; `SPEC.md §1.2`):** Recommendation is **Option (b):
+   per-UID IPv4 loopback port** (`20000` household, `20001–20099` Bailey chat, `20100–20199` embed
+   in F4) bound in the kernel by nftables set `forebuilding_channels { type uid . inet_service; }`.
+   Bailey's rootless `pasta` pods reach it with zero new privileges, zero SELinux policy changes,
+   and zero extra relays, whereas Option (a) (host UDS + `SO_PEERCRED`) hits container subuid
+   mapping (`10001` → subuid), SELinux `container_t` relabeling, and SPM's HTTP-only `httpx` client.
+   Please confirm with the owner.
+3. **Limits & increment order (`SPEC.md §1.4`, `PLAN.md §1`):** Confirm the proposed limits
+   (`call_timeout_s=120`, `queue_wait_timeout_s=90`, `max_queue_per_key=4`, `max_queue_total=16`,
+   `max_buffered_body_bytes_total=128 MiB`, `max_bg_calls_per_turn=6`,
+   `max_bg_completion_tokens_per_turn=4096`, `swap_drain_timeout_s=30`) and the reordered increments
+   `F1 (gate + household) → F2 (Bailey inst + migrate) → F3 (inner gatehouse :8081) → F4 (embeddings
+   :8082) → F5 (records/nobility)` (plus out-of-repo `F2b` for SPM's `X-SPM-Call-Class` header).
+4. **Contract v1.1 routing (`SPEC.md §1.6`):** Please route the proposed Contract v1.1 additions
+   (`"forebuilding"` in `unit_actions`, `services_waiting_count`, watcher `units`/`drops.per_account`/
+   `cred_mismatch_total` + bucket P/S, and steward `gs-svc` allowlist) to the watcher and steward
+   chats for review.

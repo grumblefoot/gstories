@@ -1,0 +1,11 @@
+[Unit]
+Description=gstories Watcher (gs-watch) 10-minute pull liveness check timer
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+Unit=gs-watch-liveness.service
+
+[Install]
+WantedBy=timers.target
+
