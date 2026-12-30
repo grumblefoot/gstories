@@ -1,9 +1,10 @@
 # Contract: Watcher–Steward State File, Update Marks, Baseline Refresh, and Control
 
-Version 0.9 (draft, Round 3), 2026-12-30 (addresses royal D6 review S1–S7 and notes N1–N10 from
+Version 0.9 (draft, Round 4), 2026-12-30 (addresses royal D6 review S1–S7 and notes N1–N10 from
 `docs/audits/contract_state_file_0.8_review_claude.md`, Round 1 findings F1–F4 and N-a–N-g from
-`docs/audits/contract_state_file_0.9_r1_claude.md`, and Round 2 findings R2-1–R2-2 and N1–N8 from
-`docs/audits/contract_state_file_0.9_r2_claude.md`). Drafted by the watcher
+`docs/audits/contract_state_file_0.9_r1_claude.md`, Round 2 findings R2-1–R2-2 and N1–N8 from
+`docs/audits/contract_state_file_0.9_r2_claude.md`, and Round 3 findings R3-1–R3-3 and Notes 1–5
+from `docs/audits/contract_state_file_0.9_r3_claude.md`). Drafted by the watcher
 chat (`nobility/watcher/SPEC.md`). Must pass Claude's review of v0.9 changes, Steward confirmation,
 and be frozen by the owner as v1.0 (together with a golden `state.json` examples fixture modeled on
 `gatehouse/contract/examples.json`; N9) before either cell writes code that produces or consumes
@@ -22,9 +23,14 @@ Governing documents: Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin
 - **Numbers and fixed words only (E-D4):** No free text, no shell arguments, no file paths, no
   journal lines, no chat or card content. Parser errors MUST be fixed error codes only, never raw
   exception text or offending input tokens.
-- **Atomic writes:** Every writer creates a temporary file in the same directory with `O_CREAT |
-  O_EXCL | O_NOFOLLOW`, writes full bytes, `fsync`s the file, atomically `rename`s it into place,
-  and `fsync`s the parent directory.
+- **Atomic writes (R3-1):** Every writer in both cells creates a temporary file in the same
+  directory with `O_CREAT | O_EXCL | O_NOFOLLOW`, using a **unique random suffix** (preferred,
+  matching W1.1 `gsmon-status`) OR, where there is strictly one writer, unlinking any stale
+  fixed-name temp file before creating it. It writes full bytes, `fsync`s the file, atomically
+  `rename`s it into place, and `fsync`s the parent directory; on any error before `rename`, it
+  unlinks the temporary file. This guarantees a process killed with `SIGKILL` can never leave a
+  temp file that breaks `O_EXCL` on later cycles (for `state.json`, `latches.json`,
+  `/var/lib/gs-front/closed`, or any other contract file).
 - **Safe reads (S6):** Every reader opens with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC`,
   verifies `S_ISREG` via `fstat`, verifies the exact file ownership, permissions, and link count
   required by each interface (for Interface 1 `state.json`: `uid == gs-watch`, `gid == gs-steward`,
@@ -49,24 +55,24 @@ it before any scheduled update or action.
 | `/var/lib/gs-cells/watcher-state/state.json` | `gs-watch:gs-steward` | `0640` | The state file |
 
 `gs-watch` MUST NOT be in group `gs-steward` (the setgid `2750` directory supplies the shared
-group on `state.json`). Before creating the temporary file (`.state.json.tmp`) with
-`O_CREAT | O_EXCL | O_NOFOLLOW`, `gs-watch` MUST unlink any stale leftover `.state.json.tmp` from
-a previously killed run (safe because only `gs-watch` can write inside
-`/var/lib/gs-cells/watcher-state/`; R2-1). Before atomic `rename` into
-`/var/lib/gs-cells/watcher-state/state.json`, `gs-watch` MUST validate the serialized bytes against
-the strict contract validator (raising fixed alert `state_file_schema_invalid` and aborting on
-failure; N-c), call `fchmod(fd, 0o640)` on the open temporary file descriptor (M2: default `0022`
-umask would produce `0644`, which the steward rejects), and then call `fstat(fd)` to verify
-`st_gid == gs-steward` (S6: setgid inheritance fails silently if someone `chmod`s the directory). On
-any validation, `fchmod`, `fstat`, or write failure, `gs-watch` MUST unlink the temporary file,
-MUST NOT rename it, and MUST raise the corresponding fixed alert (`state_file_schema_invalid` or
-`state_file_perm_bad`). `gs-watch` MUST rename `state.json` **before** updating
-`/var/lib/gs-cells/export/latest_status.json`, and the export MUST show a latch as cleared ONLY if
-that `state.json` rename succeeded (N-b). The steward's reader MUST enforce the exact predicate:
-open with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC`, `S_ISREG`, `uid == gs-watch`,
-`gid == gs-steward`, `(st_mode & 0o7777) == 0o640`, and `st_nlink == 1` (S6). `osmon` MUST NOT be
-in group `gs-watch` or `gs-steward`, and MUST NOT be able to read or write anything inside
-`/var/lib/gs-cells/watcher-state/`.
+group on `state.json`). Following the shared atomic-write rule (R3-1: random temp suffix, or
+unlinking any stale fixed-name `.state.json.tmp` before `O_CREAT | O_EXCL | O_NOFOLLOW`), before
+atomic `rename` into `/var/lib/gs-cells/watcher-state/state.json`, `gs-watch` MUST validate the
+serialized bytes against the strict contract validator (raising fixed alert
+`state_file_schema_invalid` and aborting on failure; N-c), call `fchmod(fd, 0o640)` on the open
+temporary file descriptor (M2: default `0022` umask would produce `0644`, which the steward
+rejects), and then call `fstat(fd)` to verify `st_gid == gs-steward` (S6: setgid inheritance fails
+silently if someone `chmod`s the directory). On any validation, `fchmod`, `fstat`, or write
+failure, `gs-watch` MUST unlink the temporary file, MUST NOT rename it, and MUST raise the
+corresponding fixed alert (`state_file_schema_invalid`, `state_file_perm_bad`, or
+`state_file_write_failed`; R3 Note 4). Likewise, if saving `/var/lib/gs-watch/data/latches.json`
+fails, `gs-watch` MUST raise `latches_write_failed` and keep `update_gate = "blocked"` (R3-1).
+`gs-watch` MUST rename `state.json` **before** updating `/var/lib/gs-cells/export/latest_status.json`,
+and the export MUST show a latch as cleared ONLY if that `state.json` rename succeeded (N-b). The
+steward's reader MUST enforce the exact predicate: open with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK |
+O_CLOEXEC`, `S_ISREG`, `uid == gs-watch`, `gid == gs-steward`, `(st_mode & 0o7777) == 0o640`, and
+`st_nlink == 1` (S6). `osmon` MUST NOT be in group `gs-watch` or `gs-steward`, and MUST NOT be able
+to read or write anything inside `/var/lib/gs-cells/watcher-state/`.
 
 ### 1.2 Size cap and freshness
 
@@ -136,7 +142,11 @@ All top-level fields are required; no extra fields are permitted.
 - **`unit_actions` precedence:**
   1. While `front_door == "close"`, OR `egress_rules_active == false`, OR a change-window hold
      (Interface 4) is active, OR the pull failed/was stale, the watcher MUST emit **zero
-     `"restart"` actions** for any unit (latched `"stop"` actions remain).
+     `"restart"` actions** for any unit (latched `"stop"` actions remain). *(Steward defense in
+     depth for v1.0 golden examples, R3 Note 5: if a `state.json` ever combines `front_door ==
+     "close"` with a `"restart"` entry, honouring `front_door == "close"` and ignoring `"restart"`
+     is safer than rejecting the whole file and dropping the close; confirm with steward at v1.0
+     freeze.)*
   2. `"stop"` strictly overrides `"restart"` for the same unit.
   3. While `heat_guard.tripped == true`, the watcher MUST NEVER emit `"restart"` for `"llm-chat"`.
      While `front_closed == true`, the watcher MUST NEVER emit `"restart"` for `"stfront"` (M3).
@@ -180,10 +190,11 @@ All top-level fields are required; no extra fields are permitted.
       instance (maintained by `llm-switch.sh`); if there is not **exactly one** enabled instance,
       refuse (never guess `hauhau`).
     - **Status and `(deleted)` scan:** inspect the instance in
-      `{"active", "activating", "reloading", "deactivating"}`; otherwise the single enabled
-      instance. If none is in those four states and there is not **exactly one** enabled instance,
-      `gsmon-status` reports `active: "not-found"` (raising the required-unit alert without
-      emitting `"restart"`; N2).
+      `{"active", "activating", "reloading", "deactivating"}` (if more than one is in those four
+      states, rank `active` first, then lexicographically by instance name; R3 Note 1); otherwise
+      the single enabled instance. If none is in those four states and there is not **exactly one**
+      enabled instance, `gsmon-status` reports `active: "not-found"` (raising the required-unit alert
+      without emitting `"restart"`; N2).
 - **Values:**
   - `"stop"` — contained-in-place fault (e.g., bucket S hash or permission mismatch) for any listed
     key other than `"stfront"`. Steward invokes its `gs-stop` wrapper for that unit on **every**
@@ -353,8 +364,10 @@ or `/var/lib/gs-front/closed`.
     `steward_update_overdue`; F4): fires whenever `update.last_result` is any `failed_*`
     (`failed_download`, `failed_cg_not_empty`, `failed_install`) or `refused_egress_inactive`,
     stays open until a later `ok_*` (`ok_installed` or `ok_none`) result, and is sent **once** on
-    transition to open then listed in the daily heartbeat until cleared (no 4-hour repeat; N3).
-    (`failed_install` still blocks `update_gate` via `unreviewed_on_castle == true`.)
+    transition to open (and again if `result` changes to a different failure enum, e.g.
+    `failed_download` → `failed_install`; R3 Note 2) then listed in the daily heartbeat until
+    cleared (no 4-hour repeat; N3). (`failed_install` still blocks `update_gate` via
+    `unreviewed_on_castle == true`.)
   - `containment_stfront_still_up` (S2, F3): evaluated on **every** fresh pull whose
     `status.generated_at` is `> 60` s after the **first** emission of the `front_door == "close"`
     latch, for as long as it remains latched; fires if
@@ -579,15 +592,18 @@ root NEVER writes inside `gs-watch`'s own `data/` directory.
 All eight mismatches (`M1`–`M8`) from the steward's review, all seven should-fix items (`S1`–`S7`)
 plus notes (`N1`–`N10`) from the royal D6 review
 (`docs/audits/contract_state_file_0.8_review_claude.md`), Round 1 findings `F1`–`F4` and `N-a`–`N-g`
-(`docs/audits/contract_state_file_0.9_r1_claude.md`), and Round 2 findings `R2-1`–`R2-2` and `N1`–`N8`
-(`docs/audits/contract_state_file_0.9_r2_claude.md`) are addressed in v0.9 (Round 3). Pending
-before **v1.0** freeze (together with golden `state.json` valid/invalid examples modeled on
+(`docs/audits/contract_state_file_0.9_r1_claude.md`), Round 2 findings `R2-1`–`R2-2` and `N1`–`N8`
+(`docs/audits/contract_state_file_0.9_r2_claude.md`), and Round 3 findings `R3-1`–`R3-3` and
+Notes 1–5 (`docs/audits/contract_state_file_0.9_r3_claude.md`) are addressed in v0.9 (Round 4).
+Pending before **v1.0** freeze (together with golden `state.json` valid/invalid examples modeled on
 `gatehouse/contract/examples.json`; N9):
-1. Clean `claude-goldfish` LGTM on v0.9 (Round 3) / SPEC v0.10 (Round 3) and Royalty inspection.
+1. Clean `claude-goldfish` LGTM on v0.9 (Round 4) / SPEC v0.10 (Round 4) and Royalty inspection.
 2. **Owner decision (N1):** confirm allowing any single enabled `llm-chat@*` profile for
    `gs-restart llm-chat` (F1 narrowed Royalty's "active instance" preference; recorded allowlist in
    `nobility/steward/ANSWERS.md` currently names `llm-chat@hauhau`).
 3. **Steward confirmation:** confirm (a) invoking `gs-stop` on every new `generated_at` while
    latched without checking unit state first (R2-2), (b) suppressing `spm-proxy` restarts while
-   `spm-engine` is stopped at its 24 h limit or latched `"stop"` (N-f, N5), and (c) acting within
-   60 s of a new `state.json` (N7).
+   `spm-engine` is stopped at its 24 h limit or latched `"stop"` (N-f, N5), (c) acting within 60 s
+   of a new `state.json` (N7), (d) setting `steward_armed_at` in `/etc/gs-watch/config.json` as
+   part of S4 deploy/check (N6), and (e) honouring `front_door == "close"` while ignoring
+   `"restart"` on combined inputs in the v1.0 golden examples (R3 Note 5).
