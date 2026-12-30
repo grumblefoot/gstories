@@ -13,7 +13,7 @@ D6-reviewed (`VERDICT: LGTM`), and committed.** Nothing has been deployed onto A
   [R3 `LGTM`](../docs/audits/gatehouse_slice9_code_review_r3_claude.md)). Fixes whole-system review
   findings **1 (per-service wall + `ExecStartPre=+` unconditional-drop check), 2, 3, 4, 6 and 7**.
 - [SPEC.md](SPEC.md) is unchanged at **0.7** (per [castle_layers.md](../docs/plans/drafts/castle_layers.md): basic user = SPM key only; SillyTavern and Personal Agent = privileged services).
-- [CONTRACT.md](CONTRACT.md) is at **1.1, frozen by the owner 2026-12-30**, with matching [contract/examples.json](contract/examples.json).
+- [CONTRACT.md](CONTRACT.md) is **frozen at v1.1 (owner, 2026-12-30)** with matching [contract/examples.json](contract/examples.json).
 - All implementation slices (**Slices 1–9**) are built under `src/gatehouse/`, `deploy/`, and `tests/`, packaged via [pyproject.toml](pyproject.toml).
 - Full test suite passes in air-gapped `goldfish-test` on **Python 3.15.3** (`cryptography 51.0.1`,
   `httpx 0.29.0`): **`1,679 passed`** (`-W error`, 0 failures, 0 skipped). `bash -n` passes on
@@ -28,7 +28,7 @@ D6-reviewed (`VERDICT: LGTM`), and committed.** Nothing has been deployed onto A
 - **Stale release fixed (2026-12-30):** re-ran `deploy/make-release.sh` to refresh the embedded hashes
   for `src/gatehouse/sessions.py` (`1fa8c6de...`) and `deploy/check-egress.sh` (`80177bb5...`),
   verified all **1,679 tests passing** (`-W error`, Python 3.15.3) and `bash -n` on all three deploy
-  scripts, and committed. Verified installer SHA-256:
+  scripts, and committed (`xxqttovv`). Verified installer SHA-256:
   `a3c5f3b1ee7291acc1ad030bdd5e25fec93bcccb2031e15b271ceac18543ddf4`. Ready for G1.
 
 ## Next actions for the royal chat (before G1 starts)
@@ -59,7 +59,7 @@ service doors on the home page); SillyTavern and Personal Agent are privileged s
 | Slice 6 | `pktsqokn` | Home page & Unix-socket `home_server`, basic-user zero-doors layout (`GH-C6`, `C7`, `C13`) | +116 | [gatehouse_slice6_code_review_gemini.md](../docs/audits/gatehouse_slice6_code_review_gemini.md) (`LGTM`) |
 | Slice 7 | `ytmmonxk` | Offline log watcher & collector; zero network imports in `watcher.py` (`GH-C16`, `C13`) | +128 | [gatehouse_slice7_code_review_gemini.md](../docs/audits/gatehouse_slice7_code_review_gemini.md) (`LGTM`) |
 | Slice 8 | `wxnoqppl` | `pyproject.toml`, CLI entrypoints (`home_main`, `front_main`, `watcher_main`), systemd units, installer, E2E TLS + `AF_UNIX` suite (`GH-C5` simulated, `C17`, `C18`, `C13`) | +36 | [gatehouse_slice8_code_review_gemini.md](../docs/audits/gatehouse_slice8_code_review_gemini.md) (`LGTM`) |
-| Slice 9 | `qxvoxurk`, `lvmlrtkk` | Whole-system security review fixes (findings 1, 2, 3, 4, 6, 7), `check-egress.sh`, `make-release.sh`, embedded manifests + TOCTOU-safe `$STAGE` install, Contract 1.1 draft | +50 | [gatehouse_slice9_code_review_r3_claude.md](../docs/audits/gatehouse_slice9_code_review_r3_claude.md) (`LGTM`) |
+| Slice 9 | `qxvoxurk`, `lvmlrtkk`, `xxqttovv` | Whole-system security review fixes (findings 1, 2, 3, 4, 6, 7), `check-egress.sh`, `make-release.sh`, embedded manifests + TOCTOU-safe `$STAGE` install, Contract 1.1 (frozen 2026-12-30) | +50 | [gatehouse_slice9_code_review_r3_claude.md](../docs/audits/gatehouse_slice9_code_review_r3_claude.md) (`LGTM`) |
 
 *(Pre-build spec and Slice 0 brief review history: `../docs/audits/gatehouse_spec_review_*.md` and `../docs/audits/gatehouse_slice0_r1..r8_*.md`.)*
 
@@ -76,8 +76,7 @@ goldfish-test --cwd /home/osmon/Desktop/Experiments/gstories -- env PYTHONPATH=g
 
 **G1 is planned and is not this workspace's job.** The royal chat runs the deployment in a window the
 owner opens: [../docs/plans/drafts/12_plan_E7b_G1_deploy.md](../docs/plans/drafts/12_plan_E7b_G1_deploy.md),
-draft 0.3, Gemini LGTM with changes, applied. It starts after slice 9 is built and reviewed and contract
-1.1 is frozen.
+draft 0.4.
 
 **Owner decisions, 2026-12-29:**
 - **The home site is on 8443.** `front` keeps an empty `CapabilityBoundingSet=`; at 9c Cloudflare
