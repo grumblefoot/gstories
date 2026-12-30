@@ -1,6 +1,6 @@
 # Steward cell build & verification plan (S1–S4)
 
-Version 0.3 (draft), 2026-12-29. Companion to [`cells/steward/SPEC.md`](SPEC.md) (v0.4).
+Version 0.4 (draft), 2026-12-29. Companion to [`cells/steward/SPEC.md`](SPEC.md) (v0.5).
 **Nothing here is built.** Each increment requires an independent D6 review (Claude, using
 `.claude/agents/security-architect.md`) and the owner's explicit go before any file is deployed.
 
@@ -26,8 +26,9 @@ ready to arm (`SPEC.md` ST-R3):
     `"download"` only; invalid args exit `64`, `result=refused_args`).
   - Rewrite `log()` to write strictly to the journal (`logger -t gs-update -- "$*"`) with NO `echo`
     to stdout; reserve stdout exclusively for the single final `<= 256 B` fixed-word line.
-  - Create `/run/gs-update.lock` with mode `0600` (`umask 077` before opening fd 9) and acquire
-    `flock -n 9` (exit `75`, `result=refused_locked`, never touch `last-result.json`).
+  - Set `umask 077`, open fd 9 on `/run/gs-update.lock`, run `chmod 0600 /run/gs-update.lock`
+    before `flock -n 9` (hardening even a pre-existing `0644` lock; exit `75`,
+    `result=refused_locked`, never touch `last-result.json`).
   - If `/var/lib/gs-update/installing` exists (`-e` or `-L`): if `/var/lib/gs-update/unreviewed`
     already exists, remove only `installing` and `rpm-before.txt` (preserving the real package
     list); otherwise compute diff from `rpm-before.txt` (or note `interrupted_install`), atomically
@@ -35,12 +36,14 @@ ready to arm (`SPEC.md` ST-R3):
   - If `/var/lib/gs-update/unreviewed` exists (`-e` or `-L`), exit `76` (`result=refused_unreviewed`)
     without touching `unreviewed` or `last-result.json`.
   - Check `egress-rules.service` active (exit `77`, `result=refused_no_egress`).
-  - Run `gs-update-dl.service` with `RuntimeMaxSec=3000`, `StandardOutput=journal`,
+  - Keep the `EXIT`/`INT`/`TERM`/`HUP` traps killing `gs-update-dl.service`. Run
+    `gs-update-dl.service` with `RuntimeMaxSec=3000`, `StandardOutput=journal`,
     `StandardError=journal` (NO `| logger` pipeline so `wait "$!"` returns `systemd-run`'s exact
     exit code; exit `78` on download failure, `79` on non-empty `update_cg`). While the download
     runs in the background, poll stdout (fd 1) every 5 s for `POLLERR`/`POLLHUP` (and once more
     immediately before offline install); on disconnect, `SIGKILL` `gs-update-dl.service`, wait for
-    `update_cg` empty, and exit `78` (`download_failed`).
+    `update_cg` empty, and exit `78` (`download_failed`). *(Propose the polling method and `3000 s`
+    limit as an E8 H1 edit to the royal chat.)*
   - Save `/var/lib/gs-update/rpm-before.txt` (`root:root 0644`, `rpm -qa --qf '%{NEVRA}\n' |
     LC_ALL=C sort`) and atomically write `/var/lib/gs-update/installing` (`root:root 0644`)
     immediately BEFORE `dnf upgrade -y --cacheonly`.
@@ -66,7 +69,7 @@ ready to arm (`SPEC.md` ST-R3):
 When a real update creates `/var/lib/gs-update/unreviewed` (or leaves `installing`) before W4
 exists, the owner inspects `/var/lib/gs-update/unreviewed` in a Titan window, records the reviewed
 package update in `amdserver/AGENT.md` (and live `~/AGENT.md`), and clears under lock:
-`sudo flock /run/gs-update.lock rm -f /var/lib/gs-update/unreviewed /var/lib/gs-update/installing /var/lib/gs-update/rpm-before.txt`.
+`sudo bash -c 'umask 077; install -m 0600 /dev/null /run/gs-update.lock 2>/dev/null || chmod 0600 /run/gs-update.lock; flock /run/gs-update.lock rm -f /var/lib/gs-update/unreviewed /var/lib/gs-update/installing /var/lib/gs-update/rpm-before.txt'`.
 
 ### Deployment route & prerequisites
 - **Route:** Royal chat, in an owner-opened Titan SSH window.
@@ -75,7 +78,8 @@ package update in `amdserver/AGENT.md` (and live `~/AGENT.md`), and clears under
 
 ### Checks (`ST-C7`, `ST-C8` castle half)
 1. Confirm no real `/var/lib/gs-update/unreviewed` or `installing` exists before synthetic tests.
-2. Verify `/run/gs-update.lock` is created `0600` and `dnf5 needs-restarting` runs offline.
+2. Verify `/run/gs-update.lock` is created `0600` (and test with a pre-existing `0644` lock file,
+   proving `gs-update` tightens it to `0600`), and verify `dnf5 needs-restarting` runs offline.
 3. `download` mode: stdout `<= 256 B` (`download_only_ok`, exit `0`), full `dnf` output in journal,
    `update_cg` empty, `last-result.json` untouched, no `unreviewed`.
 4. `flock` contention: exit `75` (`refused_locked`), `last-result.json` untouched.
@@ -85,8 +89,8 @@ package update in `amdserver/AGENT.md` (and live `~/AGENT.md`), and clears under
    `installing`, exits `76`; (b) WITH existing `unreviewed` → preserves existing `unreviewed`
    contents, removes `installing`, exits `76`; remove synthetic files.
 7. `refused_no_egress` (quiet window or unit-level test): exits `77`.
-8. SSH drop mid-download (no PTY) & forced download failure: stdout `POLLERR`/`POLLHUP` kills
-   `gs-update-dl.service`, `update_cg` empty, nothing installed (exit `78`).
+8. SSH drop mid-download (test **both** with a terminal `ssh -t` and without a terminal) & forced
+   download failure: `gs-update-dl.service` killed, `update_cg` empty, nothing installed (exit `78`).
 9. Known-positive deleted-`/usr/` mapping check: verify `restart_waiting=true` triggers when a
    monitored test process maps a deleted file under `/usr/`.
 10. Live `sudo /usr/local/sbin/gs-update` in a quiet window: verify `no_updates` (`0`) or `ok`
@@ -160,12 +164,15 @@ package update in `amdserver/AGENT.md` (and live `~/AGENT.md`), and clears under
    on zero-arg commands.
 4. `ST-C4`, `ST-C5`: Direct root calls to `gs-svc` refuse protected/unknown units (`64`),
    `heat-trip` (`77`), `front-closed` (`78`), and `spm-proxy` when `spm-engine` is stopped (`79`).
-5. `ST-C11` (castle half, including real reboot):
-   - Run `gs-stop-front` → verify `/var/lib/gs-front/closed` created, `stfront` inactive, exit `0`,
-     `gs-svc restart stfront` exits `78` (`refused_front_closed`), and **reboot AMDServer once**
-     in the quiet window proving `stfront.service` remains stopped after boot (`AssertPathExists=!`).
-   - Test failed mark write (e.g. unwritable/RO `/var/lib/gs-front` in a bind-mount test): verify
-     `gs-stop-front` exits `81` (`mark=failed`) and STILL stops `stfront.service`.
+5. `ST-C11` (castle half, including failed-write test FIRST and real reboot):
+   - **Failed mark write first** (with `/var/lib/gs-front/closed` absent and `stfront.service`
+     confirmed `active`): bind-mount `/var/lib/gs-front` read-only, run `gs-stop-front`, verify
+     exit `81` (`mark=failed`) AND `stfront.service` is `inactive`. Undo the read-only bind-mount
+     and start `stfront.service` back up.
+   - **Normal closure and reboot:** run `gs-stop-front` → verify `/var/lib/gs-front/closed`
+     created, `stfront` inactive, exit `0` (`mark=ok`), `gs-svc restart stfront` exits `78`
+     (`refused_front_closed`), and **reboot AMDServer once** in the quiet window proving
+     `stfront.service` remains stopped after boot (`AssertPathExists=!`).
    - Remove test `/var/lib/gs-front/closed` and start `stfront.service`.
 6. `ST-C6`: `nft list table inet egress` shows `gsstew` in rule 2; test socket connect as `gsstew`
    fails and increments drop counter; nested `sudo -u gsstew /usr/local/bin/gsstew-dispatch -c
@@ -198,13 +205,16 @@ rollback && sudo bash /root/s2_build.sh unprep`:
 
 ### Repo files
 - **Create:** `cells/steward/src/steward.py` (stdlib-only Python 3.15): S3 entrypoints
-  `check-config` and `run-update` implementing `ST-R12`, `ST-R13`, `ST-R17` (`update-inflight`
-  pre-write + promotion, `O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC`, hardened `ssh -F /dev/null ...` with
-  `3900 s` subprocess timeout, 256 B stdout cap, ST-R10 exit-code/word table verification,
-  fail-closed `unreviewed` marking).
+  `check-config` and `run-update` implementing `ST-R12` and `ST-R17` (`update-inflight` pre-write +
+  promotion, hardened `ssh -F /dev/null ...` with `3900 s` subprocess timeout, 256 B stdout cap,
+  ST-R10 exit-code/word table verification, fail-closed `unreviewed` marking). Because
+  `cells/CONTRACT_state_file.md` is not frozen until S4, S3's `run-update` does NOT implement the
+  ST-R13 state-file reader yet and always refuses live runs with `skip_state_missing` (wiring the
+  ST-R13 reader in S4 once the contract is frozen).
 - **Create:** `cells/steward/tests/test_steward.py` (S3 offline `unittest` suite with mock `ssh`
-  covering `run-update` gating `ST-C10`, `update-inflight` promotion, oversized/hostile stdout,
-  SSH exit `255`, and ST-R10 exit-code/result mismatch `ST-C13`).
+  and a test-only gate covering `update-inflight` promotion, oversized/hostile stdout, SSH exit
+  `255`, and ST-R10 exit-code/result mismatch `ST-C13`; `ST-C10` state-file validation tests are
+  added in S4 alongside the ST-R13 reader).
 - **Create:** `cells/steward/systemd/gs-steward-update.service` (`TimeoutStartSec=4500`, full
   `ST-R18` hardening) and `cells/steward/systemd/gs-steward-update.timer` (Open Decision 3
   schedule, `RandomizedDelaySec=1800`, `Persistent=false`, installed **disabled**).
@@ -233,9 +243,9 @@ rollback && sudo bash /root/s2_build.sh unprep`:
   AMDServer `/etc/ssh/authorized_keys/gsstew` in a Titan window.
 - **Prerequisites:** S1 & S2 ready; Open Decisions 3, 4, 5 settled; owner's go for S3.
 
-### Checks (`ST-C9`, `ST-C8` aiserver half, `ST-C10`/`ST-C13` update half, `ST-C14` update unit, live `ST-C2`)
-1. Run `python3 -m unittest cells/steward/tests/test_steward.py` verifying all `run-update` offline
-   gating (`ST-C10`) and failure/promotion/mismatch (`ST-C13`) cases pass before deployment.
+### Checks (`ST-C9`, `ST-C8` aiserver half, `ST-C13` update half, `ST-C14` update unit, live `ST-C2`)
+1. Run `python3 -m unittest cells/steward/tests/test_steward.py` verifying all S3 `run-update`
+   offline failure/promotion/mismatch (`ST-C13`) cases pass before deployment.
 2. `ST-C9`: As `osmon`, `ls`/`cat` on `/var/lib/gs-steward/`, `/var/lib/gs-steward/keys/`,
    `/etc/gstories/steward.*` fail `EACCES`; `osmon` cannot write `/usr/local/lib/gs-steward/` or
    `/var/lib/gstories/cell-state/`. As `gs-steward`, zero access to `/var/lib/gs-watch/` or ntfy.
@@ -359,9 +369,9 @@ Verify all **14 points** before the owner freezes the contract:
    `refused_args`/`refused_locked`/`refused_unreviewed`/`download`.
 10. **Option A package-list read path:** `gsmon-dump` owner-only `detail` reads
     `/var/lib/gs-update/unreviewed` with strict line regex and byte cap.
-11. **Interface 3 idempotent clearing under lock:** Owner baseline refresh acquires
-    `/run/gs-update.lock`, refreshes H2 bucket-U baselines first, then clears
-    `/var/lib/gs-update/unreviewed`, any leftover `/var/lib/gs-update/installing` +
+11. **Interface 3 idempotent clearing under lock:** Owner baseline refresh creates/tightens
+    `/run/gs-update.lock` to `0600`, acquires the lock, refreshes H2 bucket-U baselines first, then
+    clears `/var/lib/gs-update/unreviewed`, any leftover `/var/lib/gs-update/installing` +
     `rpm-before.txt`, and `/var/lib/gs-steward/unreviewed` (`rm -f`). `/var/lib/gs-front/closed` is
     cleared separately.
 12. **Watcher alerts for silent steward failures:** Alert if (a) no fresh `gs-update` result in
