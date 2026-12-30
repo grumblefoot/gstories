@@ -41,7 +41,13 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 3. `docs/plans/drafts/nobility_seed.md`, sections 2a, 2d (the triggers the watcher raises), 2e, 2f step 6
    (aiserver's own watch) and 4 (update drift during an update week).
 4. `amdserver/AGENT.md`: the live box's units, accounts and history.
-5. `cells/steward/HANDOFF.md`: the other cell, the shared update marks (S1) and the state file it reads.
+5. Gatehouse, for the collector (below):
+   - `gatehouse/SPEC.md`: GH-R20, GH-R21 and GH-R24;
+   - `gatehouse/CONTRACT.md`, section 7: which events alert singly, which are summed, which are only
+     recorded;
+   - `gatehouse/src/gatehouse/watcher.py` and `watcher_collector.py`;
+   - `gatehouse/deploy/gatehouse-install.sh`: the watcher's output path.
+6. `cells/steward/HANDOFF.md`: the other cell, the shared update marks (S1) and the state file it reads.
 
 ## Decided: don't reopen
 
@@ -77,6 +83,23 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
   - both udev rule folders and `/dev/uinput`'s ACL.
 
   The watcher sees digests only, never the files.
+- **Gatehouse's collector runs inside the watcher** (owner, 2026-12-29).
+  - **Already built and tested** (Gatehouse slice 7): an on-host Gatehouse watcher on AMDServer, account
+    `gh-watcher`, no network. It writes alert and heartbeat records chained by hash to
+    `/var/lib/gatehouse/watcher/output.jsonl`. On aiserver, a collector library
+    (`watcher_collector.WatcherCollector`) keeps an append-only copy, checks the chain, raises
+    `copy_tampered` and `watcher_stopped`, and hands each alert to a sink with its channel (`single` or
+    `summed`).
+  - **The watcher cell supplies the rest:**
+    - the account it runs in (`gs-watch`);
+    - the schedule;
+    - the transport (its `pull(from_seq)`), through `gsmon`;
+    - the sink (ntfy, fixed event names only, as GH-R21 makes them);
+    - where the append-only copy lives (`gs-watch` only; `osmon` can't write it).
+  - **Ownership:** the watcher chat doesn't edit `gatehouse/src/`. A change it needs there goes to the
+    royal chat as a proposal.
+  - Records from AMDServer are hostile. The collector already treats them so (`parse_record`), and the
+    transport adds its own size cap.
 - What H2 can't see: a root on AMDServer can forge the status. H2 catches faults, heat and a taken-over
   service account, not a taken-over root.
 
@@ -104,6 +127,14 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 10. The interim install path for the watcher's code until the export exists, and how `gs-watch`'s key
     is made before `gs-run` exists (the root route, run by the owner).
 
+11. **The Gatehouse transport through `gsmon`.**
+    - One option: a new fixed command in `gsmon-dump` taking only a sequence number (digits, bounded),
+      with caps on lines and bytes per pull.
+    - How `gsmon` reads the records. The decided pattern is that `gsmon` gets no extra groups and root
+      timers write what it serves into `/var/lib/gsmon/`. So a root timer copies the output file there.
+      Another option: a read-only group for that one file (**owner**, if it bends the decided pattern).
+    - Ordering and de-duplication with H2's own alerts in ntfy.
+
 ## Proposed increments (the spec may reorder; each gets one review and the owner's go)
 
 | # | Increment | Where | Deployed by |
@@ -117,6 +148,7 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 | W7 | State file for the steward (frozen contract); export folder for Royalty | aiserver | owner |
 | W8 | aiserver self-watch: root timer writes digests only to a `root:gs-watch 0640` file; watcher compares | aiserver | owner |
 | W9 | Diagnostics, if the owner says yes | both | both |
+| WG | Gatehouse collector: `gsmon` transport, collector under `gs-watch`, ntfy sink, `watcher_stopped` and `copy_tampered` alerts. After W3, and when Gatehouse reaches AMDServer (plan E7b G1) | both | royal chat (AMDServer), owner (aiserver) |
 
 Checks: E8 H2's **Check** paragraph, item by item. Also: `osmon` can't read `gs-watch`'s key, logs or
 state, or write the state file; the export folder is read-only to `osmon`.
