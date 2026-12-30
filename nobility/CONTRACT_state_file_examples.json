@@ -1,0 +1,424 @@
+{
+  "contract_version": "1.0",
+  "description": "Golden state.json test vectors for Watcher (W7) and Steward (S4) per nobility/CONTRACT_state_file.md v1.0 (Interface 1, N9).",
+  "state_json_cases": [
+    {
+      "name": "valid_normal_clear",
+      "accepted": true,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T12:15:02Z",
+        "source_status_at": "2026-12-30T12:15:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "clear",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {}
+      },
+      "note": "Normal healthy pull: gate clear, front door normal, no unit actions."
+    },
+    {
+      "name": "valid_restart_required_unit",
+      "accepted": true,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T12:30:02Z",
+        "source_status_at": "2026-12-30T12:30:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {
+          "stfront": "restart",
+          "sillytavern": "restart"
+        }
+      },
+      "note": "Valid restart request for listed required units (stfront is allowed with restart only, never stop)."
+    },
+    {
+      "name": "valid_bucket_s_stop_latched",
+      "accepted": true,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T12:45:02Z",
+        "source_status_at": "2026-12-30T12:45:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {
+          "spm-proxy": "stop",
+          "spm-engine": "stop"
+        }
+      },
+      "note": "Bucket-S s_spm mismatch stops spm-proxy and spm-engine (spm-postgres stays manual and is never listed)."
+    },
+    {
+      "name": "valid_front_door_close_bucket_p",
+      "accepted": true,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T13:00:02Z",
+        "source_status_at": "2026-12-30T13:00:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "close",
+        "front_door_reason": "bucket_p_mismatch",
+        "unit_actions": {}
+      },
+      "note": "Host-level bucket P mismatch latches front_door=close and blocks update_gate."
+    },
+    {
+      "name": "valid_front_door_close_stfront_s",
+      "accepted": true,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T13:15:02Z",
+        "source_status_at": "2026-12-30T13:15:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "close",
+        "front_door_reason": "stfront_s_mismatch",
+        "unit_actions": {}
+      },
+      "note": "M1: s_stfront mismatch closes via front_door=close with reason stfront_s_mismatch, never unit_actions[stfront]=stop."
+    },
+    {
+      "name": "valid_failed_pull_null_source",
+      "accepted": true,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T13:30:02Z",
+        "source_status_at": null,
+        "boot_id": null,
+        "update_gate": "blocked",
+        "unreviewed_on_castle": true,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {}
+      },
+      "note": "N4: Failed or stale pull sets source_status_at=null, boot_id=null, update_gate=blocked, unreviewed_on_castle=true, zero restarts."
+    },
+    {
+      "name": "valid_failed_pull_preserving_latches",
+      "accepted": true,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T13:45:02Z",
+        "source_status_at": null,
+        "boot_id": null,
+        "update_gate": "blocked",
+        "unreviewed_on_castle": true,
+        "front_door": "close",
+        "front_door_reason": "status_schema_invalid",
+        "unit_actions": {
+          "sillytavern": "stop"
+        }
+      },
+      "note": "N4: Failed pull preserves latched front_door=close and latched stop actions with zero restarts."
+    },
+    {
+      "name": "valid_close_with_restart_ignored_by_steward",
+      "accepted": true,
+      "expected_steward_behavior": "honour front_door=close and llm-chat=stop; ignore sillytavern=restart",
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:00:02Z",
+        "source_status_at": "2026-12-30T14:00:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "close",
+        "front_door_reason": "bucket_p_mismatch",
+        "unit_actions": {
+          "llm-chat": "stop",
+          "sillytavern": "restart"
+        }
+      },
+      "note": "Steward fit confirmation (e): valid on read when source_status_at is non-null; steward honours close and stop and ignores restart rather than dropping close. Watcher itself never emits restart while front_door=close."
+    },
+    {
+      "name": "invalid_stfront_stop",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:15:02Z",
+        "source_status_at": "2026-12-30T14:15:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {
+          "stfront": "stop"
+        }
+      },
+      "note": "M1: stfront is never allowed with stop in unit_actions."
+    },
+    {
+      "name": "invalid_spm_postgres_unit",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:15:02Z",
+        "source_status_at": "2026-12-30T14:15:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {
+          "spm-postgres": "restart"
+        }
+      },
+      "note": "M1: spm-postgres stays manual and is forbidden in unit_actions."
+    },
+    {
+      "name": "invalid_normal_with_nonnull_reason",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:15:02Z",
+        "source_status_at": "2026-12-30T14:15:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "clear",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": "bucket_p_mismatch",
+        "unit_actions": {}
+      },
+      "note": "Reason/door mismatch: front_door=normal requires front_door_reason=null."
+    },
+    {
+      "name": "invalid_close_with_null_reason",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:15:02Z",
+        "source_status_at": "2026-12-30T14:15:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "close",
+        "front_door_reason": null,
+        "unit_actions": {}
+      },
+      "note": "Reason/door mismatch: front_door=close requires a fixed non-null front_door_reason."
+    },
+    {
+      "name": "invalid_unknown_reason_enum",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:15:02Z",
+        "source_status_at": "2026-12-30T14:15:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "close",
+        "front_door_reason": "custom_reason",
+        "unit_actions": {}
+      },
+      "note": "Unknown front_door_reason enum value."
+    },
+    {
+      "name": "invalid_unknown_top_level_key",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:15:02Z",
+        "source_status_at": "2026-12-30T14:15:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "clear",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {},
+        "extra": 1
+      },
+      "note": "Strict JSON forbids unknown top-level keys."
+    },
+    {
+      "name": "invalid_bool_version",
+      "accepted": false,
+      "payload": {
+        "version": true,
+        "generated_at": "2026-12-30T14:15:02Z",
+        "source_status_at": "2026-12-30T14:15:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "clear",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {}
+      },
+      "note": "Strict JSON: integers MUST NOT be booleans."
+    },
+    {
+      "name": "invalid_n4_null_source_nonnull_boot",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:15:02Z",
+        "source_status_at": null,
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": true,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {}
+      },
+      "note": "N4: source_status_at must be non-null iff boot_id is non-null."
+    },
+    {
+      "name": "invalid_n4_null_source_gate_clear",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:15:02Z",
+        "source_status_at": null,
+        "boot_id": null,
+        "update_gate": "clear",
+        "unreviewed_on_castle": true,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {}
+      },
+      "note": "N4: when source_status_at is null, update_gate must be blocked."
+    },
+    {
+      "name": "invalid_n4_null_source_unreviewed_false",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:15:02Z",
+        "source_status_at": null,
+        "boot_id": null,
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {}
+      },
+      "note": "N4: when source_status_at is null, unreviewed_on_castle must be true."
+    },
+    {
+      "name": "invalid_n4_null_source_with_restart",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:15:02Z",
+        "source_status_at": null,
+        "boot_id": null,
+        "update_gate": "blocked",
+        "unreviewed_on_castle": true,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {
+          "sillytavern": "restart"
+        }
+      },
+      "note": "N4: when source_status_at is null, unit_actions must contain zero restart entries."
+    },
+    {
+      "name": "invalid_n4_source_future_skew",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:15:00Z",
+        "source_status_at": "2026-12-30T14:16:01Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "clear",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {}
+      },
+      "note": "N4: source_status_at must be <= generated_at + 60s."
+    }
+  ],
+  "file_predicate_cases": [
+    {
+      "name": "valid_0640_nlink1",
+      "accepted": true,
+      "uid": "gs-watch",
+      "gid": "gs-steward",
+      "mode": "0640",
+      "st_nlink": 1,
+      "size_bytes": 280,
+      "age_s": 10,
+      "note": "Satisfies S6 exact read predicate and Interface 1 size/freshness caps."
+    },
+    {
+      "name": "invalid_mode_0644",
+      "accepted": false,
+      "uid": "gs-watch",
+      "gid": "gs-steward",
+      "mode": "0644",
+      "st_nlink": 1,
+      "size_bytes": 280,
+      "age_s": 10,
+      "note": "M2/S6: world-readable 0644 must be rejected."
+    },
+    {
+      "name": "invalid_nlink_2",
+      "accepted": false,
+      "uid": "gs-watch",
+      "gid": "gs-steward",
+      "mode": "0640",
+      "st_nlink": 2,
+      "size_bytes": 280,
+      "age_s": 10,
+      "note": "S6: hardlink (st_nlink != 1) must be rejected."
+    },
+    {
+      "name": "invalid_wrong_gid",
+      "accepted": false,
+      "uid": "gs-watch",
+      "gid": "gs-watch",
+      "mode": "0640",
+      "st_nlink": 1,
+      "size_bytes": 280,
+      "age_s": 10,
+      "note": "S6: wrong gid (e.g. lost setgid on parent dir) must be rejected."
+    },
+    {
+      "name": "invalid_oversize_4097",
+      "accepted": false,
+      "uid": "gs-watch",
+      "gid": "gs-steward",
+      "mode": "0640",
+      "st_nlink": 1,
+      "size_bytes": 4097,
+      "age_s": 10,
+      "note": "Interface 1.2: exceeds 4096-byte hard cap."
+    },
+    {
+      "name": "invalid_stale_2401s",
+      "accepted": false,
+      "uid": "gs-watch",
+      "gid": "gs-steward",
+      "mode": "0640",
+      "st_nlink": 1,
+      "size_bytes": 280,
+      "age_s": 2401,
+      "note": "Interface 1.2: exceeds 2400-second maximum age."
+    },
+    {
+      "name": "invalid_future_skew_61s",
+      "accepted": false,
+      "uid": "gs-watch",
+      "gid": "gs-steward",
+      "mode": "0640",
+      "st_nlink": 1,
+      "size_bytes": 280,
+      "age_s": -61,
+      "note": "Interface 1.2: generated_at exceeds 60-second future skew."
+    }
+  ]
+}
