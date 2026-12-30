@@ -1,8 +1,8 @@
 # Watcher cell spec (`gs-watch` / `gsmon`)
 
-Version 0.10 (draft, Round 5), 2026-12-30 (aligned with Contract v0.9 Round 4; addresses royal D6
-review S1–S7 / N1–N10, Round 1 F1–F4 / N-a–N-g, Round 2 R2-1–R2-2 / N1–N8, Round 3 R3-1–R3-3 /
-Notes 1–5, and Round 4 R4-1–R4-2 / Notes 1, 3–5). Format and wording rules: `docs/specs/README.md`.
+Version 0.11 (v1.0 freeze pass), 2026-12-30 (aligned with Contract v1.0 and
+`nobility/CONTRACT_state_file_examples.json`; incorporates Round 5 Notes 1–2, owner N1 decision,
+and Steward fit confirmation). Format and wording rules: `docs/specs/README.md`.
 
 ## 1. Purpose and boundary
 
@@ -52,7 +52,7 @@ regrows the watcher from this repo alone.
     (for Python 3.14 `.venv` + `node_modules`), and armed `forward` chain counter rises latch
     `front_door = "close"` (stricter than E8's alert-only).
 - Seed 0.8 (`docs/plans/drafts/nobility_seed.md`), sections 2a, 2d, 2e, 2f step 6, 4
-- `nobility/README.md` and `nobility/CONTRACT_state_file.md` (draft v0.9)
+- `nobility/README.md`, `nobility/CONTRACT_state_file.md` (v1.0), and `nobility/CONTRACT_state_file_examples.json`
 - Gatehouse: `gatehouse/SPEC.md` (GH-R20, GH-R21, GH-R24), `gatehouse/CONTRACT.md` (section 7)
 
 ## 3. Assets, attackers, and trust boundary
@@ -267,13 +267,15 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - **Freshness check:** Reject any `status.json` where `now_utc - generated_at > 900` s (15 min)
     or `generated_at - now_utc > 60` s as `status_stale` (alerts immediately, blocks `update_gate`,
     and does NOT count as a fresh accepted pull).
-  - **Missed pull (R2-1, R3-3, R3 Note 3, R4-1):** If no fresh, valid `status.json` has been
-    accepted in the last **60 minutes**, the watcher MUST raise `pull_missed`. This check MUST run
-    in a path that survives a killed pull job: a separate lightweight liveness timer under
+  - **Missed pull (R2-1, R3-3, R3 Note 3, R4-1, R5 Note 1):** If no fresh, valid `status.json` has
+    been accepted in the last **60 minutes**, the watcher MUST raise `pull_missed`. This check MUST
+    run in a path that survives a killed pull job: a separate lightweight liveness timer under
     `gs-watch` running every **10 minutes** (which checks `last_accepted_pull_at`, queues
     `pull_missed` under the H2 queue `flock`, and then **delivers the H2 queue itself** within the
-    5 s budget; it NEVER writes `latches.json` or `state.json`; R3-3, R4-1) AND the daily
-    heartbeat, which MUST never send `HEARTBEAT: all_green` when `last_pull_age_min > 60`.
+    5 s budget — if its `flock` wait times out or queue save fails, it still tries to deliver
+    `pull_missed` from memory; it NEVER writes `latches.json` or `state.json`; R3-3, R4-1, R5 Note
+    1) AND the daily heartbeat, which MUST never send `HEARTBEAT: all_green` when
+    `last_pull_age_min > 60`.
   - **Retention:** Retain 30 days of accepted snapshots under `/var/lib/gs-watch/data/history/` and
     prune older files daily.
   - **Counter rules (R2-B1, R2-B5, R3-S1, R4-S2, Notes 1, 6):**
@@ -581,7 +583,8 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     call `fstat(fd)` to verify `st_gid == gs-steward` — on any validation, permission, or write
     failure, unlink the temporary file, do NOT rename, and raise `state_file_schema_invalid`,
     `state_file_perm_bad`, or `state_file_write_failed` (M2, S6, N-c, R2-1, R3 Note 4). Per
-    `nobility/CONTRACT_state_file.md` (once frozen as v1.0; R4 Note 5), `gs-watch` enforces:
+    `nobility/CONTRACT_state_file.md` v1.0 (tested against
+    `nobility/CONTRACT_state_file_examples.json`; N9), `gs-watch` enforces:
     1. **Host-level trigger latch:** any armed host-level trigger outside a valid Interface 4 hold
        and outside the `update_active` exemptions (W-R8) latches `front_door = "close"` with one
        compact lowercase `latch_id` per `(reason, category)`
@@ -770,19 +773,16 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
    `/usr/local/lib/gatehouse/`, `/etc/systemd/system/gs-*.{service,timer}`,
    `/etc/pam.d/{su,sddm,sudo}`, `~osmon/.local/bin/`, `~/.bashrc.d/`, `~/.ssh/config`, and
    `~osmonadmin/.ssh/`.
+7. **Gatehouse drop bucket (WG / G1, 2026-12-30):** `gh-home` and `gh-front` count in
+   `drop_service`; `gh-watcher` counts in `drop_other`.
+8. **`llm-chat@*` restart rule (N1, owner 2026-12-30):** Approved — `gs-restart llm-chat` restarts
+   the single enabled `llm-chat@*` profile and refuses if there isn't exactly one (`nobility/watcher/ANSWERS.md`).
 
 **Still open:**
-1. **Contract freeze:** After fresh `claude-goldfish` review of Contract v0.9 (Round 4) / SPEC
-   v0.10 (Round 5) passes with a clean LGTM and the steward confirms the fit (R2-2, N-f/N5, N6,
-   N7, R3 Note 5), freeze Contract as **v1.0** (together with golden `state.json` valid/invalid
-   examples modeled on `gatehouse/contract/examples.json`; N9) before W7 or S4 code is built.
-2. **Owner confirmation on `llm-chat@*` profiles (F1, N1):** Confirm allowing any single enabled
-   `llm-chat@*` profile for `gs-restart llm-chat` (F1 narrowed Royalty's "active instance"
-   preference; recorded allowlist in `nobility/steward/ANSWERS.md` currently names
-   `llm-chat@hauhau`).
-3. **Gatehouse drop bucket (WG / G1):** Decided (`nobility/watcher/ANSWERS.md`, 2026-12-30):
-   `gh-home` and `gh-front` count in `drop_service`; `gh-watcher` counts in `drop_other`.
-4. **Next watcher code increment notes (from v0.8 & v0.9 reviews):**
+1. **Contract v1.0 owner freeze:** After one `hermes-goldfish` check of the v1.0 freeze pass
+   (`CONTRACT_state_file.md` v1.0, `CONTRACT_state_file_examples.json`, `SPEC.md` v0.11), owner
+   checks hashes and freezes v1.0 before W7 or S4 code is built.
+2. **Next watcher code increment notes (from v0.8 & v0.9 reviews):**
    - Reject unknown keys in `gsmon-status`'s `last-run.json` parser (W1.1 gap).
    - Align `gsmon-status`'s `llm-chat@*` discovery with Contract §1.3 / F1 / N2 (active-like first,
      else single enabled instance, else `"not-found"`).
@@ -799,6 +799,12 @@ from this repo alone (including `p_egress_live` digest before/after an `nftables
 - *(None yet — nothing built.)*
 
 ## 10. Changelog
+
+- `0.11` (2026-12-30, v1.0 freeze pass): Aligned with `CONTRACT_state_file.md` v1.0 and golden
+  examples fixture `nobility/CONTRACT_state_file_examples.json` (N9); added liveness-timer
+  in-memory delivery fallback on flock timeout / queue save failure (Round 5 Note 1); marked owner
+  N1 decision (`llm-chat@*` single enabled profile) and Steward fit confirmation (`3a4cbb27`) as
+  decided.
 
 - `0.10` (2026-12-30, Round 5): Aligned with `CONTRACT_state_file.md` v0.9 Round 4 (royal D6 review
   S1–S7 / N1–N10, Round 1 F1–F4 / N-a–N-g, Round 2 R2-1–R2-2 / N1–N8, Round 3 R3-1–R3-3 / Notes

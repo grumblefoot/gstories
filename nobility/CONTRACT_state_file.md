@@ -1,15 +1,11 @@
 # Contract: Watcher–Steward State File, Update Marks, Baseline Refresh, and Control
 
-Version 0.9 (draft, Round 4), 2026-12-30 (addresses royal D6 review S1–S7 and notes N1–N10 from
-`docs/audits/contract_state_file_0.8_review_claude.md`, Round 1 findings F1–F4 and N-a–N-g from
-`docs/audits/contract_state_file_0.9_r1_claude.md`, Round 2 findings R2-1–R2-2 and N1–N8 from
-`docs/audits/contract_state_file_0.9_r2_claude.md`, and Round 3 findings R3-1–R3-3 and Notes 1–5
-from `docs/audits/contract_state_file_0.9_r3_claude.md`). Drafted by the watcher
-chat (`nobility/watcher/SPEC.md`). Must pass Claude's review of v0.9 changes, Steward confirmation,
-and be frozen by the owner as v1.0 (together with a golden `state.json` examples fixture modeled on
-`gatehouse/contract/examples.json`; N9) before either cell writes code that produces or consumes
-these files. Any change after freeze requires a new version reviewed by both chats and approved by
-the owner.
+Version 1.0 (freeze pass), 2026-12-30 (reviewed across `contract_state_file_0.8_review_claude.md`
+and `contract_state_file_0.9_r{1..4}_claude.md` + `r5_hermes.md`; Steward fit confirmed at
+`3a4cbb27`; owner N1 approved 2026-12-30). Drafted by the watcher chat (`nobility/watcher/SPEC.md`
+v0.11). Paired with golden `state.json` examples fixture `nobility/CONTRACT_state_file_examples.json`
+(N9). Frozen by the owner after hash check; any change after freeze requires a new version reviewed
+by both chats and approved by the owner.
 
 Governing documents: Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`), E8 rev
 0.13 (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`), Seed 0.8
@@ -143,10 +139,11 @@ All top-level fields are required; no extra fields are permitted.
   1. While `front_door == "close"`, OR `egress_rules_active == false`, OR a change-window hold
      (Interface 4) is active, OR the pull failed/was stale, the watcher MUST emit **zero
      `"restart"` actions** for any unit (latched `"stop"` actions remain). *(Steward defense in
-     depth for v1.0 golden examples, R3 Note 5: if a `state.json` ever combines `front_door ==
-     "close"` with a `"restart"` entry, honouring `front_door == "close"` and ignoring `"restart"`
-     is safer than rejecting the whole file and dropping the close; confirm with steward at v1.0
-     freeze.)*
+     depth, confirmed at `3a4cbb27`: when `source_status_at` is non-null, a `state.json` combining
+     `front_door == "close"` with a `"restart"` entry is **valid** — the steward honours
+     `front_door == "close"` and any `"stop"` actions while ignoring `"restart"`. Violations of
+     the N4 cross-field rules, including any `"restart"` when `source_status_at` is `null`, and
+     `"stfront": "stop"` remain **invalid**; see `nobility/CONTRACT_state_file_examples.json`.)*
   2. `"stop"` strictly overrides `"restart"` for the same unit.
   3. While `heat_guard.tripped == true`, the watcher MUST NEVER emit `"restart"` for `"llm-chat"`.
      While `front_closed == true`, the watcher MUST NEVER emit `"restart"` for `"stfront"` (M3).
@@ -181,14 +178,15 @@ All top-level fields are required; no extra fields are permitted.
   - **`"stfront"` action restriction (M1):** `"stfront"` is valid in `unit_actions` ONLY with value
     `"restart"`, NEVER `"stop"`. Closing `stfront` goes exclusively through `front_door == "close"`
     → `gs-stop-front`.
-  - Note (S5, F1, N2): symbolic names carry no `@` parameters or paths. For `"llm-chat"`, the
-    watcher (`gsmon-status`), `gs-update` (§2.3), and the steward's `gs-svc` wrapper (ST-R6) use
-    one consistent rule per purpose (never guessing `hauhau`):
+  - Note (S5, F1, N2; **owner decision N1, 2026-12-30**): symbolic names carry no `@` parameters
+    or paths. For `"llm-chat"`, the watcher (`gsmon-status`), `gs-update` (§2.3), and the
+    steward's `gs-svc` wrapper (ST-R6) use one consistent rule per purpose (never guessing
+    `hauhau`):
     - **Stop (`gs-stop llm-chat`):** stop **every loaded** `llm-chat@*.service` (matching
       `gs-heat-guard`, SPEC W-R12).
     - **Restart (`gs-restart llm-chat`):** restart the single **enabled** `llm-chat@*.service`
       instance (maintained by `llm-switch.sh`); if there is not **exactly one** enabled instance,
-      refuse (never guess `hauhau`).
+      refuse (never guess `hauhau`) (**owner-approved 2026-12-30**, `nobility/watcher/ANSWERS.md`).
     - **Status and `(deleted)` scan:** inspect the instance in
       `{"active", "activating", "reloading", "deactivating"}` (if more than one is in those four
       states, rank `active` first, then lexicographically by instance name; R3 Note 1); otherwise
@@ -199,17 +197,17 @@ All top-level fields are required; no extra fields are permitted.
   - `"stop"` — contained-in-place fault (e.g., bucket S hash or permission mismatch) for any listed
     key other than `"stfront"`. Steward invokes its `gs-stop` wrapper for that unit on **every**
     new `generated_at` while latched, without checking unit state first (idempotent if already
-    stopped; R2-2).
+    stopped; R2-2, confirmed by steward `3a4cbb27`).
   - `"restart"` — listed unit (in `required_units`; S4) is `"failed"` or `"inactive"` on two
     consecutive fresh pulls (and not suppressed by the precedence rules above). Steward invokes its
     `gs-restart` wrapper subject to its own local restart count and 24-hour cooldown (1 restart per
     24 h; steward never trusts watcher counts). When a unit hits the 24-hour restart limit, the
     steward invokes `gs-stop` so a broken unit with `Restart=on-failure` stays stopped until the
     owner intervenes (M7) — **except `stfront`: at the limit, no action** (`gs-svc` refuses
-    `stop stfront` with exit `64`; the required-unit alert covers it; S5). *(Note, N-f, N5: because
-    `spm-proxy.service` declares `Requires=spm-engine.service`, the steward should suppress
-    `spm-proxy` restarts while `spm-engine` is stopped at its 24-hour limit **or** while
-    `spm-engine` has a latched `"stop"`.)*
+    `stop stfront` with exit `64`; the required-unit alert covers it; S5). Because
+    `spm-proxy.service` declares `Requires=spm-engine.service`, the steward suppresses `spm-proxy`
+    restarts while `spm-engine` is stopped at its 24-hour limit **or** while `spm-engine` has a
+    latched `"stop"` (N-f, N5, confirmed by steward `3a4cbb27`).
 
 ### 1.4 Example
 
@@ -587,23 +585,10 @@ root NEVER writes inside `gs-watch`'s own `data/` directory.
 
 ---
 
-## Status before freeze
+## Freeze record (v1.0)
 
-All eight mismatches (`M1`–`M8`) from the steward's review, all seven should-fix items (`S1`–`S7`)
-plus notes (`N1`–`N10`) from the royal D6 review
-(`docs/audits/contract_state_file_0.8_review_claude.md`), Round 1 findings `F1`–`F4` and `N-a`–`N-g`
-(`docs/audits/contract_state_file_0.9_r1_claude.md`), Round 2 findings `R2-1`–`R2-2` and `N1`–`N8`
-(`docs/audits/contract_state_file_0.9_r2_claude.md`), and Round 3 findings `R3-1`–`R3-3` and
-Notes 1–5 (`docs/audits/contract_state_file_0.9_r3_claude.md`) are addressed in v0.9 (Round 4).
-Pending before **v1.0** freeze (together with golden `state.json` valid/invalid examples modeled on
-`gatehouse/contract/examples.json`; N9):
-1. Clean `claude-goldfish` LGTM on v0.9 (Round 4) / SPEC v0.10 (Round 4) and Royalty inspection.
-2. **Owner decision (N1):** confirm allowing any single enabled `llm-chat@*` profile for
-   `gs-restart llm-chat` (F1 narrowed Royalty's "active instance" preference; recorded allowlist in
-   `nobility/steward/ANSWERS.md` currently names `llm-chat@hauhau`).
-3. **Steward confirmation:** confirm (a) invoking `gs-stop` on every new `generated_at` while
-   latched without checking unit state first (R2-2), (b) suppressing `spm-proxy` restarts while
-   `spm-engine` is stopped at its 24 h limit or latched `"stop"` (N-f, N5), (c) acting within 60 s
-   of a new `state.json` (N7), (d) setting `steward_armed_at` in `/etc/gs-watch/config.json` as
-   part of S4 deploy/check (N6), and (e) honouring `front_door == "close"` while ignoring
-   `"restart"` on combined inputs in the v1.0 golden examples (R3 Note 5).
+- **Reviews passed:** Steward contract review `M1`–`M8` (`docs/audits/contract_state_file_0.7_review_steward.md`), royal D6 review `S1`–`S7` (`docs/audits/contract_state_file_0.8_review_claude.md`), build-chat D6 loop (`docs/audits/contract_state_file_0.9_r{1,2,3,4}_claude.md`, `docs/audits/contract_state_file_0.9_r5_hermes.md` clean LGTM), and royal inspection (`6176cc10`).
+- **Owner decisions recorded:** `N1` approved 2026-12-30 (`gs-restart llm-chat` restarts the single enabled `llm-chat@*` profile and refuses if there isn't exactly one).
+- **Steward fit confirmed (`3a4cbb27`, 2026-12-30):** all four interfaces, `N1`, re-applying `gs-stop` on every new `generated_at` without checking unit state first (`R2-2`), suppressing `spm-proxy` restarts while `spm-engine` is at its 24 h limit or latched `"stop"` (`N-f`/`N5`), acting within 60 s of a new `state.json` (`N7`), setting `steward_armed_at` at S4 deploy/check (`N6`), and treating `front_door == "close"` + `"restart"` (with non-null `source_status_at`) as valid while ignoring `"restart"` (`R3 Note 5`).
+- **Golden `state.json` examples (N9):** `nobility/CONTRACT_state_file_examples.json` (valid, invalid, and file-predicate test vectors shared by W7 and S4).
+- **Change control:** Any change after v1.0 freeze requires a new version reviewed by both chats and approved by the owner.
