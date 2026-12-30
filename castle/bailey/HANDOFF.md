@@ -90,6 +90,17 @@ can be written and reviewed before then. Deploying B1 can't start until G1 is li
 
 *(Antigravity: newest first, dated.)*
 
+- **2026-12-30 (rev 0.6 — Round 5 Claude D6 verification):** Addressed all 8 items from Round 4 (`docs/audits/g2_bailey_build_spec_r4_claude.md`, LGTM with changes — 0 blockers, 2 should-fix & 6 notes) in `BUILD_SPEC.md` **draft 0.6**:
+  - `create` guard exits before modifying anything if any row/account/home already exists; automatic cleanup runs only if this invocation wrote `creating`; stuck `creating` rows are cleared only by explicit `inst delete`.
+  - `delete` sets `state: "deleting"` first (removing from `front.json`), removes `/var/lib/bailey/users/bu-<8>` **before** `userdel`, and removes the `instances.json` row **last**; `inst check [<u_id>]` scans whole host for orphan `bu-*` accounts/homes and stuck `creating`/`deleting` rows.
+  - Exclusive root lock `/run/bailey-inst.lock` on all mutating commands (`create`, `start`, `stop`, `delete`, unlocked internal helper for `create` cleanup); `start` refuses `creating`/`deleting` and rolls back linger on failure; `front.json` generated from `active` rows only (regenerated on `stop`/`start`); relay flushes on normal proxy EOF, aborts on client disconnect/error, closes connection 33+ immediately; quoted `Environment="POSTGRES_INITDB_ARGS=..."`.
+  - **Flag for Royal chat (Plan doc updates, R2 Note 12 / R3 Note 7):** `docs/plans/drafts/13_plan_E7b_G2_bailey.md` §3 (5-container topology with `bailey-relay`) and §4 line 179 (`IPAddressAllow=localhost` + `IPAddressDeny=any`) need updating when Royalty inspects.
+  - **SHA-256 hashes (draft 0.6):**
+    - `castle/bailey/BUILD_SPEC.md`: `ed64888aa138f7d1ff6cf223bd6fc5994e69f88245e3591fbc150797980ccfbb`
+    - `castle/bailey/allowlist_8444.json` (unchanged): `ac2a3c95f519066261f89f7d97dda7575be2a68332644353c4fefaafee78fd15`
+    - `castle/bailey/b0_st_1.20.2_audit.md` (unchanged): `582a0c78291cf1035e44446d7a5855000cf460cf34ce40524509ae25173ce3be`
+  - **Review reports:** `docs/audits/g2_bailey_build_spec_0.2_review_claude.md` (R1), `docs/audits/g2_bailey_build_spec_r2_claude.md` (R2), `docs/audits/g2_bailey_build_spec_r3_claude.md` (R3), `docs/audits/g2_bailey_build_spec_r4_claude.md` (R4). Running Round 5 fresh `claude-goldfish` for clean LGTM.
+
 - **2026-12-30 (rev 0.5 — Round 4 Claude D6 verification):** Completed Claude Opus D6 Round 2 (`docs/audits/g2_bailey_build_spec_r2_claude.md`, Not ready — 1 blocker on SPM `v0.6.0` `SPM_PROFILE=tester` requiring `SPM_UNIX_SOCKET` & `SPM_EVENT_LOG_NO_CREATE=1`, plus 6 should-fix & 5 notes) and Round 3 (`docs/audits/g2_bailey_build_spec_r3_claude.md`, LGTM with changes — 0 blockers, 2 should-fix & 5 notes). Addressed all Round 2 and Round 3 items in `BUILD_SPEC.md` **draft 0.5**:
   - 5-container topology keeping SPM `v0.6.0` strictly unmodified (`bailey-proxy` on UDS + `SPM_EVENT_LOG_NO_CREATE=1` with pre-created `events.jsonl`, plus minimal 64 MB `bailey-relay.container` with `HealthCmd=none`, per-client UDS conn, `drain()` + `MAX_CONNS=32`, prompt peer close, zero traffic logs).
   - `CPUQuota=200%` (Ryzen 9 3950X 32 threads), `TasksMax=1152` (128-PID overhead headroom), one-off ST `settings.json` seed container, `postgres-init-role.sh` mode `0755`, `systemd-run --user --machine=bu-<8>@ --wait --pipe` for all per-user Podman commands, blocking `systemctl start user@<uid>.service` after `enable-linger`.

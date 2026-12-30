@@ -1,11 +1,12 @@
 # Bailey Build Specification (Plan E7b Step G2)
 
-Draft 0.5, 2026-12-30. Translates `docs/plans/drafts/13_plan_E7b_G2_bailey.md` (draft 0.4, especially
+Draft 0.6, 2026-12-30. Translates `docs/plans/drafts/13_plan_E7b_G2_bailey.md` (draft 0.4, especially
 §8 "Open for the build chat's spec"), the Royal chat's answers in `castle/bailey/ANSWERS.md` (Q1–Q8,
 including owner decisions `SPM_MAX_TOKENS_CAP=1024` and `MAX_INSTANCES=4`), and Claude's D6 reviews
 of drafts 0.2 (`docs/audits/g2_bailey_build_spec_0.2_review_claude.md`), 0.3
-(`docs/audits/g2_bailey_build_spec_r2_claude.md`), and 0.4
-(`docs/audits/g2_bailey_build_spec_r3_claude.md`, Round 3 findings 1–7; map in §6) into concrete
+(`docs/audits/g2_bailey_build_spec_r2_claude.md`), 0.4
+(`docs/audits/g2_bailey_build_spec_r3_claude.md`), and 0.5
+(`docs/audits/g2_bailey_build_spec_r4_claude.md`, Round 4 findings 1–8; map in §6) into concrete
 host paths, image specs, Quadlet units, nftables rules, and `inst` lifecycle behavior.
 
 ---
@@ -21,7 +22,7 @@ host paths, image specs, Quadlet units, nftables rules, and `inst` lifecycle beh
 | `/usr/local/share/bailey/` | `root:root 0755` (`0644` for data files; **`0755`** for `postgres-init-role.sh`) | `container_ro_file_t` | Shared read-only templates/helpers (`postgres-init-role.sh` mode `0755`, `st-config.yaml` mode `0644`, `uds-relay.py` mode `0644`) |
 | `/usr/local/libexec/bailey/check-egress.sh` | `root:root 0755` | `bin_t` | Fail-closed `ExecStartPre=+` check for `user@<uid>.service` and `inst start` |
 | `/usr/local/sbin/inst` | `root:root 0755` | `bin_t` | Root lifecycle CLI (`create`, `start`, `stop`, `delete`, `status`, `check`) |
-| `/etc/bailey/instances.json` | `root:root 0644` | `etc_t` | Authoritative instance table (`user_id`, `slot`, `uid`, `p_st`, reserved `p_sp`, `mode`, `state`: `creating`\|`active`\|`stopped`, `created_at`) |
+| `/etc/bailey/instances.json` | `root:root 0644` | `etc_t` | Authoritative instance table (`user_id`, `slot`, `uid`, `p_st`, reserved `p_sp`, `mode`, `state`: `creating`\|`active`\|`stopped`\|`deleting`, `created_at`) |
 | `/etc/nftables/egress.bailey.nft` | `root:root 0644` | `etc_t` | Generated `add element` lines for `bailey_uids` and `front_ports` (valid when empty) |
 | `/var/log/bailey/inst.jsonl` | `root:root 0600` | `var_log_t` | Fixed-word enumerated lifecycle event log (numbers and fixed words only; Q7) |
 
@@ -159,7 +160,7 @@ Derived directly from SPM `v0.6.0`'s `config/quadlet/gst-tester-postgres.contain
   - `Network=none`, `User=999:999`, `NoNewPrivileges=true`, `DropCapability=ALL`,
     `AddCapability=CHOWN DAC_OVERRIDE FOWNER SETGID SETUID`, `PidsLimit=256`.
   - `Exec=postgres -c log_min_error_statement=PANIC -c log_statement=none -c log_min_duration_statement=-1 -c log_error_verbosity=terse`
-  - `Environment=POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=reject`
+  - `Environment="POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=reject"` *(quoted so Quadlet preserves the space; verified in generated unit in B1, R4 Note 7)*
   - `Environment=POSTGRES_DB=spm_tester`
   - `Environment=POSTGRES_USER=postgres`
   - `Environment=POSTGRES_PASSWORD_FILE=/run/secrets/pg_admin`
@@ -276,10 +277,12 @@ Derived directly from SPM `v0.6.0`'s `config/quadlet/gst-tester-spm.container` (
   (short, reviewed, stdlib-only Python `asyncio` stream forwarder). Required behavior for B1 review:
   - opens a fresh Unix socket connection to `/run/bailey/proxy/proxy.sock` per accepted TCP client
     (survives proxy restarts transparently);
-  - applies backpressure (`writer.drain()`) and enforces a hard connection cap (`MAX_CONNS=32`) to
-    stay well within the 64 MB memory limit;
-  - on EOF, error, or disconnect from either side, closes/aborts the peer side promptly so a
-    cancelled chat stops consuming shared GPU time;
+  - applies backpressure (`writer.drain()`) and enforces a hard connection cap (`MAX_CONNS=32`;
+    connections beyond 32 are closed immediately on accept, R4 Note 6) to stay well within the
+    64 MB memory limit;
+  - on normal proxy EOF, flushes all remaining buffered bytes to the client before closing; on
+    client disconnect or error on either side, closes/aborts the peer promptly so a cancelled chat
+    stops consuming shared GPU time (R4 Note 6);
   - logs nothing from request or response traffic (E-D4).
 - `User=10001:10001`, `ReadOnly=true`, `ReadOnlyTmpfs=false`, `NoNewPrivileges=true`,
   `DropCapability=ALL`, `PidsLimit=64`, `LogDriver=none`,
@@ -457,7 +460,11 @@ every active `user@<uid>.service`. All restart lists (B1, H1, G1) must start `us
 ## 5. `inst` Lifecycle Script & Gatehouse Integration
 
 - **Commands:** `create [--spm-only] <u_id>`, `start <u_id>`, `stop <u_id>`, `delete <u_id>`, `status`,
-  `check <u_id>`.
+  `check [<u_id>]` (`<u_id>` optional so `inst check` scans the whole host and works for a B5
+  periodic timer; R4 Note 8).
+- **Locking (R4 Note 3):** all mutating commands (`create`, `start`, `stop`, `delete`) acquire the
+  exclusive root lock `/run/bailey-inst.lock`. Internal failure cleanup inside `create` calls the
+  unlocked cleanup helper while holding the already-acquired lock (no deadlock).
 - **Validation & limits (Q7, R1 Findings 1 & 9):**
   - `<u_id>` strictly matches `^u_[a-z0-9]{8}$`; unknown commands/flags refused and logged to
     `/var/log/bailey/inst.jsonl` (`root:root 0600`, numbers and fixed words only).
@@ -467,15 +474,20 @@ every active `user@<uid>.service`. All restart lists (B1, H1, G1) must start `us
     alpha; `inst status` and `inst check` report numbers-only free space (bytes and percent) for
     `/var/lib/bailey/users` (watcher alerts on low free space in B5; a periodic root `inst check`
     timer reporting numbers only can be wired in B5).
-- **`create` ordering (critical for fail-closed linger, R2 Findings 3–5, 7, 11; R3 Findings 1–2, 4):**
-  - **Failure cleanup (R3 Finding 2):** on ANY error during steps 2–8 (including Postgres readiness
-    timeout or non-zero `spm init`), `inst create` automatically runs the `delete` cleanup for that
-    partial instance before exiting non-zero, so no untracked account or keep keys are ever left behind.
-  1. Acquire root lock (`/run/bailey-inst.lock`), validate id and cap, allocate deterministic slot `N`
-     (allocating `p_st = 18000 + N` only when NOT `--spm-only`, and always reserving
-     `p_sp = 19000 + N`; R2 Finding 11), verify zero overlap in `/etc/subuid` and `/etc/subgid`
-     for `1000000000 + (N-1)*65536 : 65536` (refuse on any overlap), and write the row to
-     `/etc/bailey/instances.json` with **`state: "creating"`** (`uid: null`).
+- **`create` ordering (critical for fail-closed linger, R2 Findings 3–5, 7, 11; R3 Findings 1–2, 4; R4 Finding 1):**
+  - **Idempotency & cleanup guard (R4 Finding 1):** in step 1, if a row already exists in
+    `/etc/bailey/instances.json` in **any** state (`creating`, `active`, `stopped`, `deleting`), or
+    if a `bu-<8>` account or `/var/lib/bailey/users/bu-<8>` directory already exists without a row,
+    `inst create` exits before changing anything (`active` returns `0` idempotently; `stopped`,
+    `creating`, `deleting`, or orphan account/home fails non-zero and logs; a stuck `creating` row
+    is cleared only by an explicit `inst delete`). Automatic failure cleanup runs **only** if this
+    invocation wrote the `creating` row (calling the unlocked `delete` helper under the held lock on
+    any error in steps 2–8, including Postgres readiness timeout or non-zero `spm init`).
+  1. Acquire `/run/bailey-inst.lock`, validate id, check existing-row/account/home guard above,
+     check cap, allocate deterministic slot `N` (allocating `p_st = 18000 + N` only when NOT
+     `--spm-only`, and always reserving `p_sp = 19000 + N`; R2 Finding 11), verify zero overlap in
+     `/etc/subuid` and `/etc/subgid` for `1000000000 + (N-1)*65536 : 65536` (refuse on any overlap),
+     and write the row to `/etc/bailey/instances.json` with **`state: "creating"`** (`uid: null`).
   2. Create `bu-<8>` account (`useradd -K SUB_UID_COUNT=0 -K SUB_GID_COUNT=0 --shell /sbin/nologin`
      with locked password, home `/var/lib/bailey/users/bu-<8>` mode `0700`), record `uid` in the
      `instances.json` row, append the single `subuid`/`subgid` range, `restorecon -R` the home dir,
@@ -504,30 +516,45 @@ every active `user@<uid>.service`. All restart lists (B1, H1, G1) must start `us
        and triggers cleanup.
      - Start `bailey-engine.service`, `bailey-proxy.service`, `bailey-relay.service`, and (unless
        `--spm-only`) `bailey-st.service`.
-  8. Set `state: "active"` in `/etc/bailey/instances.json`, regenerate `user_upstreams` (keeping
-     `spm_upstreams: {}` in G2; Q4) in `/etc/gatehouse/front.json` atomically (`root:root 0644` +
-     `restorecon`), and run `systemctl try-restart gatehouse-front.service`.
-- **`stop` & `start` reboot semantics (R2 Finding 5, R3 Notes 3–4):**
-  - `inst stop <u_id>`: sets `state: "stopped"` in `/etc/bailey/instances.json`, disables linger
-    (`loginctl disable-linger bu-<8>`), and stops `user@<uid>.service`, so a stopped instance
-    **stays stopped across reboots and `egress-rules` restarts**.
-  - `inst start <u_id>`: runs `check-egress.sh <uid>` as root, re-enables linger
-    (`loginctl enable-linger bu-<8>`), runs blocking `systemctl start user@<uid>.service` +
-    `is-active` check, starts the instance's units, and sets `state: "active"` in `instances.json`.
-- **`delete` cleanup (S10-C5 alpha, R1 Finding 10, R2 Finding 8, R3 Finding 2):**
-  - Idempotent and safe on partial instances (tolerates missing account, missing drop-in, missing
-    nft elements, or missing row; `inst check` also flags any `bu-*` account in `/etc/passwd` with
-    no row in `/etc/bailey/instances.json` or any row stuck in `state: "creating"`).
-  1. `loginctl disable-linger bu-<8>`, `systemctl stop user@<uid>.service`,
-     `systemctl kill --kill-who=all user-<uid>.slice`, wait and remove `/run/user/<uid>`.
-  2. Remove `/etc/systemd/system/user@<uid>.service.d/` + `systemctl daemon-reload`.
-  3. Remove elements from `bailey_uids` and `front_ports` (if `p_st` was allocated) +
-     validate-and-rename `egress.bailey.nft`.
-  4. Remove row from `/etc/bailey/instances.json`, regenerate `/etc/gatehouse/front.json`, and
+  8. Set `state: "active"` in `/etc/bailey/instances.json`, regenerate `user_upstreams` from
+     `state == "active"` rows only (keeping `spm_upstreams: {}` in G2; Q4, R4 Note 5) in
+     `/etc/gatehouse/front.json` atomically (`root:root 0644` + `restorecon`), and run
      `systemctl try-restart gatehouse-front.service`.
-  5. `userdel`, purge `^bu-<8>:` from `/etc/subuid` and `/etc/subgid`, run `journalctl --rotate` and
-     remove only exact user journal files (`user-<uid>.journal` and `user-<uid>@*.journal*` under
-     `/var/log/journal/` and `/run/log/journal/`), and `rm -rf` `/var/lib/bailey/users/bu-<8>`.
+- **`stop` & `start` reboot semantics (R2 Finding 5, R3 Notes 3–4, R4 Notes 3–5):**
+  - `inst stop <u_id>`: acquires `/run/bailey-inst.lock`, sets `state: "stopped"` in
+    `/etc/bailey/instances.json`, regenerates `/etc/gatehouse/front.json` (excluding stopped rows)
+    + `systemctl try-restart gatehouse-front.service` (restarting `front` signs active browser
+    sessions out; R4 Note 5), disables linger (`loginctl disable-linger bu-<8>`), and stops
+    `user@<uid>.service`, so a stopped instance **stays stopped across reboots and `egress-rules`
+    restarts** and its freed loopback port is not routable through `front`.
+  - `inst start <u_id>`: acquires `/run/bailey-inst.lock`, refuses rows in `creating` or `deleting`
+    state (R4 Note 4), runs `check-egress.sh <uid>` as root, re-enables linger
+    (`loginctl enable-linger bu-<8>`), runs blocking `systemctl start user@<uid>.service` +
+    `is-active` check, starts the instance's units, sets `state: "active"` in `instances.json`, and
+    regenerates `/etc/gatehouse/front.json` + `systemctl try-restart gatehouse-front.service`. If
+    any step after enabling linger fails, disables linger and stops `user@<uid>.service` so
+    `state: "stopped"` stays consistent across reboots (R4 Note 4).
+- **`delete` cleanup (S10-C5 alpha, R1 Finding 10, R2 Finding 8, R3 Finding 2, R4 Finding 2 & Note 3):**
+  - Acquires `/run/bailey-inst.lock` (unless called via the unlocked internal helper from `create`).
+    Idempotent and safe on partial instances (tolerates missing account, missing drop-in, missing
+    nft elements, or missing row).
+  - `inst check [<u_id>]` flags any `bu-*` account in `/etc/passwd` without a row, any directory
+    under `/var/lib/bailey/users/` without a row, and any row stuck in `creating` or `deleting`
+    (R4 Finding 2 & Note 8).
+  1. Mark the row **`state: "deleting"`** in `/etc/bailey/instances.json` (if present), regenerate
+     `/etc/gatehouse/front.json` (from `state == "active"` rows only), and run
+     `systemctl try-restart gatehouse-front.service`.
+  2. `loginctl disable-linger bu-<8>`, `systemctl stop user@<uid>.service`,
+     `systemctl kill --kill-who=all user-<uid>.slice`, wait and remove `/run/user/<uid>`.
+  3. Remove `/etc/systemd/system/user@<uid>.service.d/` + `systemctl daemon-reload`.
+  4. Remove elements from `bailey_uids` and `front_ports` (if `p_st` was allocated) +
+     validate-and-rename `egress.bailey.nft`.
+  5. Remove `/var/lib/bailey/users/bu-<8>` (`rm -rf`) **before** `userdel` (so a later UID/subuid
+     reuse can never inherit leftover files; R4 Finding 2), then `userdel`, purge `^bu-<8>:` from
+     `/etc/subuid` and `/etc/subgid`, and run `journalctl --rotate` + remove only exact user journal
+     files (`user-<uid>.journal` and `user-<uid>@*.journal*` under `/var/log/journal/` and
+     `/run/log/journal/`).
+  6. Remove the row from `/etc/bailey/instances.json` **last**, only after steps 1–5 succeed.
 - **Content intake (`st_add_content.sh` adapted in B2):** targets `/var/lib/bailey/library/<subdir>`
   with `root:root 0644` (dirs `0755`), `<sha256[0:16]>.<ext>`, symlink refusal, and `restorecon` to
   `container_ro_file_t`.
@@ -538,6 +565,19 @@ every active `user@<uid>.service`. All restart lists (B1, H1, G1) must start `us
 ---
 
 ## 6. Review Map
+
+### Round 4 (Claude Opus D6 on 0.5 → 0.6, `docs/audits/g2_bailey_build_spec_r4_claude.md`)
+
+| # | Severity | Finding | Where addressed in 0.6 |
+|---|---|---|---|
+| 1 | Should-fix | Automatic cleanup could delete a live user's data on repeated `create` | §5 `create` guard (exits before changing anything if any row/account/home exists; cleanup runs only if this invocation wrote `creating`; stuck `creating` cleared only by explicit `inst delete`) |
+| 2 | Should-fix | `delete` drops row before home removal (`rm -rf`) and `userdel` | §1 & §5 `delete` (`state: "deleting"` first, `rm -rf` home before `userdel`, drop row last; `inst check` flags `deleting` rows and orphan homes) |
+| 3 | Note | Root lock needed on `start`, `stop`, `delete`; avoid deadlock on `create` cleanup | §5 Locking (all mutating commands lock `/run/bailey-inst.lock`; `create` cleanup calls unlocked helper) |
+| 4 | Note | `start` failure leaves linger on; must refuse `creating`/`deleting` | §5 `start` (refuses `creating`/`deleting`; disables linger and stops `user@<uid>` on failure) |
+| 5 | Note | Stopped instances stayed in `front.json` | §5 `stop`/`start`/`create`/`delete` (upstreams from `active` rows only; regenerate + try-restart `front` on `stop`/`start`) |
+| 6 | Note | Relay shutdown could truncate replies; define connection 33 | §3 Unit 5 (flush on normal proxy EOF, abort promptly on client disconnect/error, close connection 33+ immediately) |
+| 7 | Note | Quadlet quoting for `POSTGRES_INITDB_ARGS` | §3 Unit 2 (quoted `Environment="POSTGRES_INITDB_ARGS=..."`, verified in B1) |
+| 8 | Note | `inst check` needs whole-host scan without `<u_id>` | §5 Commands (`check [<u_id>]`) |
 
 ### Round 3 (Claude Opus D6 on 0.4 → 0.5, `docs/audits/g2_bailey_build_spec_r3_claude.md`)
 
