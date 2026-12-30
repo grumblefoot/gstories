@@ -464,7 +464,7 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
 - The deny rules `AGENTS.md` described had never been installed; the owner narrowed them to `.env` files (2c).
 - *(12-29)* Updates can quietly undo hardening: the Cockpit upgrade would have reinstalled
   `cockpit-packagekit` (removed by H1) as a weak dependency. `gs-update` now refuses weak
-  dependencies; a `dnf` run by hand still doesn't (a dnf-wide exclude would close it: proposed).
+  dependencies, and a dnf-wide exclude (owner, 12-29) now covers runs by hand too.
 - *(12-29)* Facts in drafts go stale fast: B1a's OpenSSH version was wrong a day later, after aiserver
   moved to Fedora 45. Recheck dated facts before building.
 - *(12-29)* Every AMDServer change that day ran through the password-free key any agent on aiserver
