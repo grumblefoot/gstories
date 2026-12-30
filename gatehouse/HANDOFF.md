@@ -1,44 +1,34 @@
-# Gatehouse hand-off, 2026-12-29
+# Gatehouse hand-off, 2026-12-30
 
-For the next Gatehouse build chat, which will be Antigravity. **Slices 0–8 are built, tested,
+For the royal chat (final inspection and G1 rollout prep). **Slices 0–9 are built, tested,
 D6-reviewed (`VERDICT: LGTM`), and committed.** Nothing has been deployed onto AMDServer or pushed.
 
-## Your next task: slice 9 (updated 2026-12-29)
+## Where things stand (updated 2026-12-30)
 
-A whole-system security review (Claude's security architect, the second reviewer that plan D requires
-before anything opens to the internet) found gaps that span slices:
-[../docs/audits/gatehouse_system_review_security.md](../docs/audits/gatehouse_system_review_security.md),
-verdict **Ready with changes**.
+- **Slice 9 is complete and D6-approved (`VERDICT: LGTM`, Round 3):** built by Antigravity/Gemini
+  (`qxvoxurk`, `lvmlrtkk`) from [briefs/09_review_fixes.md](briefs/09_review_fixes.md) and reviewed
+  cross-family by Claude Goldfish across 3 rounds
+  ([R1](../docs/audits/gatehouse_slice9_code_review_claude.md),
+  [R2](../docs/audits/gatehouse_slice9_code_review_r2_claude.md),
+  [R3 `LGTM`](../docs/audits/gatehouse_slice9_code_review_r3_claude.md)). Fixes whole-system review
+  findings **1 (per-service wall + `ExecStartPre=+` unconditional-drop check), 2, 3, 4, 6 and 7**.
+- [SPEC.md](SPEC.md) is unchanged at **0.7** (per [castle_layers.md](../docs/plans/drafts/castle_layers.md): basic user = SPM key only; SillyTavern and Personal Agent = privileged services).
+- [CONTRACT.md](CONTRACT.md) is at **1.1 (draft)** with matching [contract/examples.json](contract/examples.json) — ready for owner freeze.
+- All implementation slices (**Slices 1–9**) are built under `src/gatehouse/`, `deploy/`, and `tests/`, packaged via [pyproject.toml](pyproject.toml).
+- Full test suite passes in air-gapped `goldfish-test` on **Python 3.15.3** (`cryptography 51.0.1`,
+  `httpx 0.29.0`): **`1,679 passed`** (`-W error`, 0 failures, 0 skipped). `bash -n` passes on
+  `deploy/gatehouse-install.sh`, `deploy/check-egress.sh`, and `deploy/make-release.sh`.
+- Embedded release manifests are up to date inside [deploy/gatehouse-install.sh](deploy/gatehouse-install.sh)
+  (SHA-256: `a3c5f3b1ee7291acc1ad030bdd5e25fec93bcccb2031e15b271ceac18543ddf4`).
 
-**Build slice 9 from its brief: [briefs/09_review_fixes.md](briefs/09_review_fixes.md).** It covers
-findings 1 (the per-service wall), 2, 3, 4, 6 and 7, plus a draft of contract 1.1. Everything else in the
-review is assigned elsewhere (brief, section 4).
+## Next actions for the royal chat (before G1 starts)
 
-Rules for this slice:
-- **Repo and dev machine only.** Never touch AMDServer:
-  - never run `ssh amdserver`, and never use anything under `~/.ssh/cm/`, even if a connection happens
-    to be open; those windows belong to the royal chat's deployments;
-  - no host systemd, firewall, egress rules or accounts.
-- **Secrets:** never read or edit `.env` files, credentials or secrets. Claude Code's settings enforce
-  this for Claude only; you keep it by this rule.
-- **Review is cross-family.** You are Gemini, so the review is Claude's. When the slice is done, tell
-  the owner; the royal chat runs the security architect on your diff. Don't review your own work with
-  `agy-goldfish`.
-- **Contract 1.1 stays a draft** until the owner freezes it after that review. Don't change `SPEC.md`.
-  If a fix seems to need a spec change, stop and report it.
-- **Commits:** `jj commit <explicit paths> -m ...`, never the whole working copy
-  (`.vscode/settings.json` and `gstories.code-workspace` stay out). Don't push.
-- **Tests:** run on Python 3.15, the version AMDServer runs. The repo `.venv` was rebuilt on 3.15.3 on
-  2026-12-29. Command below.
-
-## Where things stand
-
-- [SPEC.md](SPEC.md) is at **0.7** (updated per [castle_layers.md](../docs/plans/drafts/castle_layers.md): basic user = SPM key only; SillyTavern and Personal Agent = privileged services).
-- [CONTRACT.md](CONTRACT.md) is **frozen at v1.0** with [contract/examples.json](contract/examples.json) (all 6 round-8 reviewer notes incorporated).
-- All implementation slices (**Slices 1–8**) are built under `src/gatehouse/`, `deploy/`, and `tests/`, packaged via [pyproject.toml](pyproject.toml).
-- Full test suite passes in air-gapped `goldfish-test`: **`1,629 passed`** (`-W error`, 0 failures, 0 skipped), re-run by the royal chat on Python 3.15.3 (cryptography 51.0.1, httpx 0.29.0) on 2026-12-29; `bash -n deploy/gatehouse-install.sh` passes.
-- Whole-system security review: **Ready with changes** (above). Slice 9 is next.
-- Every slice passed an independent cross-family D6 review (`VERDICT: LGTM`).
+1. **Freeze [CONTRACT.md](CONTRACT.md) v1.1** (currently marked draft).
+2. **Update [12_plan_E7b_G1_deploy.md](../docs/plans/drafts/12_plan_E7b_G1_deploy.md):** Claude's
+   Slice 9 review (R1–R3) flagged that the G1 plan hashes and runs `gatehouse-install.sh` directly
+   from `~/staging-gh/`. Copy `gatehouse-install.sh` to a root-owned path first, then hash and run
+   that copy (so a staging-folder swap cannot bypass the embedded manifests).
+3. Proceed with G1 deployment on the owner's go.
 
 ## The main design point
 
@@ -61,6 +51,7 @@ service doors on the home page); SillyTavern and Personal Agent are privileged s
 | Slice 6 | `pktsqokn` | Home page & Unix-socket `home_server`, basic-user zero-doors layout (`GH-C6`, `C7`, `C13`) | +116 | [gatehouse_slice6_code_review_gemini.md](../docs/audits/gatehouse_slice6_code_review_gemini.md) (`LGTM`) |
 | Slice 7 | `ytmmonxk` | Offline log watcher & collector; zero network imports in `watcher.py` (`GH-C16`, `C13`) | +128 | [gatehouse_slice7_code_review_gemini.md](../docs/audits/gatehouse_slice7_code_review_gemini.md) (`LGTM`) |
 | Slice 8 | `wxnoqppl` | `pyproject.toml`, CLI entrypoints (`home_main`, `front_main`, `watcher_main`), systemd units, installer, E2E TLS + `AF_UNIX` suite (`GH-C5` simulated, `C17`, `C18`, `C13`) | +36 | [gatehouse_slice8_code_review_gemini.md](../docs/audits/gatehouse_slice8_code_review_gemini.md) (`LGTM`) |
+| Slice 9 | `qxvoxurk`, `lvmlrtkk` | Whole-system security review fixes (findings 1, 2, 3, 4, 6, 7), `check-egress.sh`, `make-release.sh`, embedded manifests + TOCTOU-safe `$STAGE` install, Contract 1.1 draft | +50 | [gatehouse_slice9_code_review_r3_claude.md](../docs/audits/gatehouse_slice9_code_review_r3_claude.md) (`LGTM`) |
 
 *(Pre-build spec and Slice 0 brief review history: `../docs/audits/gatehouse_spec_review_*.md` and `../docs/audits/gatehouse_slice0_r1..r8_*.md`.)*
 
@@ -69,7 +60,7 @@ service doors on the home page); SillyTavern and Personal Agent are privileged s
 From the repo root (`/home/osmon/Desktop/Experiments/gstories`):
 
 ```bash
-goldfish-test --cwd /home/osmon/Desktop/Experiments/gstories -- bash -n gatehouse/deploy/gatehouse-install.sh
+goldfish-test --cwd /home/osmon/Desktop/Experiments/gstories -- bash -n gatehouse/deploy/gatehouse-install.sh gatehouse/deploy/check-egress.sh gatehouse/deploy/make-release.sh
 goldfish-test --cwd /home/osmon/Desktop/Experiments/gstories -- env PYTHONPATH=gatehouse/src .venv/bin/python -m pytest -p no:cacheprovider -W error gatehouse/tests/ -q
 ```
 
