@@ -1,6 +1,6 @@
 # Steward cell spec
 
-Version 0.6 (draft), 2026-12-29. Format and wording rules: [`docs/specs/README.md`](../../docs/specs/README.md)
+Version 0.7 (draft), 2026-12-30. Format and wording rules: [`docs/specs/README.md`](../../docs/specs/README.md)
 (adapted to machine-specific cell DNA per [`nobility/README.md`](../README.md)).
 
 ## 1. Purpose and boundary
@@ -58,9 +58,9 @@ Accepted pre-wipe gaps (from `nobility/README.md`) and what closes each before g
 
 1. [`docs/specs/00_context.md`](../../docs/specs/00_context.md) (shared rules, data rules, attackers).
 2. Plan E revision 0.5 ([`docs/plans/drafts/11_plan_E_rev_admin_seat.md`](../../docs/plans/drafts/11_plan_E_rev_admin_seat.md)), sections 3, 5.2, 5.3, 5.8, 5.9, and 8 (governs where it differs from earlier drafts).
-3. E8 controls rev 0.12 ([`docs/plans/drafts/09_plan_E8_controls_v0.1.md`](../../docs/plans/drafts/09_plan_E8_controls_v0.1.md)), H1 (`gs-update`, egress rules), H2 (bucket P, update drift, front-door closure), and H3.
+3. E8 controls rev 0.13 ([`docs/plans/drafts/09_plan_E8_controls_v0.1.md`](../../docs/plans/drafts/09_plan_E8_controls_v0.1.md)), H1 (`gs-update` with stdout polling and `RuntimeMaxSec=3000`, egress rules), H2 (bucket P including `25-gsstew.conf` and `20-gsmon.conf`, update drift, front-door closure), and H3.
 4. Royal seed 0.8 ([`docs/plans/drafts/nobility_seed.md`](../../docs/plans/drafts/nobility_seed.md)), sections 2a, 2d, 2f step 1(b), and 4.
-5. [`nobility/README.md`](../README.md) and [`nobility/CONTRACT_state_file.md`](../CONTRACT_state_file.md) (once drafted by the watcher chat, reviewed here, and frozen by the owner).
+5. [`nobility/README.md`](../README.md), [`nobility/steward/ANSWERS.md`](ANSWERS.md) (owner decisions and royal E8 sign-off, 2026-12-30), and [`nobility/CONTRACT_state_file.md`](../CONTRACT_state_file.md) (reviewed in [`CONTRACT_REVIEW_v0.7.md`](CONTRACT_REVIEW_v0.7.md); pending v0.8 reconciliation and owner freeze as v1.0).
 
 ## 3. Assets and attackers
 
@@ -147,8 +147,9 @@ Accepted pre-wipe gaps (from `nobility/README.md`) and what closes each before g
   (`amdserver/e7/p3_spm.sh`). `gs-svc` enforces dependency isolation so restarting `spm-proxy`
   never resurrects a stopped `spm-engine` (ST-R7).
 
-  Fixed capability table (13 keys under recommended Open Decision 1; slugs use `[a-z0-9-]` only,
-  avoiding `@` in tokens, filenames, and `sudoers`):
+  Fixed capability table (13 keys under owner-approved Decision 1; slugs use `[a-z0-9-]` only,
+  avoiding `@` in tokens, filenames, and `sudoers`, and using Contract's model-agnostic `llm-chat`
+  slug):
 
   | Job token (`command=`) | Key filename (`id_ed25519_<token>`) | Exact `sudo -n` command | Target systemd unit |
   |---|---|---|---|
@@ -161,8 +162,8 @@ Accepted pre-wipe gaps (from `nobility/README.md`) and what closes each before g
   | `restart-spm-proxy` | `id_ed25519_restart-spm-proxy` | `/usr/local/sbin/gs-svc restart spm-proxy` | `spm-proxy.service` |
   | `stop-spm-engine` | `id_ed25519_stop-spm-engine` | `/usr/local/sbin/gs-svc stop spm-engine` | `spm-engine.service` |
   | `restart-spm-engine` | `id_ed25519_restart-spm-engine` | `/usr/local/sbin/gs-svc restart spm-engine` | `spm-engine.service` |
-  | `stop-llm-chat-hauhau` | `id_ed25519_stop-llm-chat-hauhau` | `/usr/local/sbin/gs-svc stop llm-chat-hauhau` | `llm-chat@hauhau.service` |
-  | `restart-llm-chat-hauhau` | `id_ed25519_restart-llm-chat-hauhau` | `/usr/local/sbin/gs-svc restart llm-chat-hauhau` | `llm-chat@hauhau.service` |
+  | `stop-llm-chat` | `id_ed25519_stop-llm-chat` | `/usr/local/sbin/gs-svc stop llm-chat` | `llm-chat@hauhau.service` |
+  | `restart-llm-chat` | `id_ed25519_restart-llm-chat` | `/usr/local/sbin/gs-svc restart llm-chat` | `llm-chat@hauhau.service` |
   | `stop-llm-embed` | `id_ed25519_stop-llm-embed` | `/usr/local/sbin/gs-svc stop llm-embed` | `llm-embed.service` |
   | `restart-llm-embed` | `id_ed25519_restart-llm-embed` | `/usr/local/sbin/gs-svc restart llm-embed` | `llm-embed.service` |
 
@@ -197,7 +198,7 @@ Accepted pre-wipe gaps (from `nobility/README.md`) and what closes each before g
   - Before `restart`, `gs-svc` MUST enforce unit-specific guards without invoking `systemctl`:
     - `restart stfront`: if `/var/lib/gs-front/closed` exists (`-e` or `-L`), refuse (`78`,
       `refused_front_closed`).
-    - `restart llm-chat-hauhau`: if `/var/lib/gsmon/heat-trip` exists (`-e` or `-L`), refuse (`77`,
+    - `restart llm-chat`: if `/var/lib/gsmon/heat-trip` exists (`-e` or `-L`), refuse (`77`,
       `refused_heat_trip`).
     - `restart spm-proxy`: if `spm-engine.service` is NOT `active`, refuse (`79`,
       `refused_dependency`).
@@ -216,7 +217,7 @@ Accepted pre-wipe gaps (from `nobility/README.md`) and what closes each before g
     | `gs-stop-front` | `gs-stop-front state=<active\|activating\|deactivating\|unknown> mark=<ok\|failed>` | `82` |
     | `gs-svc` | `gs-svc action=<stop\|restart> unit=<slug> result=ok state=<word>` | `0` |
     | `gs-svc` | `gs-svc result=refused_args` or `gs-svc result=refused_unit` | `64` |
-    | `gs-svc` | `gs-svc action=restart unit=llm-chat-hauhau result=refused_heat_trip` | `77` |
+    | `gs-svc` | `gs-svc action=restart unit=llm-chat result=refused_heat_trip` | `77` |
     | `gs-svc` | `gs-svc action=restart unit=stfront result=refused_front_closed` | `78` |
     | `gs-svc` | `gs-svc action=restart unit=spm-proxy result=refused_dependency` | `79` |
     | `gs-svc` | `gs-svc action=<stop\|restart> unit=<slug> result=failed state=<word>` | `83` |
@@ -229,9 +230,8 @@ Accepted pre-wipe gaps (from `nobility/README.md`) and what closes each before g
   - `table inet egress` rule 2 MUST block `gsstew` from all outbound and loopback traffic
     (`meta skuid "gsstew" counter drop`; jumping to `drop_other` once watcher W6 splits the drop
     counters).
-  - `/etc/ssh/authorized_keys/gsstew`, `/etc/ssh/sshd_config.d/25-gsstew.conf` *(note: E8 rev 0.12
-    places `/etc/ssh/` in bucket U; propose a narrow bucket-P override for `25-gsstew.conf` to the
-    royal chat per `nobility/README.md`)*, `/etc/sudoers.d/gsstew`,
+  - `/etc/ssh/authorized_keys/gsstew`, `/etc/ssh/sshd_config.d/25-gsstew.conf` *(bucket P per E8
+    rev 0.13, `ANSWERS.md`)*, `/etc/sudoers.d/gsstew`,
     `/etc/systemd/system/stfront.service.d/20-gs-front-closed.conf`,
     `/usr/local/bin/gsstew-dispatch`, `/usr/local/sbin/gs-update`, `/usr/local/sbin/gs-stop-front`,
     and `/usr/local/sbin/gs-svc` MUST all sit in H2's bucket P (project-only; any unexpected change
@@ -243,96 +243,95 @@ Accepted pre-wipe gaps (from `nobility/README.md`) and what closes each before g
   - `gs-update` MUST set `export LC_ALL=C PATH=/usr/sbin:/usr/bin`, preserve
     `--setopt=install_weak_deps=False` (with `/etc/dnf/libdnf5.conf.d/50-gs-exclude.conf`
     unchanged), and accept only `""` (default `run`) or `"download"` (manual test mode; `gsstew` is
-    restricted to `""` by `sudoers`). Invalid arguments exit `64` (`result=refused_args`).
+    restricted to `""` by `sudoers`). Invalid arguments print `REFUSED_ARGS` and exit `64`.
   - `gs-update` MUST enforce mode `0600` on `/run/gs-update.lock`: set `umask 077` before opening
     fd 9 AND run `chmod 0600 /run/gs-update.lock` immediately after opening fd 9 and before
-    `flock -n 9` (hardening even a pre-existing `0644` lock file; exit `75` if locked, never
-    touching `last-result.json`).
-  - Immediately after acquiring the lock, if `/var/lib/gs-update/installing` exists (`-e` or `-L`,
-    leftover from an interrupted prior run):
-    - If `/var/lib/gs-update/unreviewed` ALREADY exists (`-e` or `-L`): remove only
-      `/var/lib/gs-update/installing` (and any leftover `rpm-before.txt`) without overwriting the
-      existing `unreviewed` package list.
-    - If `/var/lib/gs-update/unreviewed` does NOT exist: compute the NEVRA diff against
-      `/var/lib/gs-update/rpm-before.txt` if present (otherwise record `interrupted_install`),
-      atomically write `/var/lib/gs-update/unreviewed` (`root:root 0644`), then remove `installing`
-      and `rpm-before.txt`.
-    - In both cases, proceed immediately to the `unreviewed` refusal below (`76`).
-  - Next, if `/var/lib/gs-update/unreviewed` exists (`-e` or `-L`), `gs-update` MUST refuse
-    immediately (exit `76`), leave both `unreviewed` and `last-result.json` untouched, log to the
-    journal, and emit only `gs-update result=refused_unreviewed changed=0 reboot_waiting=false
-    restart_waiting=false`.
-  - **Download unit and SSH-drop detection:** `gs-update` MUST keep its `EXIT`/`INT`/`TERM`/`HUP`
-    traps that kill `gs-update-dl.service` (`SIGKILL`). `gs-update-dl.service` runs with
-    `RuntimeMaxSec=3000` (50 min), `StandardOutput=journal`, and `StandardError=journal` (NO
-    `| logger` pipeline so `wait "$!"` returns `systemd-run`'s exact exit code directly). *(Note:
-    replacing `--pipe` with stdout polling and lowering `RuntimeMaxSec` from `3600` to `3000` are
-    proposed E8 H1 edits sent to the royal chat per `nobility/README.md`.)* Because OpenSSH without a
-    PTY delivers no `SIGHUP` on disconnect, while `gs-update-dl.service` runs in the background,
-    `gs-update` MUST poll stdout (fd 1) every 5 seconds for `POLLERR` or `POLLHUP` (and repeat the
-    check once more immediately before starting the offline install). On `POLLERR` or `POLLHUP`, it
-    MUST kill `gs-update-dl.service` (`SIGKILL`), wait for `update_cg` to empty, log to the
-    journal, and exit `78` (`download_failed`) without installing anything.
-  - Immediately BEFORE `dnf upgrade -y --cacheonly`, `gs-update` MUST save the sorted pre-install
-    RPM snapshot to `/var/lib/gs-update/rpm-before.txt` (`root:root 0644`, `rpm -qa --qf
-    '%{NEVRA}\n' | LC_ALL=C sort`) and atomically write `/var/lib/gs-update/installing`
-    (`root:root 0644`, UTC epoch timestamp). (H2 treats `installing` identically to `unreviewed` for
-    bucket-U update drift so a mid-install H2 hash never fires a false host-level trigger.)
+    `flock -n 9` (hardening even a pre-existing `0644` lock; if locked, print `REFUSED_LOCKED` and
+    exit `75` without touching `last-run.json`, `running`, `installing`, or `unreviewed`).
+  - Immediately after acquiring the lock, check with `lstat` (`-e` or `-L`) whether
+    `/var/lib/gs-update/unreviewed` OR `/var/lib/gs-update/installing` exists (before checking
+    `egress-rules`). If either exists, leave `unreviewed`, `installing`, and `last-run.json`
+    untouched (preserving any prior package list and letting Interface 3 warn on an interrupted
+    install), log to the journal, print `REFUSED_UNREVIEWED`, and exit `76`.
+  - Next, verify `egress-rules.service` is active (and `table inet egress` present); if not, record
+    `refused_egress_inactive` in `last-run.json`, print `REFUSED_EGRESS_INACTIVE`, and exit `77`.
+  - After startup checks pass, atomically write `/run/gs-update.running` (`root:root 0644`,
+    `{"version":1,"run_id":"<UTC>","started_at":"<UTC>"}`) and register its removal in the `EXIT`
+    trap (making an in-progress run visible in `status.json`).
+  - **Download unit and SSH-drop detection (E8 rev 0.13):** `gs-update` MUST keep its
+    `EXIT`/`INT`/`TERM`/`HUP` traps that kill `gs-update-dl.service` (`SIGKILL`).
+    `gs-update-dl.service` runs with `RuntimeMaxSec=3000` (50 min), `StandardOutput=journal`, and
+    `StandardError=journal` (NO `| logger` pipeline so `wait "$!"` returns `systemd-run`'s exact
+    exit code directly). Because OpenSSH without a PTY delivers no `SIGHUP` on disconnect, while
+    `gs-update-dl.service` runs in the background, `gs-update` MUST poll stdout (fd 1) every 5
+    seconds for `POLLERR` or `POLLHUP` (and repeat once more immediately before starting the
+    offline install). On `POLLERR` or `POLLHUP`, it MUST kill `gs-update-dl.service` (`SIGKILL`),
+    wait for `update_cg` to empty, log to the journal, record `failed_download` in `last-run.json`,
+    print `FAILED_DOWNLOAD`, and exit `78` without installing anything.
+  - Immediately BEFORE `dnf upgrade -y --cacheonly`, `gs-update` MUST atomically write
+    `/var/lib/gs-update/installing` (`root:root 0644`,
+    `{"version":1,"run_id":"<UTC>","started_at":"<UTC>"}`) and snapshot installed RPMs
+    (`rpm -qa --qf '%{NEVRA}\n' | LC_ALL=C sort`). (H2 treats `installing` identically to
+    `unreviewed` for bucket-U update drift.)
   - Offline `dnf upgrade -y --cacheonly` output MUST be routed to the journal while capturing
     `dnf`'s own exit code (`install_rc`) independently of `logger` and without `set -e` aborting,
     followed immediately by the post-install RPM snapshot.
-  - `changed` is the count of distinct `NAME.ARCH` packages added, upgraded, or removed:
-    1. `changed == 0` and `install_rc == 0`: `result=no_updates`; do NOT create `unreviewed`.
-    2. `changed > 0` and `install_rc == 0`: atomically write `/var/lib/gs-update/unreviewed` BEFORE
-       `needs-restarting`; `result=ok`.
-    3. `install_rc != 0` (whether `changed > 0` or `changed == 0`, because RPM scriptlets may have
-       run before failing): atomically write `/var/lib/gs-update/unreviewed` BEFORE
-       `needs-restarting`; `result=install_failed`.
-  - `/var/lib/gs-update/installing` and `/var/lib/gs-update/rpm-before.txt` MUST be removed ONLY
-    AFTER `/var/lib/gs-update/unreviewed` (if written) and `/var/lib/gs-update/last-result.json`
-    are synced and renamed on disk.
-  - On `download_failed` or `cgroup_not_empty` (before offline install starts), nothing is installed
-    and neither `installing` nor `unreviewed` is created.
+  - `packages_count` is the count of distinct `NAME.ARCH` packages added, upgraded, or removed:
+    1. `packages_count == 0` and `install_rc == 0`: `ok_none` (`OK_NONE`, exit `0`); do NOT create
+       `unreviewed`.
+    2. `packages_count > 0` and `install_rc == 0`: atomically write `/var/lib/gs-update/unreviewed`
+       (Contract §2.2 JSON schema, max `65536 B`, sorted NEVRAs capped at 500 entries) BEFORE
+       `needs-restarting`; `ok_installed` (`OK_INSTALLED`, exit `0`).
+    3. `install_rc != 0` (whether `packages_count > 0` or `0`, because RPM scriptlets may have run
+       before failing): atomically write `/var/lib/gs-update/unreviewed` BEFORE `needs-restarting`;
+       `failed_install` (`FAILED_INSTALL`, exit `80`).
+  - `/var/lib/gs-update/installing` MUST be removed ONLY AFTER `/var/lib/gs-update/unreviewed` (if
+    written) and `/var/lib/gs-update/last-run.json` are synced and renamed on disk.
+  - **Post-install hash sync (Contract §2.2):** Immediately after `ok_installed` or
+    `failed_install`, `gs-update` MUST run `systemctl restart gsmon-hash.service && systemctl
+    restart gsmon-status.service` (if those units exist) so fresh post-install digests and status
+    are ready before the next watcher pull.
+  - On `failed_download` or `failed_cg_not_empty` (before offline install starts), nothing is
+    installed and neither `installing` nor `unreviewed` is created.
 - **ST-R10 (Numbers-only stdout, exit-code table, offline `needs-restarting` + stack check, and Interface 2):**
   - `gs-update`'s `log()` helper MUST write strictly to the journal (`logger -t gs-update -- "$*"`)
-    with NO `echo` to stdout; stdout is reserved solely for the single final `<= 256 B` fixed-word
-    line:
-    ```
-    gs-update result=<word> changed=<int> reboot_waiting=<true|false> restart_waiting=<true|false>
-    ```
-  - **Deterministic exit-code and field table (`gs-update`):**
+    with NO `echo` to stdout; stdout is reserved solely for a single uppercase status word
+    (`<= 64 B`, Contract §2.5).
+  - **Deterministic stdout word and exit-code table (`gs-update`):**
 
-    | `result=` word | Exit code | Default fields | Writes `last-result.json` | Castle `unreviewed` | Aiserver `unreviewed` (ST-R12) |
+    | Stdout word | `last-run.json` `result` | Exit code | Writes `last-run.json` | Castle `unreviewed` | Aiserver `unreviewed` (ST-R12) |
     |---|---|---|---|---|---|
-    | `ok` | `0` | actual | Yes | Yes | Yes |
-    | `no_updates` | `0` | `0/actual/actual` | Yes | No | No |
-    | `download_only_ok` | `0` | `0/false/false` | No | No | Yes (unexpected for `gsstew`) |
-    | `refused_args` | `64` | `0/false/false` | No | No | Yes (unexpected) |
-    | `refused_locked` | `75` | `0/false/false` | No | No | No |
-    | `refused_unreviewed` | `76` | `0/false/false` | No | Kept | Yes (sync) |
-    | `refused_no_egress` | `77` | `0/false/false` | Yes | No | No |
-    | `download_failed` | `78` | `0/false/false` | Yes | No | No |
-    | `cgroup_not_empty` | `79` | `0/false/false` | Yes | No | No |
-    | `install_failed` | `80` | actual | Yes | Yes | Yes |
+    | `OK_INSTALLED` | `ok_installed` | `0` | Yes | Yes | Yes |
+    | `OK_NONE` | `ok_none` | `0` | Yes | No | No |
+    | `DOWNLOAD_ONLY_OK` | — | `0` | No | No | Yes (unexpected for `gsstew`) |
+    | `REFUSED_ARGS` | — | `64` | No | No | Yes (unexpected) |
+    | `REFUSED_LOCKED` | — | `75` | No | No | No |
+    | `REFUSED_UNREVIEWED` | — | `76` | No | Kept | Yes (sync) |
+    | `REFUSED_EGRESS_INACTIVE` | `refused_egress_inactive` | `77` | Yes | No | No |
+    | `FAILED_DOWNLOAD` | `failed_download` | `78` | Yes | No | No |
+    | `FAILED_CG_NOT_EMPTY` | `failed_cg_not_empty` | `79` | Yes | No | No |
+    | `FAILED_INSTALL` | `failed_install` | `80` | Yes | Yes | Yes |
 
-  - **Post-install `reboot_waiting` and `restart_waiting`:**
+  - **Post-install `needs_reboot`, `services_waiting_count`, and `reboot_or_restart_waiting`:**
     - Run strictly offline with `-C --repo=fedora --repo=updates` (zero network/DNS packets, no
       false `drop_other` trigger), guarding exit codes under `set -e` and logging raw `rc` to the
       journal:
-      - `dnf -C --repo=fedora --repo=updates needs-restarting`: `rc == 0` → `reboot_waiting=false`;
-        non-zero → `reboot_waiting=true`.
-      - `dnf -C --repo=fedora --repo=updates needs-restarting -s` (covers RPM-owned system
-        services): `rc != 0` OR non-empty stdout → `restart_waiting=true`.
+      - `dnf -C --repo=fedora --repo=updates needs-restarting`: `rc == 0` → `needs_reboot=false`;
+        non-zero → `needs_reboot=true`.
+      - `dnf -C --repo=fedora --repo=updates needs-restarting -s` (RPM-owned system services): count
+        non-empty output lines (and treat non-zero `rc` with empty output as `>= 1`).
     - Because `dnf5 needs-restarting -s` only checks services whose unit files belong to an RPM
       (missing hand-written units in `/etc/systemd/system/`), `gs-update` MUST ALSO scan the
       running processes in the cgroups of the active stack units (`stfront`, `sillytavern`,
       `spm-proxy`, `spm-engine`, `llm-chat@hauhau`, `llm-embed`) via `/proc/<pid>/maps` for any
-      `(deleted)` mapping under `/usr/`. If any match is found, set `restart_waiting=true` (never
-      emit paths or process names, only the boolean).
+      `(deleted)` mapping under `/usr/`, adding the count of affected stack units to
+      `services_waiting_count` (never emitting paths or process names). Set
+      `reboot_or_restart_waiting = needs_reboot || (services_waiting_count > 0)`.
   - While holding `/run/gs-update.lock`, `gs-update` MUST atomically write
-    `/var/lib/gs-update/last-result.json` (`root:root 0644`, dir `/var/lib/gs-update` `0755`) for
-    the table rows marked `Yes` above.
-  - `gs-update` MUST NOT reboot AMDServer or restart services automatically (Open Decision 4).
+    `/var/lib/gs-update/last-run.json` (`root:root 0644`, Contract §2.3 schema) for the table rows
+    marked `Yes` above.
+  - `gs-update` MUST NOT reboot AMDServer or restart services automatically (Decision 4, approved
+    2026-12-30).
 
 ### D. Weekly update gating on aiserver (S3, S4)
 
@@ -348,7 +347,8 @@ Accepted pre-wipe gaps (from `nobility/README.md`) and what closes each before g
   - `gs-steward` MUST then verify all of:
     1. Local unreviewed mark `/var/lib/gs-steward/unreviewed` does NOT exist (`-e` / `-L`).
     2. Watcher state file passes all ST-R13 checks (present, safe permissions, schema-valid, fresh).
-    3. State file explicitly reports `alerts == "clear"` and `front_door_action == "none"`.
+    3. State file explicitly reports `update_gate == "clear"`, `unreviewed_on_castle == false`, and
+       `front_door == "normal"`.
   - If any check fails, `gs-steward` MUST NOT connect to AMDServer and MUST log a fixed-word skip
     reason to its local log/journal.
   - Immediately BEFORE invoking `ssh`, `gs-steward` MUST atomically write
@@ -366,11 +366,11 @@ Accepted pre-wipe gaps (from `nobility/README.md`) and what closes each before g
 ### E. State file consumption, front door, and unit actions (S4)
 
 - **ST-R13 (Fail-closed state file validation):** The watcher-to-steward state file MUST live in a
-  dedicated neutral `setgid` directory outside `/var/lib/gs-watch/`:
-  `/var/lib/gstories/cell-state/steward_state.json` (parent `/var/lib/gstories` `root:root 0755`;
-  `/var/lib/gstories/cell-state` `gs-watch:gs-steward 2750` so files created by `gs-watch` inherit
-  group `gs-steward` without `CAP_CHOWN`; file `gs-watch:gs-steward 0640`). Whenever `gs-steward`
-  reads it, it MUST:
+  dedicated neutral `setgid` directory outside `/var/lib/gs-watch/` (Contract §1.1):
+  `/var/lib/gs-cells/watcher-state/state.json` (parent `/var/lib/gs-cells/` `root:root 0755`;
+  `/var/lib/gs-cells/watcher-state/` `gs-watch:gs-steward 2750` so files created by `gs-watch`
+  inherit group `gs-steward` without `CAP_CHOWN`; file `gs-watch:gs-steward 0640`). Whenever
+  `gs-steward` reads it, it MUST:
   - open it with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC` (refusing symlinks and preventing
     a FIFO hang);
   - verify via `fstat(fd)` that it is a regular file, `st_nlink == 1`, owned by `gs-watch`, with
@@ -378,69 +378,70 @@ Accepted pre-wipe gaps (from `nobility/README.md`) and what closes each before g
   - read at most `4097` bytes from `fd` and reject if `size == 0` or `size > 4096`;
   - parse strictly against the frozen JSON schema (rejecting unknown keys, wrong types,
     non-allowlisted words, paths, or free text);
-  - verify freshness: `timestamp_epoch` (integer UTC epoch seconds, single frozen format) MUST be
-    within `2700 s` (45 min) of current time and not more than `60 s` in the future.
+  - verify freshness: `generated_at` (UTC ISO-8601 `YYYY-MM-DDThh:mm:ssZ`, Contract §1.2) MUST be
+    within `2400 s` (40 min) of current UTC time and not more than `60 s` in the future.
   - On ANY failure (missing, unreadable, bad owner/mode/nlink, oversized, malformed, schema error,
     or stale): **fail closed** — perform NO update, NO front-door close, NO unit stop, and NO unit
     restart, and log a fixed-word refusal.
 - **ST-R14 (Host-level trigger precedence and resilient front-door closure):**
-  - If the validated state file has `front_door_action == "close"` (host-level trigger),
-    `gs-steward` MUST immediately invoke `gs-stop-front` using `id_ed25519_stop-front`.
+  - If the validated state file has `front_door == "close"` (host-level trigger), `gs-steward` MUST
+    immediately invoke `gs-stop-front` using `id_ed25519_stop-front`.
   - A closure is counted as confirmed ONLY when `gs-stop-front` returns exit `0` AND stdout matches
     `gs-stop-front state=<inactive|failed> mark=ok` (ST-R7 table). Any other exit code, `mark=failed`,
     active state, or grammar/exit-code mismatch is treated as unconfirmed and retried on the next
     5-minute tick.
-  - While `front_door_action == "close"` is active, `gs-steward` MUST NOT restart `stfront.service`
-    or any other unit, and MUST NOT run `gs-update` — **but MUST still execute any requested unit
-    `stop` actions** (ST-R16).
-  - **Containment resilience:** `gs-steward` MUST invoke `gs-stop-front` once for every **different**
-    `pull_id` (`pull_id != last_closed_pull_id`) while `close` is active AND on every `none` →
-    `close` transition, retrying on 5-minute ticks if unconfirmed. Corrupt or unreadable
-    `acted.json` / `restarts.json` MUST NEVER block `gs-stop-front` or `gs-svc stop`.
+  - While `front_door == "close"` is active, `gs-steward` MUST NOT restart `stfront.service`
+    or any other unit, and MUST NOT run `gs-update` — **but MUST still execute any requested or
+    at-limit unit `stop` actions** (ST-R16).
+  - **Containment resilience:** Using `generated_at` as the pull identifier, `gs-steward` MUST
+    invoke `gs-stop-front` once for every **different** `generated_at` (`!= last_closed_pull`)
+    while `front_door == "close"` AND on every `"normal"` → `"close"` transition, retrying on
+    5-minute ticks if unconfirmed. Corrupt or unreadable `acted.json` / `restarts.json` MUST NEVER
+    block `gs-stop-front` or `gs-svc stop`.
 - **ST-R15 (Per-unit stop, restart cooldown, budget refund on refusal, and stop-at-limit):**
-  - For each unit slug marked `desired == "stop"`: invoke `stop-<slug>` once for every different
-    `pull_id` where `observed_active == true` or on transition to `stop`, retrying on 5-minute ticks
-    if unconfirmed (stdout/exit-code mismatch or `state` not `inactive`/`failed`). Corrupt local
+  - For each unit slug with `unit_actions[slug] == "stop"`: invoke `stop-<slug>` once for every
+    different `generated_at` (or on transition to `"stop"`), retrying on 5-minute ticks if
+    unconfirmed (stdout/exit-code mismatch or `state` not `inactive`/`failed`). Corrupt local
     state NEVER blocks `stop`.
-  - For each unit slug marked `desired == "restart"`:
+  - For each unit slug with `unit_actions[slug] == "restart"`:
     - If `acted.json` or `restarts.json` is unreadable or corrupt JSON: **block all restarts**
       (fail-closed) and log `local_state_corrupt`.
-    - Require strictly newer `pull_id` (`pull_id > last_restarted_pull_id[unit]`) so 5-minute
-      fallback ticks never replay the same pull.
+    - Require strictly newer `generated_at` (`generated_at > last_restarted_pull[unit]`) so
+      5-minute fallback ticks never replay the same pull.
     - Check `gs-steward`'s own `/var/lib/gs-steward/restarts.json` (`gs-steward:gs-steward 0600`)
       and MUST NEVER trust any restart count from the watcher. Any stored restart timestamp in the
       future (`ts > now`) counts as inside the cooldown window. Entries older than the cooldown
       window (`86400 s`) are pruned on write.
-    - **Limit:** at most **1 restart per unit per cooldown window** (proposed: 24 hours / `86400 s`;
-      Open Decision 2). Note: restarting `spm-engine` cascades a systemd restart of `spm-proxy`,
-      which does NOT count against `spm-proxy`'s own budget.
-    - Record the restart timestamp in `restarts.json` (and `pull_id` in `acted.json`) atomically
-      *before* invoking SSH (so a crash or timeout cannot bypass the limit).
+    - **Limit:** at most **1 restart per unit per 24 hours** (`86400 s`, owner-approved Decision 2).
+      Note: restarting `spm-engine` cascades a systemd restart of `spm-proxy`, which does NOT count
+      against `spm-proxy`'s own budget.
+    - Record the restart timestamp in `restarts.json` (and `generated_at` in `acted.json`)
+      atomically *before* invoking SSH (so a crash or timeout cannot bypass the limit).
     - **Refusal budget refund:** If `gs-svc` returns a schema-valid refusal with its exact matching
       exit code (`77` `refused_heat_trip`, `78` `refused_front_closed`, or `79`
       `refused_dependency`), `gs-steward` MUST remove that unit's newly written timestamp from
-      `restarts.json` (refunding the 24 h budget since no restart occurred) while keeping `pull_id`
-      in `acted.json`. Timeouts, SSH disconnects, `83` (`result=failed`), and grammar/exit-code
-      mismatches keep the budget consumed and are NEVER retried.
+      `restarts.json` (refunding the 24 h budget since no restart occurred) while keeping
+      `generated_at` in `acted.json`. Timeouts, SSH disconnects, `83` (`result=failed`), and
+      grammar/exit-code mismatches keep the budget consumed and are NEVER retried.
     - **At the limit (preventing endless crash loops):** If the unit is already at its limit within
       the cooldown window, `gs-steward` MUST NOT restart it, MUST log `restart_limit_reached`, and
-      MUST invoke `stop-<slug>` (once per **different** `pull_id`, except `stfront` which uses
+      MUST invoke `stop-<slug>` (once per **different** `generated_at`, except `stfront` which uses
       `gs-stop-front` only on host triggers) so a broken unit with `Restart=on-failure` stays
       stopped until the owner intervenes (seed 2d). Because at-limit stops are stops, they STILL
       run during `close` and while `update.lock` is held.
 - **ST-R16 (Serialization, action ordering, re-reads, and split locks):**
   - `gs-steward-act.service` MUST be triggered by `gs-steward-act.path` (`PathChanged=` on
-    `/var/lib/gstories/cell-state/steward_state.json`) with a 5-minute fallback timer
+    `/var/lib/gs-cells/watcher-state/state.json`) with a 5-minute fallback timer
     (`gs-steward-act.timer`).
   - `gs-steward` MUST use two separate lockfiles in `/var/lib/gs-steward/`: `act.lock` (serializes
     `gs-steward-act`) and `update.lock` (serializes `gs-steward-update`).
   - **Ordering and re-read:** Each `gs-steward-act` run executes in strict priority order:
-    1. `gs-stop-front` if `front_door_action == "close"`;
+    1. `gs-stop-front` if `front_door == "close"`;
     2. All requested **and at-limit** unit `stop` actions (run even when `close` is active, even if
        `gs-stop-front` failed, and even while `update.lock` is held);
-    3. If `front_door_action == "none"` and `update.lock` is not held: at most **one** eligible
+    3. If `front_door == "normal"` and `update.lock` is not held: at most **one** eligible
        (under-limit) unit `restart` per run, evaluated in deterministic dependency order
-       (`spm-engine` strictly before `spm-proxy`, then `sillytavern`, `stfront`, `llm-chat-hauhau`,
+       (`spm-engine` strictly before `spm-proxy`, then `sillytavern`, `stfront`, `llm-chat`,
        `llm-embed`).
     `gs-steward-act` MUST re-read and re-validate `steward_state.json` before each action AND once
     more right before exiting, so a `close` written while a slow restart was in flight executes
@@ -489,12 +490,12 @@ Every increment is verified against the checks below and recorded in an expressi
 | ST-C2 | ST-R5, ST-R6 | Using a `gsstew` key with extra SSH command arguments (`ssh ... 'id'`), a shell request (`-t`), agent forwarding (`-A`), or port forwarding (`-L`/`-R`) produces no shell, no forward, ignores `SSH_ORIGINAL_COMMAND`, and logs 0 SELinux AVCs. |
 | ST-C3 | ST-R7 | `visudo -cf` passes on a temp copy before install; `sudo -l -U gsstew` lists ONLY the exact `(root) NOPASSWD: NOSETENV:` root-owned wrappers (`gs-update ""`, `gs-stop-front ""`, and exact `gs-svc <stop\|restart> <slug>` lines); no wildcards, no bare zero-arg entries, no `systemctl`, no shell. |
 | ST-C4 | ST-R7 | Calling `/usr/local/sbin/gs-svc` directly (as root in a test) with `egress-rules`, `tailscaled`, `sshd`, `gpu-tune`, `gs-heat-guard`, `stop stfront`, or an unknown/traversal name exits `64` (`result=refused_unit`) without touching any unit. |
-| ST-C5 | ST-R7 | With a test `/var/lib/gsmon/heat-trip` file present, `gs-svc restart llm-chat-hauhau` exits `77` (`result=refused_heat_trip`) without invoking `systemctl`, leaving the unit stopped. |
+| ST-C5 | ST-R7 | With a test `/var/lib/gsmon/heat-trip` file present, `gs-svc restart llm-chat` exits `77` (`result=refused_heat_trip`) without invoking `systemctl`, leaving the unit stopped. |
 | ST-C6 | ST-R8 | `nft list table inet egress` contains `gsstew` in rule 2 (drop; `drop_other` after W6). A test outbound/loopback connection as `gsstew` fails and increments the drop counter; normal `gsstew` wrapper runs increment 0 drops and 0 AVCs. |
-| ST-C7 | ST-R9, ST-R10 | `gs-update`: (a) `/run/gs-update.lock` created `0600` and a pre-existing `0644` lock is tightened to `0600`; (b) with `unreviewed` (file or symlink) exits `76` without touching `last-result.json`; (c) with leftover `installing` (both with and without existing `unreviewed`) promotes without overwriting an existing package list and exits `76`; (d) concurrent run exits `75` without touching `last-result.json`; (e) `download` mode exits `0` (`download_only_ok`), leaves `last-result.json` untouched, creates no `unreviewed`; (f) `egress-rules` stopped exits `77`; (g) SSH drop mid-download (both with a terminal `ssh -t` and without a terminal) kills `gs-update-dl.service` and installs nothing (exit `78`); (h) forced download failure exits `78` and installs nothing; (i) 0-package run exits `0` (`no_updates`, no `unreviewed`); (j) package install writes `rpm-before.txt` + `installing` → `unreviewed` + `last-result.json` → removes `installing`/`rpm-before.txt`, logs raw `dnf` to journal only, emits `<= 256 B` stdout, causes **0 `drop_other` drops** during offline `needs-restarting`, and a known-positive deleted-`/usr/` mapping flips `restart_waiting=true`. |
+| ST-C7 | ST-R9, ST-R10 | `gs-update`: (a) `/run/gs-update.lock` created `0600` and a pre-existing `0644` lock is tightened to `0600`; (b) with `unreviewed` or `installing` (file or symlink) exits `76` (`REFUSED_UNREVIEWED`) without touching `unreviewed`, `installing`, or `last-run.json`; (c) concurrent run exits `75` (`REFUSED_LOCKED`) without touching `last-run.json`; (d) `download` mode exits `0` (`DOWNLOAD_ONLY_OK`), leaves `last-run.json` untouched, creates no `unreviewed`; (e) `egress-rules` stopped exits `77` (`REFUSED_EGRESS_INACTIVE`); (f) SSH drop mid-download (both with a terminal `ssh -t` and without a terminal) kills `gs-update-dl.service` and installs nothing (exit `78`, `FAILED_DOWNLOAD`); (g) forced download failure exits `78` and installs nothing; (h) 0-package run exits `0` (`OK_NONE`, no `unreviewed`, `running` cleaned up); (i) package install writes `running` + `installing` → `unreviewed` + `last-run.json` → removes `installing` + restarts `gsmon-hash`/`gsmon-status` (if present), logs raw `dnf` to journal only, emits only single uppercase word (`<= 64 B`) on stdout, causes **0 `drop_other` drops** during offline `needs-restarting`, and a known-positive deleted-`/usr/` mapping increments `services_waiting_count` and sets `reboot_or_restart_waiting=true`. |
 | ST-C8 | ST-R7, ST-R12 | No `gsstew` wrapper and no `gs-steward` code path can remove or overwrite an existing `/var/lib/gs-update/unreviewed`, `/var/lib/gs-front/closed`, or `/var/lib/gs-steward/unreviewed`. |
-| ST-C9 | ST-R1–R4 | On aiserver, `osmon` cannot list or read `/var/lib/gs-steward/`, its keys, or `/etc/gstories/steward.*`, and cannot write `/usr/local/lib/gs-steward/` or `/var/lib/gstories/cell-state/`. `gs-steward` cannot read ntfy's config/tokens or `/var/lib/gs-watch/`. |
-| ST-C10 | ST-R11–R13 | Missing, symlinked, FIFO, wrong-owner, group-writable (`0660`), world-readable (`0644`), oversized (`> 4096 B`), malformed, schema-invalid, future (`> +60 s`), or stale (`> 2700 s`) state files block BOTH `gs-update` and all unit/front-door actions. `alerts != "clear"`, leftover `update-inflight`, or either `unreviewed` mark alone blocks `gs-update`. |
+| ST-C9 | ST-R1–R4 | On aiserver, `osmon` cannot list or read `/var/lib/gs-steward/`, its keys, or `/etc/gstories/steward.*`, and cannot write `/usr/local/lib/gs-steward/` or `/var/lib/gs-cells/watcher-state/`. `gs-steward` cannot read ntfy's config/tokens or `/var/lib/gs-watch/`. |
+| ST-C10 | ST-R11–R13 | Missing, symlinked, FIFO, wrong-owner, group-writable (`0660`), world-readable (`0644`), oversized (`> 4096 B`), malformed, schema-invalid, future (`> +60 s`), or stale (`> 2400 s`) state files block BOTH `gs-update` and all unit/front-door actions. `update_gate != "clear"`, `unreviewed_on_castle == true`, leftover `update-inflight`, or either `unreviewed` mark alone blocks `gs-update`. |
 | ST-C11 | ST-R7, ST-R14, ST-R16 | `front_door_action == "close"` writes `/var/lib/gs-front/closed` (`mark=ok`, exit `0`), stops `stfront.service` (`inactive` or `failed` accepted), **still runs requested unit `stop` actions**, skips restarts and updates, and survives **one real reboot** while closed (proven in a quiet window). A simulated failed mark write (`mark=failed`, exit `81`) STILL stops `stfront.service` and retries on the next tick. Direct `gs-svc restart stfront` exits `78` (`refused_front_closed`). A `close` arriving mid-restart is caught by the re-read before exit; corrupt `acted.json` never blocks `close`; a `pull_id` change still executes `close`. |
 | ST-C12 | ST-R7, ST-R15, ST-R16 | Restart of a listed unit (`pull_id: N`) runs once, records `restarts.json` + `acted.json`, and does not replay on 5-min ticks for `pull_id: N`. A second request (`pull_id: N+1`) within 24 h logs `restart_limit_reached`, makes 0 restart calls, and invokes `stop-<slug>` so a looping unit stays stopped. With `spm-engine` stopped, `gs-svc restart spm-proxy` exits `79` (`refused_dependency`), leaves `spm-engine` stopped, and refunds `spm-proxy`'s 24 h budget; when both `spm-engine` and `spm-proxy` request restart, `spm-engine` restarts first. Corrupt `restarts.json` or future timestamp blocks restarts. |
 | ST-C13 | ST-R12, ST-R17 | Oversized (`> 256 B`) or non-schema SSH reply is rejected with 0 raw bytes logged; exit-code/result mismatch, SSH timeout (`3900 s`), or disconnect during `gs-update` promotes `update-inflight` to `/var/lib/gs-steward/unreviewed`. Wrapper exit-code/stdout mismatch on `gs-stop-front`/`gs-svc` is treated as unconfirmed (retries stops; never retries restarts). |
@@ -504,41 +505,42 @@ Every increment is verified against the checks below and recorded in an expressi
 ## 6. Interfaces
 
 1. **Watcher -> Steward state file (Interface 1):** Defined in `nobility/CONTRACT_state_file.md`
-   (drafted by the watcher chat, reviewed by this chat, frozen by the owner before S4). Fixed words
-   only; located at `/var/lib/gstories/cell-state/steward_state.json` (`gs-watch:gs-steward 0640`,
-   explicitly `chmod 0640` after atomic write inside `2750` `setgid` dir). Required fields:
-   `schema_version` (`1`), monotonic `pull_id` (`max(previous + 1, current_epoch)` so watcher
-   reinstalls never reset below prior values), `timestamp_epoch` (integer UTC epoch seconds),
-   `alerts` (`"clear"` | `"open"`), `front_door_action` (`"none"` | `"close"`), `stfront_active`
-   (`bool`), and `units` mapping each `[a-z0-9-]` slug in ST-R6 to
-   `{"desired": "none"|"stop"|"restart", "observed_active": bool}` — with `stfront` explicitly
-   excluded from `units["stfront"].desired == "stop"` (front-door closure uses `front_door_action`
-   exclusively).
+   (v0.7 reviewed in [`CONTRACT_REVIEW_v0.7.md`](CONTRACT_REVIEW_v0.7.md); frozen by the owner as
+   v1.0 before S4). Fixed words only; located at `/var/lib/gs-cells/watcher-state/state.json`
+   (`gs-watch:gs-steward 0640`, explicitly `chmod 0640` after atomic write inside `2750` `setgid`
+   dir). Required fields: `version` (`1`), `generated_at` (UTC ISO-8601 `YYYY-MM-DDThh:mm:ssZ`,
+   max age `2400 s`, max future skew `60 s`, also used as pull ID), `source_status_at`, `boot_id`,
+   `update_gate` (`"clear"` | `"blocked"`), `unreviewed_on_castle` (`bool`), `front_door`
+   (`"normal"` | `"close"`), `front_door_reason`, and `unit_actions` mapping approved `[a-z0-9-]`
+   slugs (`stfront`, `sillytavern`, `spm-proxy`, `spm-engine`, `llm-chat`, `llm-embed`) to
+   `"stop"` | `"restart"` — with `"spm-postgres"` removed and `"stfront": "stop"` excluded.
 2. **`gs-update` / `gs-stop-front` -> Watcher status writer (Interface 2):** Defined in
    `nobility/CONTRACT_state_file.md` (section 2). Read by Watcher's root status writer (W1/W4):
-   - `/var/lib/gs-update/installing` (`root:root 0644`): present while offline install is running;
-     H2 treats it like `unreviewed` for bucket-U update drift and reports `installing_age_sec`
-     (int or null) in `status.json`.
-   - `/var/lib/gs-update/unreviewed` (`root:root 0644`): presence means an unreviewed install is
-     waiting; contains UTC timestamp, change count, and sorted NEVRA diff for owner review.
-   - `/var/lib/gs-update/last-result.json` (`root:root 0644`): fixed-word JSON with
-     `schema_version`, `timestamp_epoch`, `result` (ST-R10 enum), `changed_count` (distinct
-     `NAME.ARCH` packages changed), `reboot_waiting` (`bool`), `restart_waiting` (`bool`).
+   - `/run/gs-update.running` (`root:root 0644`): ephemeral active-run marker (`version`, `run_id`,
+     `started_at`), removed in `EXIT` trap.
+   - `/var/lib/gs-update/installing` (`root:root 0644`): present while offline install is running
+     (and left on disk on crash for Interface 3); H2 treats it like `unreviewed` for bucket-U
+     update drift.
+   - `/var/lib/gs-update/unreviewed` (`root:root 0644`, max `65536 B`): JSON (`version`, `run_id`,
+     `installed_at`, `packages_count`, `packages_truncated`, sorted `packages` NEVRAs up to 500).
+   - `/var/lib/gs-update/last-run.json` (`root:root 0644`, max `4096 B`): fixed-word JSON
+     (`version`, `run_id`, `finished_at`, `installed_at`, `result`, `packages_count`,
+     `reboot_or_restart_waiting`, `needs_reboot`, `services_waiting_count`).
    - `/var/lib/gs-front/closed` (`root:root 0644`): presence reported as `front_closed` (`bool`)
      in `status.json` so Watcher distinguishes deliberate closure from a failed `stfront`.
-3. **Owner baseline refresh (Interface 3):** Specified by the watcher chat (Settle #6), reviewed by
-   this chat. Owner-only (root route until `gs-run`). Opens `/run/gs-update.lock` **in place**
-   (never replacing the file), tightens it to `0600`, and acquires a non-blocking lock (`flock -n`;
-   refusing and clearing nothing if an update is running). Refreshes H2's baselines first, then
-   idempotently (`rm -f`) clears `/var/lib/gs-update/unreviewed`, any leftover
-   `/var/lib/gs-update/installing` + `rpm-before.txt`, and `/var/lib/gs-steward/unreviewed` on
-   aiserver. Clearing `/var/lib/gs-front/closed` is a separate explicit owner step after
-   investigating a front-door closure.
+3. **Owner baseline refresh (Interface 3):** Defined in `nobility/CONTRACT_state_file.md`
+   (section 3). Owner-only (root route until `gs-run`). Opens `/run/gs-update.lock` **in place**
+   (never replacing the file), tightens it to `0600`, and acquires `flock -n` (refusing if an
+   update is running). Refreshes H2's baselines first, then idempotently (`rm -f`) clears
+   `/var/lib/gs-update/unreviewed`, `/var/lib/gs-update/installing`,
+   `/var/lib/gsmon/detail/update_packages.txt`, and `/var/lib/gs-steward/unreviewed` on aiserver.
+   Clearing `/var/lib/gs-front/closed` is a separate explicit owner step after investigating a
+   front-door closure (alongside unlatching `fd:*` via Interface 4).
 
 ## 7. Proposed build increments
 
 Detailed build, verification, and rollback procedures live in [`nobility/steward/PLAN.md`](PLAN.md)
-(v0.5). Each increment gets one independent review (Claude, using
+(v0.6). Each increment gets one independent review (Claude, using
 `.claude/agents/security-architect.md`) and the owner's go before building. All root-route scripts
 on aiserver follow the `apply` / `check` / `rollback` pattern
 (`aiserver/hardening/gs_interim_harden.sh`).
@@ -550,12 +552,11 @@ on aiserver follow the `apply` / `check` / `rollback` pattern
 | S3 | `gs-steward` account, 13 per-job keys generated inside it (only `update.pub` installed on AMDServer at S3), interim root-owned code dir, untracked `steward.{local.conf,known_hosts}` + `10-addr.conf`, `gs-steward-update.timer` (installed **disabled**), `update-inflight` + `unreviewed`, offline `run-update` unit tests | aiserver (+ `update.pub` to AMDServer) | Owner (root route) + Royal chat (`update.pub`) | S1, S2; Open Decisions 3, 4, 5 | Stop/disable timer, remove `/usr/local/lib/gs-steward`, `/etc/gstories/steward.*`, `/var/lib/gs-steward`, `gs-steward` |
 | S4 | Install remaining 12 action pubkeys on AMDServer; state-file reader (`PathChanged=` + 5-min timer, `TimeoutStartSec=600`, re-reads, `acted.json`, split locks, refusal refund, stop-at-limit), alerts-open gate wired into `gs-steward-update`, timer armed | aiserver (+ action pubkeys to AMDServer) | Owner (root route) + Royal chat (pubkeys) | Frozen `CONTRACT_state_file.md`, watcher W1–W4, W6 (idle week), W7; Open Decision 2 | `disarm` (disable path/timers) or `rollback` (revert to S3 + reinstall S3 `update`-only pubkeys on AMDServer) |
 
-## 8. Open decisions for the owner
+## 8. Owner decisions (all five approved 2026-12-30, [`ANSWERS.md`](ANSWERS.md))
 
-1. **Unit allowlists for `gs-stop` and `gs-restart` (Settle #1):**
-   Proposed starting list from `amdserver/AGENT.md` (protected units `egress-rules.service`,
-   `tailscaled.service`, `sshd.service`, `gs-heat-guard.service`, and — added beyond HANDOFF —
-   `gpu-tune.service` are permanently excluded):
+1. **Unit allowlists for `gs-stop` and `gs-restart` (Settle #1) — DECIDED (owner, 2026-12-30):**
+   Approved list (`egress-rules`, `tailscaled`, `sshd`, `gs-heat-guard`, and `gpu-tune` permanently
+   excluded; **`spm-postgres` omitted from steward automation** and handled by hand):
 
    | Unit | Slug | `gs-stop` | `gs-restart` | Notes |
    |---|---|---|---|---|
@@ -563,31 +564,21 @@ on aiserver follow the `apply` / `check` / `rollback` pattern
    | `sillytavern.service` | `sillytavern` | Yes | Yes | Chat frontend |
    | `spm-proxy.service` | `spm-proxy` | Yes | Yes (refused unless `spm-engine` is active) | SPM proxy |
    | `spm-engine.service` | `spm-engine` | Yes | Yes | SPM engine |
-   | `llm-chat@hauhau.service` | `llm-chat-hauhau` | Yes | Yes (refused if `heat-trip` exists) | Chat model |
+   | `llm-chat@hauhau.service` | `llm-chat` | Yes | Yes (refused if `heat-trip` exists) | Chat model |
    | `llm-embed.service` | `llm-embed` | Yes | Yes | CPU embeddings |
-   | `spm-postgres.service` | — | *Owner choice* | *Owner choice* | User Quadlet under `spm` (uid 986); controlling it from a root wrapper crosses from root into `spm`'s untrusted user D-Bus (`/run/user/986/bus`), and it already has `Restart=on-failure` inside `user@986.service`. **Recommendation:** omit from steward automation and handle Postgres by hand. |
 
-2. **Restart cooldown window (Settle #2):**
-   **Recommendation:** **1 restart per unit per 24 hours** (counted solely by `gs-steward`;
-   schema-valid refusals `77`/`78`/`79` refund the 24 h budget, while timeouts/failures consume it;
-   at the limit the steward stops the unit so a broken unit with `Restart=on-failure` does not loop
-   indefinitely). Confirm 24 h (or pick another window).
-3. **Weekly update schedule (Settle #3):**
-   **Recommendation:** **Sunday 04:00 local time**, `RandomizedDelaySec=1800` (30 min),
-   `Persistent=false` (avoids catching up during peak household hours after a reboot). Confirm day
-   and time.
-4. **Post-install restarts/reboots (Settle #4):**
-   **Recommendation:** The steward **never reboots** AMDServer and **never restarts services** for
-   updates; it records `reboot_waiting` and `restart_waiting` (combining offline `dnf5
-   needs-restarting -s` with direct deleted-`/usr/` scan on stack units), and the owner decides.
-   Confirm.
-5. **How the update's package list reaches the owner (Settle #5):**
-   - **Option A (Recommended):** `status.json` and ntfy carry only counts (`changed_count`),
-     `unreviewed`, `result`, and `reboot_waiting`/`restart_waiting`. The owner reads the NEVRA
-     package list via the owner-only `detail` pull (or during the baseline-refresh session). Keeps
-     package names completely out of the numbers-only channel and ntfy.
-   - **Option B:** Watcher relays sanitized package names in the ntfy message.
-   Confirm Option A or B.
+2. **Restart cooldown window (Settle #2) — DECIDED (owner, 2026-12-30):**
+   **1 restart per unit per 24 hours** (counted solely by `gs-steward`; schema-valid refusals
+   `77`/`78`/`79` refund the 24 h budget, timeouts/failures consume it; at the limit the steward
+   stops the unit).
+3. **Weekly update schedule (Settle #3) — DECIDED (owner, 2026-12-30):**
+   **Sunday 04:00 local time**, `RandomizedDelaySec=1800` (30 min), `Persistent=false`.
+4. **Post-install restarts/reboots (Settle #4) — DECIDED (owner, 2026-12-30):**
+   The steward **never reboots** AMDServer and **never restarts services** for updates; it records
+   `needs_reboot`, `services_waiting_count`, and `reboot_or_restart_waiting`, and the owner decides.
+5. **How the update's package list reaches the owner (Settle #5) — DECIDED (owner, 2026-12-30):**
+   **Option A:** `status.json` and ntfy carry counts and fixed words only; the owner reads the
+   package list through the owner-only `detail update_packages` pull or at the baseline refresh.
 
 ## 9. Found on the live box (DNA log)
 
@@ -598,6 +589,7 @@ on aiserver follow the `apply` / `check` / `rollback` pattern
 
 ## 10. Changelog
 
+- **0.7 (2026-12-30):** Recorded owner approval of all 5 decisions and royal sign-off on E8 rev 0.13 (`ANSWERS.md`); aligned Interface 1 & 2 names/paths/formats with Watcher's `CONTRACT_state_file.md` v0.7 (`/var/lib/gs-cells/watcher-state/state.json`, `2400 s` / ISO-8601 `generated_at`, `update_gate`, `front_door`, `unit_actions`, model-agnostic `llm-chat` slug, `/run/gs-update.running`, `/var/lib/gs-update/last-run.json`, JSON `unreviewed` schema, post-install `gsmon-hash`/`gsmon-status` restart, uppercase single-word `gs-update` stdout paired with unique exit codes `0`/`64`/`75`–`80`). Added [`CONTRACT_REVIEW_v0.7.md`](CONTRACT_REVIEW_v0.7.md) listing the 5 remaining Contract v0.8 updates for the Watcher chat.
 - **0.6 (2026-12-29):** Applied Claude Opus D6 Round 4 review (`steward_spec_0.5_review_claude.md`: R4-1–R4-3 + 2 small notes): Interface 3 & interim clear open `/run/gs-update.lock` in place with `flock -n` (never replacing inode, refusing if update is running) (R4-1); S4 explicitly replaces S3's `skip_state_missing` stub and verifies live `run-update` + ST-C10 on both entrypoints (R4-2); aligned ST-R16 step 2 and ST-C15 to run at-limit stops during `close` and held `update.lock` (R4-3); `s2_build.sh apply` creates `/var/lib/gs-front` (`0755`) and S1 lists E8 H1 edit acceptance as prerequisite.
 - **0.5 (2026-12-29):** Applied Claude Opus D6 Round 3 review (`steward_spec_0.4_review_claude.md`, verdict `LGTM with minor notes`: R3-1–R3-4 + 3 small notes): reordered S2 failed-mark test before closure/reboot (R3-1); deferred ST-R13 state-file reader and ST-C10 cleanly to S4 after frozen contract (R3-2); explicitly preserved `EXIT`/`INT`/`TERM`/`HUP` traps, added E8 H1 edit proposal for polling + `3000 s` limit, and required both TTY and non-TTY SSH-drop checks (R3-3); added `chmod 0600 /run/gs-update.lock` before `flock` and in Interface 3 / interim clear (R3-4); defined `gs-svc` `result=ok` states, `gs-stop-front` `mark=ok` when `closed` already exists, and at-limit stops running during `close` / `update.lock`.
 - **0.4 (2026-12-29):** Applied Claude Opus D6 Round 2 review (`steward_spec_0.3_review_claude.md`: R2-B1, R2-B2, R2-F1–R2-F6, Notes 1–10): failed `closed` mark write never blocks stopping `stfront`, returns `mark=<ok|failed>` (R2-B1); unit stops still run while `close` is active even if `gs-stop-front` failed (R2-B2); `installing` lifecycle (save `rpm-before.txt`, never overwrite existing `unreviewed`, Interface 3 clears `installing` under lock, preserve original `closed` timestamp) (R2-F1); stdout `POLLERR`/`POLLHUP` polling during download + `ClientAlive*` in `25-gsstew.conf` (R2-F2); refund 24 h budget on schema-valid refusals `77`/`78`/`79` + deterministic `spm-engine`-before-`spm-proxy` restart order (R2-F3); `TimeoutStartSec=600` for `gs-steward-act` (R2-F4); S2 check 6 cleanup and rollback preserving real `closed` (R2-F5); complete exit-code table for `gs-stop-front` and `gs-svc` with mismatch checking (R2-F6); Notes 1–10 (`pull_id = max(prev+1, epoch)`, S4 rollback restores S3 pubkeys, explicit drop-in paths, non-empty `needs-restarting -s` output check, `stfront` stop excluded in Interface 1, `front_closed` + `installing_age_sec` in Interface 2, real reboot in `ST-C11`, S2 `ST-C2` synthetic `unreviewed`, `run-update` unit tests moved to S3, `0600` `/run/gs-update.lock`).

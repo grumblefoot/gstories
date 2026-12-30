@@ -19,18 +19,20 @@ No shell, no ntfy token. Results show in the watcher's next status pull.
 
 ### Progress update (2026-12-30, Steward chat — Antigravity/Gemini)
 
-- **Spec and build plan complete — Claude Opus D6 clean `LGTM`.** No code has been built or deployed.
-  - [`nobility/steward/SPEC.md`](SPEC.md) **v0.6** (`sha256: aadda86e020adc4fe98d665f1f655de3e75c76cfd5dc88af2ad547224b6f7ea6`, path-updated from `cells/` after `fb62bef`)
-  - [`nobility/steward/PLAN.md`](PLAN.md) **v0.5** (`sha256: a223ffe48713c809e449218d61617769917b8bebe8719b6cdb81e4341d12f0ed`, path-updated from `cells/` after `fb62bef`)
+- **Spec and build plan complete (Claude Opus D6 clean `LGTM` on v0.6/v0.5), aligned with `ANSWERS.md` and Watcher Contract v0.7.** No code has been built or deployed.
+  - [`nobility/steward/SPEC.md`](SPEC.md) **v0.7** (`sha256: e1a5e9d2403ba28d37166b463a6f2a1ac3df1beb5e8b25fcadaa20e277bc23d2`)
+  - [`nobility/steward/PLAN.md`](PLAN.md) **v0.6** (`sha256: 09b24480416927a88aca808f66ffe420f014eebc9a7aba0aada73ea576fa79cb`)
+  - [`nobility/steward/CONTRACT_REVIEW_v0.7.md`](CONTRACT_REVIEW_v0.7.md) (`sha256: 15a31759d9496ef1d1985c94aee0e5f1848ffd07de07ecf124316f1e10d370ed`) — Steward's review and 5 requested updates for Watcher's `nobility/CONTRACT_state_file.md` v0.8.
+- **Approved decisions & E8 sign-off ([`ANSWERS.md`](ANSWERS.md), 2026-12-30):**
+  - All 5 owner decisions in `SPEC.md §8` approved as written (`spm-postgres` excluded, 1 restart/24 h with refusal refunds + stop-at-limit, Sunday 04:00 weekly update, no auto-reboot/restart, Option A package-list delivery).
+  - Royal sign-off on both E8 edits accepted in **E8 rev 0.13** (`gs-update` stdout polling + `RuntimeMaxSec=3000`; `25-gsstew.conf` and `20-gsmon.conf` in bucket P).
 - **Audit trail (all in `docs/audits/`):**
   - Gemini Carbon (High) internal pre-review → folded into v0.2.
   - Hermes (`gufo-flash`): `LGTM with minor notes` (`docs/audits/steward_spec_0.2_review_hermes.md`).
   - Claude Opus D6 (5 rounds): `steward_spec_0.{2,3,4,5,6}_review_claude.md`, ending in **clean `LGTM`** at Round 5 (`docs/audits/steward_spec_0.6_review_claude.md`). *(Note: `claude-goldfish` runs in `--safe-mode` without a shell, so the owner verifies the `sha256sum` values above directly per Plan E rev 0.5 §8 gap 2.)*
-- **Next steps before starting S1 (after directory reorganization):**
-  1. **Review Watcher's draft contract:** `nobility/CONTRACT_state_file.md` (drafted as v0.7 with Claude D6 clean `LGTM` on branch `watcher_spec_and_contract` at `39d0818`, once moved to `nobility/`). Steward chat reviews Interfaces 1, 2, and 3 against `PLAN.md`'s 14-point contract checklist before the owner freezes it.
-  2. **Owner settles the 5 open decisions** in `SPEC.md §8` (unit allowlist, 24 h restart cooldown, Sunday 04:00 weekly timer, no auto-reboot/restart after updates, Option A package-list delivery; Claude agreed with all five recommendations).
-  3. **Royal chat sign-off** on the proposed E8 edits (`25-gsstew.conf` in bucket P; `gs-update` stdout polling in place of `--pipe` and `RuntimeMaxSec=3000`).
-  4. **Owner verifies hashes and gives the go** for increment S1.
+- **Remaining gates before starting S1:**
+  1. Watcher chat applies the 5 targeted items in [`CONTRACT_REVIEW_v0.7.md`](CONTRACT_REVIEW_v0.7.md) to `nobility/CONTRACT_state_file.md` (v0.8), and the owner freezes it as **v1.0**.
+  2. Owner verifies the `SPEC.md` / `PLAN.md` hashes and gives the **go** for increment S1 (deployed by the royal chat in an owner Titan window).
 
 ### Baseline castle & aiserver state (unchanged)
 
