@@ -317,16 +317,18 @@ verify_selinux_labels() {
 unmount_under_path() {
   local base="$1"
   [[ -d "${base}" ]] || return 0
-  command -v findmnt >/dev/null 2>&1 || return 0
-  local mounts remaining m
-  mounts="$(findmnt -rn -o TARGET -R "${base}" 2>/dev/null | sort -r || true)"
+  command -v findmnt >/dev/null 2>&1 || { echo "error: findmnt not found" >&2; exit 1; }
+  local all_mounts mounts remaining m
+  all_mounts="$(findmnt -rn -o TARGET)"
+  mounts="$(printf '%s\n' "${all_mounts}" | awk -v b="${base}" '$0 == b || index($0, b "/") == 1' | sort -r)"
   if [[ -n "${mounts}" ]]; then
     while IFS= read -r m; do
       [[ -n "${m}" ]] || continue
       umount "${m}"
     done <<< "${mounts}"
   fi
-  remaining="$(findmnt -rn -o TARGET -R "${base}" 2>/dev/null || true)"
+  all_mounts="$(findmnt -rn -o TARGET)"
+  remaining="$(printf '%s\n' "${all_mounts}" | awk -v b="${base}" '$0 == b || index($0, b "/") == 1')"
   if [[ -n "${remaining}" ]]; then
     echo "error: mounts remain under ${base}: ${remaining}" >&2
     exit 1
@@ -468,10 +470,8 @@ PYEOF
       }
     fi
 
-    if [[ "$(id -u)" -eq 0 ]]; then
-      unmount_under_path "${IMAGESTORE}"
-      unmount_under_path "${RUNROOT}"
-    fi
+    unmount_under_path "${IMAGESTORE}"
+    unmount_under_path "${RUNROOT}"
     rm -rf --one-file-system -- "${IMAGESTORE}" "${LIBRARY}" "${RUNROOT}"
     if [[ "$(id -u)" -eq 0 ]] && command -v semanage >/dev/null 2>&1; then
       delete_fcontext_if_present "${IMAGESTORE}"

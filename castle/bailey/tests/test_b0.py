@@ -427,6 +427,55 @@ class TestB0SetupHostStores(unittest.TestCase):
             self.assertEqual(rb.returncode, 0, rb.stderr + rb.stdout)
             self.assertFalse((fx["test_root"] / "var/lib/bailey/imagestore").exists())
 
+    def test_rollback_unmounts_submounts_and_stops_if_mount_remains(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            fx = self._prep_fixture(td_path)
+            res = self._run_setup(
+                fx,
+                "apply",
+                "--stage-dir", str(fx["stage"]),
+                "--st-archive", str(fx["st_archive"]),
+                "--images-manifest", str(fx["images_manifest"]),
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+
+            overlay_mount = str(fx["test_root"] / "var/lib/bailey/imagestore/overlay")
+            mount_state = td_path / "mounts.txt"
+            mount_state.write_text(f"/\n{overlay_mount}\n", encoding="utf-8")
+
+            # Stub findmnt & umount (first case: umount fails to clear -> rollback refuses)
+            findmnt_stub = fx["bin_dir"] / "findmnt"
+            findmnt_stub.write_text(
+                f"#!/usr/bin/env bash\ncat {str(mount_state)!r}\n",
+                encoding="utf-8",
+            )
+            os.chmod(findmnt_stub, 0o755)
+            umount_stub = fx["bin_dir"] / "umount"
+            umount_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            os.chmod(umount_stub, 0o755)
+
+            rb_stuck = self._run_setup(fx, "rollback")
+            self.assertNotEqual(rb_stuck.returncode, 0)
+            self.assertIn("mounts remain", rb_stuck.stderr)
+            self.assertTrue((fx["test_root"] / "var/lib/bailey/imagestore").exists())
+
+            # Second case: umount removes the mount entry -> rollback succeeds
+            umount_stub.write_text(
+                f"""#!/usr/bin/env python3
+import sys
+from pathlib import Path
+p = Path({str(mount_state)!r})
+lines = [ln for ln in p.read_text().splitlines() if ln != sys.argv[1]]
+p.write_text("\\n".join(lines) + "\\n")
+""",
+                encoding="utf-8",
+            )
+            os.chmod(umount_stub, 0o755)
+            rb_ok = self._run_setup(fx, "rollback")
+            self.assertEqual(rb_ok.returncode, 0, rb_ok.stderr + rb_ok.stdout)
+            self.assertFalse((fx["test_root"] / "var/lib/bailey/imagestore").exists())
+
 
 class TestB0StaticChecks(unittest.TestCase):
     def test_shell_scripts_syntax_valid(self) -> None:

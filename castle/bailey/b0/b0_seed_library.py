@@ -18,6 +18,7 @@ import os
 import posixpath
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 EXPECTED_ARCHIVE_SHA256 = "b0dbb9594e549987bd5fbdb8f4b78dc36a0f150a20770f77f657e727f5ded3c0"
@@ -155,8 +156,16 @@ def seed_library(
             src_stream = tf.extractfile(member)
             assert src_stream is not None
             data = src_stream.read()
-            target_file.write_bytes(data)
-            os.chmod(target_file, 0o644)
+            tmp_fd, tmp_name = tempfile.mkstemp(prefix=".seed-", dir=dest.parent)
+            try:
+                with os.fdopen(tmp_fd, "wb") as tmp_f:
+                    tmp_f.write(data)
+                os.chmod(tmp_name, 0o644)
+                os.replace(tmp_name, target_file)
+            except BaseException:
+                if os.path.exists(tmp_name):
+                    os.unlink(tmp_name)
+                raise
 
     # Create sysprompt/.migrated sentinel so SillyTavern never tries to write it on :ro mount.
     migrated = dest / "sysprompt" / ".migrated"
