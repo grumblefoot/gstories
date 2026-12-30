@@ -1,0 +1,198 @@
+#!/usr/bin/bash
+# Rehearsal VM for AMDServer deploys: a disposable Fedora 45 VM run as osmon on aiserver.
+#
+# No root, no libvirt, no bridge. Networking is passt (user mode): the guest reaches out through the
+# host like any osmon process, and the only listener is SSH on 127.0.0.1:${GS_RV_SSH_PORT:-2222}.
+# Root inside the guest is fine: the guest is disposable and reset to a clean snapshot between rehearsals.
+#
+#   rehearsal-vm fetch     download the Fedora 45 Cloud Base image and verify it against Fedora's signed CHECKSUM
+#   rehearsal-vm create    make the VM disk (overlay on the verified image), first boot, take the "clean" snapshot
+#   rehearsal-vm start     boot the VM            rehearsal-vm stop     shut it down (power button, then kill)
+#   rehearsal-vm reset     stop and return to the "clean" snapshot
+#   rehearsal-vm ssh [cmd] SSH in as "rehearsal" (passwordless sudo inside the guest)
+#   rehearsal-vm status    show state             rehearsal-vm destroy  delete the VM (keeps the verified image)
+#
+# Settings (environment): GS_RV_MEM_MB (6144), GS_RV_CPUS (4), GS_RV_DISK_GB (40), GS_RV_SSH_PORT (2222).
+set -euo pipefail
+umask 077
+
+readonly FEDORA_VER=45
+readonly IMG_URL_BASE="https://download.fedoraproject.org/pub/fedora/linux/releases/${FEDORA_VER}/Cloud/x86_64/images"
+readonly ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/gs-rehearsal"
+readonly IMG_DIR="$ROOT/images" VM_DIR="$ROOT/vm"
+readonly DISK="$VM_DIR/disk.qcow2" SEED="$VM_DIR/seed.img"
+readonly QEMU_PID="$VM_DIR/qemu.pid" PASST_PID="$VM_DIR/passt.pid"
+readonly PASST_SOCK="$VM_DIR/passt.sock" MON_SOCK="$VM_DIR/monitor.sock"
+readonly CONSOLE_LOG="$VM_DIR/console.log" KNOWN_HOSTS="$VM_DIR/known_hosts"
+readonly SSH_KEY="$HOME/.ssh/gs_rehearsal_ed25519"
+readonly MEM_MB="${GS_RV_MEM_MB:-6144}" CPUS="${GS_RV_CPUS:-4}" DISK_GB="${GS_RV_DISK_GB:-40}"
+readonly SSH_PORT="${GS_RV_SSH_PORT:-2222}"
+
+die() { echo "rehearsal-vm: $*" >&2; exit 1; }
+log() { echo "rehearsal-vm: $*" >&2; }
+[[ "$(id -u)" -ne 0 ]] || die "run as your own user, not root"
+[[ "$MEM_MB" =~ ^[0-9]+$ && "$CPUS" =~ ^[0-9]+$ && "$DISK_GB" =~ ^[0-9]+$ && "$SSH_PORT" =~ ^[0-9]+$ ]] \
+    || die "GS_RV_* settings must be integers"
+
+qemu_bin() {
+    local b
+    for b in /usr/bin/qemu-kvm /usr/bin/qemu-system-x86_64 /usr/libexec/qemu-kvm; do
+        [[ -x "$b" ]] && { echo "$b"; return 0; }
+    done
+    die "no qemu emulator; run aiserver/rehearsal/rehearsal_host_setup.sh apply through the root route"
+}
+fedora_key() {
+    local k
+    for k in /usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-${FEDORA_VER}-primary \
+             /usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-${FEDORA_VER}-primary \
+             /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-${FEDORA_VER}-primary; do
+        [[ -r "$k" ]] && { echo "$k"; return 0; }
+    done
+    die "Fedora ${FEDORA_VER} signing key not found on this host"
+}
+pid_alive() { [[ -s "$1" ]] && kill -0 "$(cat "$1")" 2>/dev/null; }
+running() { pid_alive "$QEMU_PID"; }
+base_image() { ls -1 "$IMG_DIR"/Fedora-Cloud-Base-Generic-${FEDORA_VER}-*.x86_64.qcow2 2>/dev/null | sort | tail -n 1; }
+
+cmd_fetch() {
+    install -d -m 0700 "$ROOT" "$IMG_DIR"
+    local tmp; tmp="$(mktemp -d)"; trap 'rm -rf -- "$tmp"' RETURN
+    log "listing $IMG_URL_BASE/"
+    curl -fsSL --proto '=https' --tlsv1.2 --max-filesize 1048576 "$IMG_URL_BASE/" -o "$tmp/index.html"
+    local img sums
+    img="$(grep -oE "Fedora-Cloud-Base-Generic-${FEDORA_VER}-[0-9.]+\.x86_64\.qcow2" "$tmp/index.html" | sort -uV | tail -n 1)"
+    sums="$(grep -oE "Fedora-Cloud-${FEDORA_VER}-[0-9.]+-x86_64-CHECKSUM" "$tmp/index.html" | sort -uV | tail -n 1)"
+    [[ -n "$img" && -n "$sums" ]] || die "could not find the image or CHECKSUM names in the listing"
+    curl -fsSL --proto '=https' --tlsv1.2 --max-filesize 65536 "$IMG_URL_BASE/$sums" -o "$tmp/CHECKSUM"
+    # Verify the CHECKSUM file's signature with the Fedora key shipped on this host, never a downloaded key.
+    gpg --batch --quiet --dearmor <"$(fedora_key)" >"$tmp/fedora.gpg"
+    gpgv --keyring "$tmp/fedora.gpg" "$tmp/CHECKSUM" 2>"$tmp/gpgv.err" \
+        || { cat "$tmp/gpgv.err" >&2; die "CHECKSUM signature did not verify"; }
+    local want
+    want="$(grep -E "^SHA256 \(${img//./\\.}\) = [0-9a-f]{64}$" "$tmp/CHECKSUM" | awk '{print $4}')"
+    [[ "$want" =~ ^[0-9a-f]{64}$ ]] || die "no SHA-256 for $img in the signed CHECKSUM"
+    if [[ -f "$IMG_DIR/$img" ]] && echo "$want  $IMG_DIR/$img" | sha256sum -c --quiet 2>/dev/null; then
+        log "already have verified $img"
+        return 0
+    fi
+    log "downloading $img"
+    curl -fL --proto '=https' --tlsv1.2 --max-filesize 2147483648 "$IMG_URL_BASE/$img" -o "$tmp/$img"
+    echo "$want  $tmp/$img" | sha256sum -c --quiet || die "image SHA-256 mismatch"
+    install -m 0400 "$tmp/$img" "$IMG_DIR/$img"
+    echo "$want  $img" >"$IMG_DIR/$img.sha256"
+    log "verified $img ($want)"
+}
+
+make_seed() {
+    [[ -f "$SSH_KEY" ]] || ssh-keygen -q -t ed25519 -N '' -C "gs-rehearsal" -f "$SSH_KEY"
+    local tmp; tmp="$(mktemp -d)"; trap 'rm -rf -- "$tmp"' RETURN
+    printf 'instance-id: gs-rehearsal-1\nlocal-hostname: amdserver-rehearsal\n' >"$tmp/meta-data"
+    {
+        echo "#cloud-config"
+        echo "disable_root: true"
+        echo "ssh_pwauth: false"
+        echo "users:"
+        echo "  - name: rehearsal"
+        echo "    groups: [wheel]"
+        echo "    sudo: 'ALL=(ALL) NOPASSWD:ALL'"
+        echo "    lock_passwd: true"
+        echo "    ssh_authorized_keys:"
+        echo "      - $(cat "$SSH_KEY.pub")"
+    } >"$tmp/user-data"
+    rm -f -- "$SEED"
+    mkfs.vfat -C -n CIDATA "$SEED" 2048 >/dev/null
+    mcopy -i "$SEED" "$tmp/meta-data" "$tmp/user-data" ::
+}
+
+cmd_start() {
+    running && { log "already running"; return 0; }
+    [[ -f "$DISK" && -f "$SEED" ]] || die "no VM yet; run: rehearsal-vm create"
+    local avail_mb
+    avail_mb=$(( $(awk '/^MemAvailable:/{print $2}' /proc/meminfo) / 1024 ))
+    (( avail_mb >= MEM_MB + 2048 )) || die "only ${avail_mb} MiB available; need ${MEM_MB} + 2048 (stop a model server or lower GS_RV_MEM_MB)"
+    rm -f -- "$PASST_SOCK" "$MON_SOCK"
+    # --no-map-gw: the guest must not reach aiserver's own 127.0.0.1 services through the gateway address.
+    passt --quiet --no-map-gw --socket "$PASST_SOCK" --pid "$PASST_PID" -t "127.0.0.1/${SSH_PORT}:22" -u none
+    for _ in $(seq 50); do [[ -S "$PASST_SOCK" ]] && break; sleep 0.1; done
+    [[ -S "$PASST_SOCK" ]] || die "passt did not start"
+    "$(qemu_bin)" -name gs-rehearsal -machine q35,accel=kvm -cpu host -smp "$CPUS" -m "$MEM_MB" \
+        -drive "file=$DISK,if=virtio,format=qcow2" \
+        -drive "file=$SEED,if=virtio,format=raw,readonly=on" \
+        -netdev "stream,id=n0,server=off,addr.type=unix,addr.path=$PASST_SOCK" -device virtio-net-pci,netdev=n0 \
+        -display none -serial "file:$CONSOLE_LOG" -monitor "unix:$MON_SOCK,server=on,wait=off" \
+        -daemonize -pidfile "$QEMU_PID"
+    log "booting; waiting for SSH on 127.0.0.1:${SSH_PORT}"
+    for _ in $(seq 120); do
+        if ssh_probe 2>/dev/null; then log "up"; return 0; fi
+        sleep 2
+    done
+    die "VM did not answer SSH within 4 minutes (see $CONSOLE_LOG)"
+}
+
+cmd_stop() {
+    if running; then
+        python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(b"system_powerdown\n")' "$MON_SOCK" 2>/dev/null || true
+        for _ in $(seq 60); do running || break; sleep 1; done
+        running && { log "no clean shutdown in 60 s; killing"; kill "$(cat "$QEMU_PID")" 2>/dev/null || true; sleep 2; }
+    fi
+    pid_alive "$PASST_PID" && kill "$(cat "$PASST_PID")" 2>/dev/null || true
+    rm -f -- "$QEMU_PID" "$PASST_PID" "$PASST_SOCK" "$MON_SOCK"
+    log "stopped"
+}
+
+SSH_OPTS=()
+ssh_opts() {
+    SSH_OPTS=(-i "$SSH_KEY" -p "$SSH_PORT" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KNOWN_HOSTS"
+              -o StrictHostKeyChecking=accept-new -o ForwardAgent=no -o LogLevel=ERROR)
+}
+ssh_base() { ssh_opts; ssh "${SSH_OPTS[@]}" rehearsal@127.0.0.1 "$@"; }
+ssh_probe() { ssh_opts; ssh "${SSH_OPTS[@]}" -o ConnectTimeout=2 -o BatchMode=yes rehearsal@127.0.0.1 true; }
+
+cmd_create() {
+    [[ -e "$DISK" ]] && die "a VM already exists; use reset, or destroy first"
+    local base; base="$(base_image)"
+    [[ -n "$base" ]] || die "no verified image; run: rehearsal-vm fetch"
+    install -d -m 0700 "$VM_DIR"
+    qemu-img create -q -f qcow2 -b "$base" -F qcow2 "$DISK" "${DISK_GB}G"
+    make_seed
+    rm -f -- "$KNOWN_HOSTS"
+    cmd_start
+    log "waiting for cloud-init to finish"
+    ssh_base sudo cloud-init status --wait >/dev/null || die "cloud-init failed (see $CONSOLE_LOG)"
+    ssh_base 'getenforce; cat /etc/fedora-release' || true
+    cmd_stop
+    qemu-img snapshot -c clean "$DISK"
+    log "created; clean snapshot taken. Start it with: rehearsal-vm start"
+}
+
+cmd_reset() {
+    [[ -f "$DISK" ]] || die "no VM"
+    cmd_stop
+    qemu-img snapshot -a clean "$DISK"
+    log "reset to clean"
+}
+
+cmd_status() {
+    echo "image:  $(base_image || true)"
+    echo "disk:   $([[ -f "$DISK" ]] && echo "$DISK" || echo none)"
+    echo "state:  $(running && echo "running (ssh 127.0.0.1:${SSH_PORT})" || echo stopped)"
+    [[ -f "$DISK" ]] && qemu-img snapshot -l "$DISK" | tail -n +3 || true
+}
+
+cmd_destroy() {
+    cmd_stop
+    rm -rf -- "$VM_DIR"
+    log "VM deleted (verified image kept in $IMG_DIR)"
+}
+
+case "${1:-}" in
+    fetch) cmd_fetch ;;
+    create) cmd_create ;;
+    start) cmd_start ;;
+    stop) cmd_stop ;;
+    reset) cmd_reset ;;
+    ssh) shift; ssh_base "$@" ;;
+    status) cmd_status ;;
+    destroy) cmd_destroy ;;
+    *) sed -n '2,20p' "$0" >&2; exit 64 ;;
+esac
