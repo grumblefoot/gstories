@@ -1,6 +1,6 @@
 # Steward cell build & verification plan (S1–S4)
 
-Version 0.4 (draft), 2026-12-29. Companion to [`cells/steward/SPEC.md`](SPEC.md) (v0.5).
+Version 0.5 (draft), 2026-12-29. Companion to [`cells/steward/SPEC.md`](SPEC.md) (v0.6).
 **Nothing here is built.** Each increment requires an independent D6 review (Claude, using
 `.claude/agents/security-architect.md`) and the owner's explicit go before any file is deployed.
 
@@ -68,13 +68,15 @@ ready to arm (`SPEC.md` ST-R3):
 ### Interim owner-only mark clearing (until Watcher W4's baseline refresh lands)
 When a real update creates `/var/lib/gs-update/unreviewed` (or leaves `installing`) before W4
 exists, the owner inspects `/var/lib/gs-update/unreviewed` in a Titan window, records the reviewed
-package update in `amdserver/AGENT.md` (and live `~/AGENT.md`), and clears under lock:
-`sudo bash -c 'umask 077; install -m 0600 /dev/null /run/gs-update.lock 2>/dev/null || chmod 0600 /run/gs-update.lock; flock /run/gs-update.lock rm -f /var/lib/gs-update/unreviewed /var/lib/gs-update/installing /var/lib/gs-update/rpm-before.txt'`.
+package update in `amdserver/AGENT.md` (and live `~/AGENT.md`), and clears by opening
+`/run/gs-update.lock` **in place** (never replacing it) and refusing if locked (`flock -n`):
+`sudo bash -c 'umask 077; exec 9>>/run/gs-update.lock; chmod 0600 /run/gs-update.lock; flock -n 9 || { echo "update running; nothing cleared"; exit 75; }; rm -f /var/lib/gs-update/unreviewed /var/lib/gs-update/installing /var/lib/gs-update/rpm-before.txt'`.
 
 ### Deployment route & prerequisites
 - **Route:** Royal chat, in an owner-opened Titan SSH window.
-- **Prerequisites:** `SPEC.md` + `PLAN.md` Claude D6 LGTM, Interface 2 field names agreed with
-  Watcher chat, Owner confirms Open Decision 4, owner's go for S1.
+- **Prerequisites:** `SPEC.md` + `PLAN.md` Claude D6 LGTM, royal chat accepts the two proposed E8
+  H1 edits (stdout polling in place of `--pipe`, and `RuntimeMaxSec=3000`), Interface 2 field names
+  agreed with Watcher chat, Owner confirms Open Decision 4, owner's go for S1.
 
 ### Checks (`ST-C7`, `ST-C8` castle half)
 1. Confirm no real `/var/lib/gs-update/unreviewed` or `installing` exists before synthetic tests.
@@ -82,7 +84,8 @@ package update in `amdserver/AGENT.md` (and live `~/AGENT.md`), and clears under
    proving `gs-update` tightens it to `0600`), and verify `dnf5 needs-restarting` runs offline.
 3. `download` mode: stdout `<= 256 B` (`download_only_ok`, exit `0`), full `dnf` output in journal,
    `update_cg` empty, `last-result.json` untouched, no `unreviewed`.
-4. `flock` contention: exit `75` (`refused_locked`), `last-result.json` untouched.
+4. `flock` contention: exit `75` (`refused_locked`), `last-result.json` untouched; also verify the
+   interim owner clearing command refuses (exit `75`) and removes nothing while the lock is held.
 5. Synthetic `unreviewed` (file + symlink): exit `76` (`refused_unreviewed`), zero downloads,
    `unreviewed` and `last-result.json` untouched; remove synthetic file.
 6. Synthetic leftover `installing`: (a) without `unreviewed` → promotes to `unreviewed`, removes
@@ -138,10 +141,11 @@ package update in `amdserver/AGENT.md` (and live `~/AGENT.md`), and clears under
 - **Modify:** `amdserver/e8/h1/egress.nft`: add `meta skuid "gsstew" counter drop` in rule 2 (or
   `goto drop_other` if Watcher W6 has already landed).
 - **Create:** `amdserver/e8/s2/s2_build.sh` (`prep | apply | cancel | rollback | unprep`):
-  - **Pre-install gates in `apply`:** validates `gsstew.sudoers` with `visudo -cf` on a temporary
-    copy *before* installing to `/etc/sudoers.d/gsstew`; validates `sshd -t` *before* reloading
-    `sshd`; validates `nft -c -f` *before* restarting `egress-rules.service`; saves the exact
-    SHA-256 of the S2-installed `egress.nft`.
+  - **Pre-install gates in `apply`:** creates `/var/lib/gs-front` (`root:root 0755`, `restorecon`);
+    validates `gsstew.sudoers` with `visudo -cf` on a temporary copy *before* installing to
+    `/etc/sudoers.d/gsstew`; validates `sshd -t` *before* reloading `sshd`; validates `nft -c -f`
+    *before* restarting `egress-rules.service`; saves the exact SHA-256 of the S2-installed
+    `egress.nft`.
   - Sets 5-minute dead-man's switch (`s2-deadman.timer`), restarting `tailscaled`, all 7a stack
     units, and `spm-postgres.service` (`user@986.service`) in both `apply` and `rollback`.
 - **Record:** `amdserver/e8/s2_expression_record.md` + `amdserver/AGENT.md`.
@@ -212,9 +216,10 @@ rollback && sudo bash /root/s2_build.sh unprep`:
   ST-R13 state-file reader yet and always refuses live runs with `skip_state_missing` (wiring the
   ST-R13 reader in S4 once the contract is frozen).
 - **Create:** `cells/steward/tests/test_steward.py` (S3 offline `unittest` suite with mock `ssh`
-  and a test-only gate covering `update-inflight` promotion, oversized/hostile stdout, SSH exit
-  `255`, and ST-R10 exit-code/result mismatch `ST-C13`; `ST-C10` state-file validation tests are
-  added in S4 alongside the ST-R13 reader).
+  and a test-only gate living strictly in `test_steward.py` — never as a flag or env var in
+  `steward.py` — covering `update-inflight` promotion, oversized/hostile stdout, SSH exit `255`,
+  and ST-R10 exit-code/result mismatch `ST-C13`; `ST-C10` state-file validation tests are added in
+  S4 alongside the ST-R13 reader).
 - **Create:** `cells/steward/systemd/gs-steward-update.service` (`TimeoutStartSec=4500`, full
   `ST-R18` hardening) and `cells/steward/systemd/gs-steward-update.timer` (Open Decision 3
   schedule, `RandomizedDelaySec=1800`, `Persistent=false`, installed **disabled**).
@@ -268,22 +273,26 @@ rollback && sudo bash /root/s2_build.sh unprep`:
 ## Increment S4 — State-file reader, front-door & unit actions, and arming (aiserver + action pubkeys)
 
 ### Repo files
-- **Modify:** `cells/steward/src/steward.py` — add `act` entrypoint implementing `ST-R13`–`ST-R17`
-  (`O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC` + `fstat`/`st_nlink==1`/`(mode & 0o027)==0`/`<=4096 B`, strict
-  JSON schema, `timestamp_epoch` freshness `<= 2700 s` / `<= +60 s` skew, `act.lock` vs
-  `update.lock` split, priority order `close` → all unit `stop`s (even during `close` or failed
-  `gs-stop-front`) → max 1 `restart` per run (`spm-engine` before `spm-proxy`), state re-read
-  before each action and before exit, `acted.json` + `restarts.json` pruning/corrupt-state handling,
-  budget refund on refusals `77`/`78`/`79`, stop-at-limit for looping units, ST-R7 exit-code/word
+- **Modify:** `cells/steward/src/steward.py` — **replace S3's `skip_state_missing` stub in
+  `run-update` with the ST-R13 reader and ST-R12 alerts-open gate**, and add the `act` entrypoint
+  implementing `ST-R13`–`ST-R17` (`O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC` + `fstat`/`st_nlink==1`/
+  `(mode & 0o027)==0`/`<=4096 B`, strict JSON schema, `timestamp_epoch` freshness `<= 2700 s` /
+  `<= +60 s` skew, `act.lock` vs `update.lock` split, priority order `close` → all requested and
+  at-limit unit `stop`s [even during `close`, failed `gs-stop-front`, or held `update.lock`] → max
+  1 under-limit `restart` per run [`spm-engine` before `spm-proxy`], state re-read before each
+  action and before exit, `acted.json` + `restarts.json` pruning/corrupt-state handling, budget
+  refund on refusals `77`/`78`/`79`, stop-at-limit for looping units, ST-R7 exit-code/word
   verification).
 - **Create:** `cells/steward/systemd/gs-steward-act.{service,path,timer}` (`TimeoutStartSec=600`,
   `PathChanged=/var/lib/gstories/cell-state/steward_state.json`, 5-min fallback timer, full
   `ST-R18` hardening + `/etc/systemd/system/gs-steward-act.service.d/10-addr.conf`).
-- **Modify:** `cells/steward/tests/test_steward.py` — extend offline `unittest` suite for `act`:
-  `ST-C10` (all invalid state-file cases), `ST-C11` (`close` + unit `stop`, `mark=failed` retry,
-  mid-restart `close`, `pull_id` change, corrupt state), `ST-C12` (`spm-engine` before `spm-proxy`,
-  `refused_dependency` budget refund, stop-at-limit, future timestamp), `ST-C13` (wrapper exit-code
-  mismatch), and `ST-C15` (restart deferral under `update.lock`).
+- **Modify:** `cells/steward/tests/test_steward.py` — extend offline `unittest` suite for **both
+  `run-update` and `act`**: `ST-C10` (all invalid state-file cases against both entrypoints),
+  `ST-C11` (`close` + requested and at-limit unit `stop`, `mark=failed` retry, mid-restart `close`,
+  `pull_id` change, corrupt state), `ST-C12` (`spm-engine` before `spm-proxy`, `refused_dependency`
+  budget refund, stop-at-limit, future timestamp), `ST-C13` (wrapper exit-code mismatch), and
+  `ST-C15` (under-limit restart deferral under `update.lock`, plus at-limit stop still executing
+  under `update.lock` and during `close`).
 - **Create:** `aiserver/steward/gs_steward_s4.sh` (`apply | check | disarm | rollback`).
 - **Record:** `cells/steward/records/s4_expression_record.md` + `amdserver/AGENT.md`.
 
@@ -318,7 +327,12 @@ rollback && sudo bash /root/s2_build.sh unprep`:
      stopped, and `spm-proxy`'s 24 h budget is refunded. Then request `restart` for BOTH
      `spm-engine` and `spm-proxy`: verify `spm-engine` restarts first. Restore units, clean test
      `restarts.json`/`acted.json`, and re-enable W7.
-5. **Arming:** Verify `gs-steward-act.{path,timer}` and `gs-steward-update.timer` are `enabled` and
+5. **Live `run-update` gate check & arming:** With a fresh `alerts: "clear"` state file and a
+   synthetic castle `/var/lib/gs-update/unreviewed` mark set (confirming no real mark exists
+   first), run `gs-steward-update.service` once manually and verify it passes the ST-R12 gate,
+   reaches `gs-update`, receives `76` (`refused_unreviewed`), and sets aiserver's `unreviewed`
+   (proving S3's `skip_state_missing` stub is gone). Owner then clears both synthetic marks.
+   Finally verify `gs-steward-act.{path,timer}` and `gs-steward-update.timer` are `enabled` and
    `active`, and Watcher's next pull is green.
 
 ### Rollback / Disarm
@@ -369,11 +383,12 @@ Verify all **14 points** before the owner freezes the contract:
    `refused_args`/`refused_locked`/`refused_unreviewed`/`download`.
 10. **Option A package-list read path:** `gsmon-dump` owner-only `detail` reads
     `/var/lib/gs-update/unreviewed` with strict line regex and byte cap.
-11. **Interface 3 idempotent clearing under lock:** Owner baseline refresh creates/tightens
-    `/run/gs-update.lock` to `0600`, acquires the lock, refreshes H2 bucket-U baselines first, then
-    clears `/var/lib/gs-update/unreviewed`, any leftover `/var/lib/gs-update/installing` +
-    `rpm-before.txt`, and `/var/lib/gs-steward/unreviewed` (`rm -f`). `/var/lib/gs-front/closed` is
-    cleared separately.
+11. **Interface 3 idempotent clearing under lock:** Owner baseline refresh opens
+    `/run/gs-update.lock` **in place** (never replacing it), tightens it to `0600`, acquires
+    `flock -n` (refusing and clearing nothing if an update is running), refreshes H2 bucket-U
+    baselines first, then clears `/var/lib/gs-update/unreviewed`, any leftover
+    `/var/lib/gs-update/installing` + `rpm-before.txt`, and `/var/lib/gs-steward/unreviewed`
+    (`rm -f`). `/var/lib/gs-front/closed` is cleared separately.
 12. **Watcher alerts for silent steward failures:** Alert if (a) no fresh `gs-update` result in
     `last-result.json` for > 8 days (when not paused by `unreviewed`), and (b) `stfront` is still
     active one pull after `front_door_action == "close"` was written.

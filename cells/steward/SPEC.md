@@ -1,6 +1,6 @@
 # Steward cell spec
 
-Version 0.5 (draft), 2026-12-29. Format and wording rules: [`docs/specs/README.md`](../../docs/specs/README.md)
+Version 0.6 (draft), 2026-12-29. Format and wording rules: [`docs/specs/README.md`](../../docs/specs/README.md)
 (adapted to machine-specific cell DNA per [`cells/README.md`](../README.md)).
 
 ## 1. Purpose and boundary
@@ -436,11 +436,12 @@ Accepted pre-wipe gaps (from `cells/README.md`) and what closes each before go-l
     `gs-steward-act`) and `update.lock` (serializes `gs-steward-update`).
   - **Ordering and re-read:** Each `gs-steward-act` run executes in strict priority order:
     1. `gs-stop-front` if `front_door_action == "close"`;
-    2. All requested unit `stop` actions (run even when `close` is active and even if `gs-stop-front`
-       failed);
-    3. If `front_door_action == "none"` and `update.lock` is not held: at most **one** unit
-       `restart` per run, evaluated in deterministic dependency order (`spm-engine` strictly before
-       `spm-proxy`, then `sillytavern`, `stfront`, `llm-chat-hauhau`, `llm-embed`).
+    2. All requested **and at-limit** unit `stop` actions (run even when `close` is active, even if
+       `gs-stop-front` failed, and even while `update.lock` is held);
+    3. If `front_door_action == "none"` and `update.lock` is not held: at most **one** eligible
+       (under-limit) unit `restart` per run, evaluated in deterministic dependency order
+       (`spm-engine` strictly before `spm-proxy`, then `sillytavern`, `stfront`, `llm-chat-hauhau`,
+       `llm-embed`).
     `gs-steward-act` MUST re-read and re-validate `steward_state.json` before each action AND once
     more right before exiting, so a `close` written while a slow restart was in flight executes
     immediately rather than waiting for the 5-minute fallback timer.
@@ -498,7 +499,7 @@ Every increment is verified against the checks below and recorded in an expressi
 | ST-C12 | ST-R7, ST-R15, ST-R16 | Restart of a listed unit (`pull_id: N`) runs once, records `restarts.json` + `acted.json`, and does not replay on 5-min ticks for `pull_id: N`. A second request (`pull_id: N+1`) within 24 h logs `restart_limit_reached`, makes 0 restart calls, and invokes `stop-<slug>` so a looping unit stays stopped. With `spm-engine` stopped, `gs-svc restart spm-proxy` exits `79` (`refused_dependency`), leaves `spm-engine` stopped, and refunds `spm-proxy`'s 24 h budget; when both `spm-engine` and `spm-proxy` request restart, `spm-engine` restarts first. Corrupt `restarts.json` or future timestamp blocks restarts. |
 | ST-C13 | ST-R12, ST-R17 | Oversized (`> 256 B`) or non-schema SSH reply is rejected with 0 raw bytes logged; exit-code/result mismatch, SSH timeout (`3900 s`), or disconnect during `gs-update` promotes `update-inflight` to `/var/lib/gs-steward/unreviewed`. Wrapper exit-code/stdout mismatch on `gs-stop-front`/`gs-svc` is treated as unconfirmed (retries stops; never retries restarts). |
 | ST-C14 | ST-R18 | `systemctl show` on `gs-steward-update.service` and `gs-steward-act.service` confirms `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateDevices=yes`, `MemoryDenyWriteExecute=yes`, `UMask=0077`, `IPAddressDeny=any`, and `IPAddressAllow=<AMDServer>/32`. |
-| ST-C15 | ST-R16 | Holding `/var/lib/gs-steward/update.lock` while a state file requests a unit `restart` makes 0 SSH calls and leaves `restarts.json` and `acted.json` unchanged; releasing `update.lock` allows the restart on the next tick. Holding `update.lock` while `front_door_action == "close"` or a unit `stop` is requested still executes them immediately. |
+| ST-C15 | ST-R15, ST-R16 | Holding `/var/lib/gs-steward/update.lock` while a state file requests a `restart` for an **under-limit** unit makes 0 SSH calls and leaves `restarts.json` and `acted.json` unchanged; releasing `update.lock` allows the restart on the next tick. Holding `update.lock` (or having `front_door_action == "close"` active) while `close`, a requested unit `stop`, or an **at-limit** unit stop is needed STILL executes those stops immediately. |
 
 ## 6. Interfaces
 
@@ -526,17 +527,18 @@ Every increment is verified against the checks below and recorded in an expressi
    - `/var/lib/gs-front/closed` (`root:root 0644`): presence reported as `front_closed` (`bool`)
      in `status.json` so Watcher distinguishes deliberate closure from a failed `stfront`.
 3. **Owner baseline refresh (Interface 3):** Specified by the watcher chat (Settle #6), reviewed by
-   this chat. Owner-only (root route until `gs-run`). Acquires `/run/gs-update.lock` on AMDServer
-   (creating/tightening it to `0600`), refreshes H2's baselines first, then idempotently (`rm -f`)
-   clears `/var/lib/gs-update/unreviewed`, any leftover `/var/lib/gs-update/installing` +
-   `rpm-before.txt`, and `/var/lib/gs-steward/unreviewed` on aiserver. Clearing
-   `/var/lib/gs-front/closed` is a separate explicit owner step after investigating a front-door
-   closure.
+   this chat. Owner-only (root route until `gs-run`). Opens `/run/gs-update.lock` **in place**
+   (never replacing the file), tightens it to `0600`, and acquires a non-blocking lock (`flock -n`;
+   refusing and clearing nothing if an update is running). Refreshes H2's baselines first, then
+   idempotently (`rm -f`) clears `/var/lib/gs-update/unreviewed`, any leftover
+   `/var/lib/gs-update/installing` + `rpm-before.txt`, and `/var/lib/gs-steward/unreviewed` on
+   aiserver. Clearing `/var/lib/gs-front/closed` is a separate explicit owner step after
+   investigating a front-door closure.
 
 ## 7. Proposed build increments
 
 Detailed build, verification, and rollback procedures live in [`cells/steward/PLAN.md`](PLAN.md)
-(v0.4). Each increment gets one independent review (Claude, using
+(v0.5). Each increment gets one independent review (Claude, using
 `.claude/agents/security-architect.md`) and the owner's go before building. All root-route scripts
 on aiserver follow the `apply` / `check` / `rollback` pattern
 (`aiserver/hardening/gs_interim_harden.sh`).
@@ -596,6 +598,7 @@ on aiserver follow the `apply` / `check` / `rollback` pattern
 
 ## 10. Changelog
 
+- **0.6 (2026-12-29):** Applied Claude Opus D6 Round 4 review (`steward_spec_0.5_review_claude.md`: R4-1–R4-3 + 2 small notes): Interface 3 & interim clear open `/run/gs-update.lock` in place with `flock -n` (never replacing inode, refusing if update is running) (R4-1); S4 explicitly replaces S3's `skip_state_missing` stub and verifies live `run-update` + ST-C10 on both entrypoints (R4-2); aligned ST-R16 step 2 and ST-C15 to run at-limit stops during `close` and held `update.lock` (R4-3); `s2_build.sh apply` creates `/var/lib/gs-front` (`0755`) and S1 lists E8 H1 edit acceptance as prerequisite.
 - **0.5 (2026-12-29):** Applied Claude Opus D6 Round 3 review (`steward_spec_0.4_review_claude.md`, verdict `LGTM with minor notes`: R3-1–R3-4 + 3 small notes): reordered S2 failed-mark test before closure/reboot (R3-1); deferred ST-R13 state-file reader and ST-C10 cleanly to S4 after frozen contract (R3-2); explicitly preserved `EXIT`/`INT`/`TERM`/`HUP` traps, added E8 H1 edit proposal for polling + `3000 s` limit, and required both TTY and non-TTY SSH-drop checks (R3-3); added `chmod 0600 /run/gs-update.lock` before `flock` and in Interface 3 / interim clear (R3-4); defined `gs-svc` `result=ok` states, `gs-stop-front` `mark=ok` when `closed` already exists, and at-limit stops running during `close` / `update.lock`.
 - **0.4 (2026-12-29):** Applied Claude Opus D6 Round 2 review (`steward_spec_0.3_review_claude.md`: R2-B1, R2-B2, R2-F1–R2-F6, Notes 1–10): failed `closed` mark write never blocks stopping `stfront`, returns `mark=<ok|failed>` (R2-B1); unit stops still run while `close` is active even if `gs-stop-front` failed (R2-B2); `installing` lifecycle (save `rpm-before.txt`, never overwrite existing `unreviewed`, Interface 3 clears `installing` under lock, preserve original `closed` timestamp) (R2-F1); stdout `POLLERR`/`POLLHUP` polling during download + `ClientAlive*` in `25-gsstew.conf` (R2-F2); refund 24 h budget on schema-valid refusals `77`/`78`/`79` + deterministic `spm-engine`-before-`spm-proxy` restart order (R2-F3); `TimeoutStartSec=600` for `gs-steward-act` (R2-F4); S2 check 6 cleanup and rollback preserving real `closed` (R2-F5); complete exit-code table for `gs-stop-front` and `gs-svc` with mismatch checking (R2-F6); Notes 1–10 (`pull_id = max(prev+1, epoch)`, S4 rollback restores S3 pubkeys, explicit drop-in paths, non-empty `needs-restarting -s` output check, `stfront` stop excluded in Interface 1, `front_closed` + `installing_age_sec` in Interface 2, real reboot in `ST-C11`, S2 `ST-C2` synthetic `unreviewed`, `run-update` unit tests moved to S3, `0600` `/run/gs-update.lock`).
 - **0.3 (2026-12-29):** Applied Claude Opus D6 Round 1 review (`steward_spec_0.2_review_claude.md`) and Hermes review (`steward_spec_0.2_review_hermes.md`).
