@@ -15,7 +15,36 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 
 ## Where things stand
 
-- **Contract v1.0 Freeze Pass, Golden Examples (`N9`), & SPEC v0.11 — Clean Hermes LGTM at reviewed commit `2b52b068` (2026-12-30 — ready for Royalty inspection and owner hash check / v1.0 freeze):**
+- **Increment W2 — Clean Claude D6 LGTM (Round 5) at reviewed commit `6b961d05` (2026-12-30 — NO aiserver or AMDServer system changes made; ready for Royalty inspection and owner's separate merge/deploy go):**
+  - Built per `nobility/watcher/ANSWERS.md` (2026-12-30) and `SPEC.md` v0.11 (W-R1, W-R3, W-R5, W-R8): `gs-watch` account, `root:gs-watch 0750` parent, touchless `ed25519` key generated inside `gs-watch`, 15-min pull job (`20 s` in-process SSH timeout, streaming 16 KB cap, `DEVNULL` stderr, strict v1 schema & `[-60s, +900s]` freshness check, 30-day atomic history), 10-min independent `gs-watch-liveness` (`pull_missed` logged until W3), and root-route `apply`/`check`/`rollback` installer (`w2_install.sh`).
+  - Resolved all findings from Round 1 Hermes (`docs/audits/watcher_w2_r1_hermes.md`: `S1`–`S5`, `N1`–`N3`, `N5`–`N6`; `B1` verified false), Round 2 Claude (`docs/audits/watcher_w2_r2_claude.md`: `B1`, `S1`–`S6`, `N1`–`N8`), Round 3 Claude (`docs/audits/watcher_w2_r3_claude.md`: `S1`–`S5`, `N1`–`N6`), and Round 4 Claude (`docs/audits/watcher_w2_r4_claude.md`: `S1`, `N1`–`N3`, `N5`), reaching a clean **LGTM** in Round 5 (`docs/audits/watcher_w2_r5_claude.md`; 0 blocking, 0 required changes, 4 optional notes).
+  - **Reviewed commit:** `6b961d05` (branch tip adds only `docs/audits/watcher_w2_r5_claude.md` and this `HANDOFF.md` update).
+  - **Test commands & results (verified at `6b961d05`):**
+    - `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -q nobility/watcher/tests/test_w1.py nobility/watcher/tests/test_w2.py` → **60 passed** (37 W1 + 23 W2).
+    - `bash -n nobility/watcher/w2/w2_install.sh` → exit `0`.
+  - **Review reports:**
+    - `docs/audits/watcher_w2_r1_hermes.md` (Round 1 at `58703aa8` — Hermes; `B1` false, `S1`–`S5` folded)
+    - `docs/audits/watcher_w2_r2_claude.md` (Round 2 at `57ad5fab` — Claude; `B1`, `S1`–`S6`)
+    - `docs/audits/watcher_w2_r3_claude.md` (Round 3 at `387c3d47` — Claude; 0 blockers, `S1`–`S5`)
+    - `docs/audits/watcher_w2_r4_claude.md` (Round 4 at `3cc47140` — Claude; 0 blockers, `S1`)
+    - `docs/audits/watcher_w2_r5_claude.md` (Round 5 at `6b961d05` — **Clean LGTM**)
+  - **SHA-256 of every reviewed file and every file to be installed on aiserver (at `6b961d05`):**
+
+    | File | Role | SHA-256 |
+    |---|---|---|
+    | `nobility/watcher/w2/schema.py` | Installed (`/usr/local/lib/gs-watch/schema.py`) | `014a65107ade799489789f4324ee5fece2227d9962e6901e725b258a15262135` |
+    | `nobility/watcher/w2/gs-watch-pull` | Installed (`/usr/local/lib/gs-watch/gs-watch-pull`) | `971a3d421c4408677cfbffa0e08ab7ec66a79f9c0b837904df7ee7f316ee50be` |
+    | `nobility/watcher/w2/gs-watch-liveness` | Installed (`/usr/local/lib/gs-watch/gs-watch-liveness`) | `3559a1c7953a714eb0f84f8919122843c2b7c23a3ca8aac44d0cfe790d436718` |
+    | `nobility/watcher/w2/gs-watch-pull.service` | Installed (`/etc/systemd/system/gs-watch-pull.service`) | `02e04195cbb98556f8f5f1af689ae87484abceb77f1cd8f280d69e1215de92ba` |
+    | `nobility/watcher/w2/gs-watch-pull.timer` | Installed (`/etc/systemd/system/gs-watch-pull.timer`) | `e41f929c285f41e23f83ea11e19d8d17826f88c583cd9d7311aae4469f7c453a` |
+    | `nobility/watcher/w2/gs-watch-liveness.service` | Installed (`/etc/systemd/system/gs-watch-liveness.service`) | `05eb300127b2589d047bd74ca4cb72ed2fc668b5e958d9e51c9626a6779d35f1` |
+    | `nobility/watcher/w2/gs-watch-liveness.timer` | Installed (`/etc/systemd/system/gs-watch-liveness.timer`) | `22d0088f409bb718a81199c6c9894d0c059b8053e74ce06c8982a0d181643a7e` |
+    | `nobility/watcher/w2/w2_install.sh` | Root-route installer (`/root/run/w2/w2_install.sh`) | `8bb8eeb3059ac6f3775e53407ba49b38f177fd7a13315637119eccf37ed25195` |
+    | `nobility/watcher/W2_NOTES.md` | Install manifest, root-route checks, rollback, W3 handoff | `6d4a4815ad9b7e8dee25994c4852bf3f8e720db279253db7dd230f22f5a72106` |
+    | `nobility/watcher/tests/test_w2.py` | Offline pytest suite (23 W2 tests) | `989171e1f07a5cabc24dd45810248fc81a56ece3cf8a9036eee51b576de2a7bb` |
+
+  - **Next:** Royalty inspects hashes, re-runs tests, checks scope, and presents to the owner for merge and separate root-route deploy go.
+- **Contract v1.0 Freeze Pass, Golden Examples (`N9`), & SPEC v0.11 — FROZEN & merged into `main` (`75cdba0d` / `40f4e2e1`):**
   - Incorporates Steward fit confirmation (`3a4cbb27`, all four interfaces + item 3 (a)–(e)), owner N1 decision (`gs-restart llm-chat` restarts single enabled `llm-chat@*` profile, refuses if not exactly one), golden `state.json` examples fixture (`nobility/CONTRACT_state_file_examples.json`: 20 `state_json_cases` + 7 `file_predicate_cases`), Round 5 Notes 1–2, and replaces the pending section with the v1.0 Freeze record.
   - **Reviewed commit:** `2b52b068` (branch tip adds only `docs/audits/contract_state_file_1.0_r1_hermes.md` and this `HANDOFF.md` update).
   - **SHA-256 of every reviewed file (at `2b52b068`):**

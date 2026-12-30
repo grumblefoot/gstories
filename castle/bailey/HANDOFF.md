@@ -90,6 +90,17 @@ can be written and reviewed before then. Deploying B1 can't start until G1 is li
 
 *(Antigravity: newest first, dated.)*
 
+- **2026-12-30 (G3 & G4 build specs complete — clean `LGTM` in Hermes Round 2, reviewed commit `14ef8769`):** Refined `14_plan_E7b_G3_spm_keys.md` (0.1) and `15_plan_E7b_G4_move_and_close.md` (0.1) into text-only build specs (`castle/bailey/G3_BUILD_SPEC.md` and `castle/bailey/G4_BUILD_SPEC.md`, draft 0.2), aligned with `gatehouse/src/gatehouse/front_server.py` (confirmed zero `front` code changes needed for basic users or port 8445), `S12_model_scheduler.md` (0.2), and `castle/forebuilding/HANDOFF.md`. Completed 2 `hermes-goldfish` review rounds (`R1`: `LGTM with changes`, 0 blockers, 5 should-fix -> `R2`: clean **`LGTM`**):
+  - **Reviewed commit:** `14ef8769` (tip commit adds only `docs/audits/g3_g4_spec_r2_hermes.md` and this `HANDOFF.md` update + questions `Q9`–`Q12`; zero spec changes since `14ef8769`).
+  - **SHA-256 of reviewed files (draft 0.2):**
+    - `castle/bailey/G3_BUILD_SPEC.md`: `2bcd7bda3ba85d0d6c2e498eb461f6b106d6c666056dd460455b4cad4398d4de`
+    - `castle/bailey/G4_BUILD_SPEC.md`: `162cdc81bb69b560ad7341c2e45b537a8427f4b564b198f71be50960207782ae`
+  - **Review reports (both committed):**
+    - R1 (Hermes Goldfish, `c5c4edd6`, `LGTM with changes` — 0 blockers, 5 should-fix): `docs/audits/g3_g4_spec_r1_hermes.md` (`f04e760601371a1a2501971dc4f44bd9f9de2950227e8b9f3926bdb0c0c5d19a`)
+    - R2 (Hermes Goldfish, `14ef8769`, clean **`LGTM`**): `docs/audits/g3_g4_spec_r2_hermes.md` (`8520326e68b256b4b2ca6ba5505ff5c32402bf3037dc21d7e625509a50747251`)
+  - **Owner decisions brought below:** `Q9` (G3 second user vs. Forebuilding F1), `Q10` (household token/bulk-import caps), `Q11` (v0.1 shared SPM DB retention), `Q12` (Forebuilding F2 order vs. closing 8000).
+  - **Next:** Text only; no G3/G4 scripts built yet. Stopped and returning to Royalty for inspection and owner answers to `Q9`–`Q12`.
+
 - **2026-12-30 (B1.1 complete — clean `LGTM` from final `claude-goldfish` D6 review, reviewed commit `08e9cbc0`):** Implemented all B1.1 items (Round 5 should-fix 1–3 and all three code notes, each with tests) and completed the final cross-family `claude-goldfish` review (`docs/reviewers/security-architect.md`), which returned a **clean `LGTM`** with zero blockers and zero regressions:
   - **Reviewed commit:** `08e9cbc0` (tip commit adds only `docs/audits/g2_bailey_b1_1_r1_claude.md` and this `HANDOFF.md` entry; zero code changes since `08e9cbc0`).
   - **SHA-256 of every B1/B1.1 file reviewed and to be installed (at `08e9cbc0`, verified with `sha256sum`):**
@@ -258,6 +269,11 @@ can be written and reviewed before then. Deploying B1 can't start until G1 is li
 ## Questions for the royal chat
 
 *(Antigravity: numbered, dated.)*
+
+- **Q9 (2026-12-30, G3 — owner decision — second user's SPM key vs. Forebuilding F1):** Deploying G3 for the owner's own instance can safely run before Forebuilding F1 (only one active SPM). For a second user's key, should we **wait for Forebuilding F1** (S12 fair scheduling, recommended) so two SPMs share the single `--parallel 1` GPU slot fairly, or allow a second user's key under first-come-first-served (`SPM_MAX_TOKENS_CAP=1024`) for a named trial period?
+- **Q10 (2026-12-30, G3/G4 — owner decision — household token & bulk-import limits):** Should migrated household instances keep `SPM_MAX_TOKENS_CAP=1024` and `SPM_BULK_IMPORT_MAX_PER_HOUR=3` (same as trial users), or should we support a separate household token cap and/or temporary bulk-import headroom during the owner-supervised G4 migration window?
+- **Q11 (2026-12-30, G4 — owner decision — v0.1 shared SPM database retention):** After closing port `8000`, should the stopped v0.1 shared SPM Postgres database stay unread on disk as a cold rollback archive (exporting nothing into Bailey, per S11) until the owner deletes it after a named soak period (recommended: 14–30 days), or remain running read-only?
+- **Q12 (2026-12-30, G4 — owner decision — order of Forebuilding F2 vs. closing 8000):** Should Forebuilding **F2** (inner gatehouse firewall rule, S12-R16) land **immediately after** G4 closes port `8000` and retires the shared `spm` account (recommended — avoids migrating the doomed v0.1 `spm` account through F1 only to decommission it), or land before G4 (requiring v0.1 `spm` to move behind F1 first)?
 
 - **Q1 (2026-12-30, B0 — blocker — SPM commit & SillyTavern base image):** In `../SillyTavern/SovereignPersistanceMesh`, `main` / tag `v0.6.0` is `6586fa94735f3649463eb731d346b53d6728919e` (matching live AMDServer E7a and `st_stage.sh`), whereas local `dev` `HEAD` is `988e703`. Should B0 build the SPM image (from `git archive`) and `SPM-Chat-ID` strictly from `v0.6.0` (`6586fa94735f`)? Also, for the SillyTavern 1.20.2 image (plan §8 item 1), do you prefer digest-pinned `docker.io/library/node:26-slim@sha256:...` (immutable single digest matching `python:3.13-slim` and `pgvector:pg16`, with `npm`/`npx`/`corepack` removed and `USER 10002:10002`) over `fedora-minimal` + `microdnf install nodejs26`?
 - **Q2 (2026-12-30, B1 — blocker — reading `config/postgres-init-role.sh`):** This hand-off limits SPM repo reads to `config/quadlet/*.container` and `config/Containerfile`, and `gst-tester-postgres.container` mounts `/etc/spm/postgres-init-role.sh` to create the `spm_tester` role and `pgvector` extension before `python -m spm init --existing --yes --no-setup`. May we read and package `config/postgres-init-role.sh` from the SPM repo into `castle/bailey/`?

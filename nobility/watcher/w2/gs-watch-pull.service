@@ -1,0 +1,32 @@
+[Unit]
+Description=gstories Watcher (gs-watch) 15-minute AMDServer status pull
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=gs-watch
+Group=gs-watch
+ExecStart=/usr/local/lib/gs-watch/gs-watch-pull
+TimeoutStartSec=60s
+MemoryMax=128M
+TasksMax=16
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/gs-watch/data
+ReadOnlyPaths=/etc/gs-watch /var/lib/gs-watch/ssh /usr/local/lib/gs-watch
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=gs-watch-pull
+
