@@ -1,11 +1,11 @@
 # Contract: Watcher–Steward State File, Update Marks, Baseline Refresh, and Control
 
-Version 1.0 (freeze pass), 2026-12-30 (reviewed across `contract_state_file_0.8_review_claude.md`
-and `contract_state_file_0.9_r{1..4}_claude.md` + `r5_hermes.md`; Steward fit confirmed at
-`3a4cbb27`; owner N1 approved 2026-12-30). Drafted by the watcher chat (`nobility/watcher/SPEC.md`
-v0.11). Paired with golden `state.json` examples fixture `nobility/CONTRACT_state_file_examples.json`
-(N9). Frozen by the owner after hash check; any change after freeze requires a new version reviewed
-by both chats and approved by the owner.
+Version 1.1 (draft — extends frozen v1.0 for `forebuilding` per `castle/forebuilding/SPEC.md`
+§1.6), 2026-12-30. Drafted by the watcher chat (`nobility/watcher/SPEC.md` v0.12). Paired with
+golden `state.json` examples fixture `nobility/CONTRACT_state_file_examples.json` (v1.1 draft).
+v1.0 (`22fc372d…0950`) remains frozen until v1.1 passes Hermes review, Steward fit confirmation,
+and owner freeze; any change after freeze requires a new version reviewed by both chats and
+approved by the owner.
 
 Governing documents: Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`), E8 rev
 0.13 (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`), Seed 0.8
@@ -166,11 +166,18 @@ All top-level fields are required; no extra fields are permitted.
        reopened or removed from `required_units`; N-g.)* To keep any other unit stopped by hand,
        place an Interface 4 hold (up to 4 h) or remove that unit from `required_units`.
 
-#### Allowed `unit_actions` keys and values (M1, M7)
+#### Allowed `unit_actions` keys and values (M1, M7, v1.1 forebuilding)
 
-- **Keys** (fixed symbolic unit names, confirmed by owner 2026-12-30 in `nobility/steward/ANSWERS.md`
-  Decision 1):
-  `"stfront"`, `"sillytavern"`, `"spm-proxy"`, `"spm-engine"`, `"llm-chat"`, `"llm-embed"`.
+- **Keys** (fixed symbolic unit names; v1.0 list confirmed by owner 2026-12-30 in
+  `nobility/steward/ANSWERS.md` Decision 1; `"forebuilding"` added in v1.1 per
+  `castle/forebuilding/SPEC.md` §1.6):
+  `"stfront"`, `"sillytavern"`, `"spm-proxy"`, `"spm-engine"`, `"llm-chat"`, `"llm-embed"`,
+  `"forebuilding"`.
+  - **`"forebuilding"` (v1.1):** Both `"stop"` and `"restart"` are valid. Steward maps
+    `"forebuilding"` → `forebuilding.service` in `gs-svc` (`gs-stop` / `gs-restart`) and
+    `/etc/sudoers.d/gsstew`, subject to the existing 1-restart-per-24h cooldown and stop-at-limit
+    rule. Per §4.2 schema rollout order, aiserver/steward validators MUST accept `"forebuilding"`
+    before AMDServer's `gsmon-status` or the watcher emits it.
   - **Excluded / never allowed:** `"spm-postgres"` (stays manual; rootless user Quadlet under `spm`
     D-Bus — accepted that an `s_spm` mismatch leaves Postgres running until the owner stops it by
     hand per the `s_spm` runbook; N10), `"egress-rules"`, `"tailscaled"`, `"sshd"`, `"gpu-tune"`,
@@ -330,7 +337,7 @@ or `/var/lib/gs-front/closed`.
 | `packages_count` | int | Non-negative integer (`0` if nothing installed) |
 | `reboot_or_restart_waiting` | bool | `true` if `needs_reboot` is `true` OR `services_waiting_count > 0` |
 | `needs_reboot` | bool | `true` if offline `dnf -C --repo=fedora --repo=updates needs-restarting` exits non-zero (M4: NEVER bare `dnf needs-restarting`, which refreshes repos over the network and trips `drop_other`; `-r` is a DNF4 no-op on dnf5) |
-| `services_waiting_count` | int | Non-negative integer: non-empty line count from offline `dnf -C --repo=fedora --repo=updates needs-restarting -s` (treating non-zero `rc` with empty output as `>= 1`) PLUS count of active hand-written stack unit cgroups (`stfront`, `sillytavern`, `spm-proxy`, `spm-engine`, the `llm-chat@*` instance in `{"active", "activating", "reloading", "deactivating"}` or else the single enabled instance per §1.3, and `llm-embed`; S5, F1) whose `/proc/<pid>/maps` reference `(deleted)` files under `/usr/` (M4). Scan limits (N3, N-d): take PIDs strictly from each unit's `cgroup.procs` (never process names), count only lines whose path starts with `/usr/` and ends with ` (deleted)`, and enforce per-file byte and total wall-clock time caps |
+| `services_waiting_count` | int | Non-negative integer: non-empty line count from offline `dnf -C --repo=fedora --repo=updates needs-restarting -s` (treating non-zero `rc` with empty output as `>= 1`) PLUS count of active hand-written stack unit cgroups (`stfront`, `sillytavern`, `spm-proxy`, `spm-engine`, the `llm-chat@*` instance in `{"active", "activating", "reloading", "deactivating"}` or else the single enabled instance per §1.3, `llm-embed`, and `forebuilding` (v1.1); S5, F1) whose `/proc/<pid>/maps` reference `(deleted)` files under `/usr/` (M4). Scan limits (N3, N-d): take PIDs strictly from each unit's `cgroup.procs` (never process names), count only lines whose path starts with `/usr/` and ends with ` (deleted)`, and enforce per-file byte and total wall-clock time caps |
 
 ### 2.4 How the package list reaches the owner and silent-steward alerts (M7)
 
@@ -585,10 +592,12 @@ root NEVER writes inside `gs-watch`'s own `data/` directory.
 
 ---
 
-## Freeze record (v1.0)
+## Freeze record (v1.0) and v1.1 draft delta
 
-- **Reviews passed:** Steward contract review `M1`–`M8` (`docs/audits/contract_state_file_0.7_review_steward.md`), royal D6 review `S1`–`S7` (`docs/audits/contract_state_file_0.8_review_claude.md`), build-chat D6 loop (`docs/audits/contract_state_file_0.9_r{1,2,3,4}_claude.md`, `docs/audits/contract_state_file_0.9_r5_hermes.md` clean LGTM), and royal inspection (`6176cc10`).
-- **Owner decisions recorded:** `N1` approved 2026-12-30 (`gs-restart llm-chat` restarts the single enabled `llm-chat@*` profile and refuses if there isn't exactly one).
-- **Steward fit confirmed (`3a4cbb27`, 2026-12-30):** all four interfaces, `N1`, re-applying `gs-stop` on every new `generated_at` without checking unit state first (`R2-2`), suppressing `spm-proxy` restarts while `spm-engine` is at its 24 h limit or latched `"stop"` (`N-f`/`N5`), acting within 60 s of a new `state.json` (`N7`), setting `steward_armed_at` at S4 deploy/check (`N6`), and treating `front_door == "close"` + `"restart"` (with non-null `source_status_at`) as valid while ignoring `"restart"` (`R3 Note 5`).
-- **Golden `state.json` examples (N9):** `nobility/CONTRACT_state_file_examples.json` (valid, invalid, and file-predicate test vectors shared by W7 and S4).
-- **Change control:** Any change after v1.0 freeze requires a new version reviewed by both chats and approved by the owner.
+- **v1.0 frozen (`22fc372d…0950`, 2026-12-30):** Reviews passed (`contract_state_file_0.7_review_steward.md`, `contract_state_file_0.8_review_claude.md`, `contract_state_file_0.9_r{1..4}_claude.md`, `r5_hermes.md`, `contract_state_file_1.0_r1_hermes.md`), Steward fit confirmed (`3a4cbb27`), owner `N1` approved, and frozen by owner with golden examples `nobility/CONTRACT_state_file_examples.json`.
+- **v1.1 draft delta (`castle/forebuilding/SPEC.md` §1.6 — pending Hermes review, Steward fit confirmation, and owner freeze):**
+  1. Interface 1 (§1.3): added `"forebuilding"` to allowed `unit_actions` keys (both `"stop"` and `"restart"` valid; mapped by steward `gs-svc` and `/etc/sudoers.d/gsstew` to `forebuilding.service` under existing 1-restart-per-24h cooldown).
+  2. Interface 2 (§2.3): added `forebuilding.service` to the hand-written stack unit cgroup `(deleted)` scan list for `services_waiting_count`.
+  3. Golden examples (`nobility/CONTRACT_state_file_examples.json`): added `valid_forebuilding_stop` and `valid_forebuilding_restart` cases (29 total vectors).
+  4. Watcher alignment (`nobility/watcher/SPEC.md` v0.12): `units["forebuilding"]`, `drops.per_account["forebuilding"]` (routing to `drop_service` in W6), `forebuilding.cred_mismatch_total` (`ALERT: fb_cred_mismatch`), Bucket P (`egress.forebuilding.nft`, `forebuilding.service` + drop-in/wants/tmpfiles), and Bucket S (`s_forebuilding`).
+- **Change control:** Any change after freeze requires a new version reviewed by both chats and approved by the owner.

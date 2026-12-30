@@ -1,8 +1,9 @@
 # Watcher cell spec (`gs-watch` / `gsmon`)
 
-Version 0.11 (v1.0 freeze pass), 2026-12-30 (aligned with Contract v1.0 and
-`nobility/CONTRACT_state_file_examples.json`; incorporates Round 5 Notes 1–2, owner N1 decision,
-and Steward fit confirmation). Format and wording rules: `docs/specs/README.md`.
+Version 0.12 (draft — Contract v1.1 forebuilding alignment), 2026-12-30 (aligned with Contract
+v1.1 draft and `castle/forebuilding/SPEC.md` §1.6: `forebuilding` unit, per-account drop counter,
+`forebuilding.cred_mismatch_total` alert, Buckets P/S, and `unit_actions`). Format and wording
+rules: `docs/specs/README.md`.
 
 ## 1. Purpose and boundary
 
@@ -52,7 +53,7 @@ regrows the watcher from this repo alone.
     (for Python 3.14 `.venv` + `node_modules`), and armed `forward` chain counter rises latch
     `front_door = "close"` (stricter than E8's alert-only).
 - Seed 0.8 (`docs/plans/drafts/nobility_seed.md`), sections 2a, 2d, 2e, 2f step 6, 4
-- `nobility/README.md`, `nobility/CONTRACT_state_file.md` (v1.0), and `nobility/CONTRACT_state_file_examples.json`
+- `nobility/README.md`, `nobility/CONTRACT_state_file.md` (v1.1 draft; v1.0 frozen), and `nobility/CONTRACT_state_file_examples.json`
 - Gatehouse: `gatehouse/SPEC.md` (GH-R20, GH-R21, GH-R24), `gatehouse/CONTRACT.md` (section 7)
 
 ## 3. Assets, attackers, and trust boundary
@@ -175,8 +176,9 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - `units`: object keyed by fixed unit names (`egress-rules`, `gpu-tune`, `llm-chat`, `llm-embed`,
     `spm-postgres`, `spm-engine`, `spm-proxy`, `sillytavern`, `stfront`, `tailscaled`, `chronyd`,
     `gs-heat-guard`, `gsmon-status.timer`, `gsmon-hash.timer`, `gatehouse-home`, `gatehouse-front`,
-    `gatehouse-watcher` — the three `gatehouse-*` keys are always emitted with `active: "not-found"`
-    until Gatehouse is installed). Each value is `{ "active": <enum>,
+    `gatehouse-watcher`, and — once Contract v1.1 is frozen and aiserver's validator is deployed
+    first per §4.2 — `forebuilding`, emitted with `active: "not-found"` until F1 deploys and added
+    to `required_units` at F1). Each value is `{ "active": <enum>,
     "sub": <enum>, "restarts": <int>=0 }` where `active` is one of systemd's fixed words
     (`"active"`, `"reloading"`, `"inactive"`, `"failed"`, `"activating"`, `"deactivating"`,
     `"maintenance"`, `"not-found"`) and `sub` is a fixed lowercase word matching
@@ -193,7 +195,8 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     <0..100>, "mem_used_pct": <0..100>, "mem_avail_mib": <int>, "journal_mib": <int> }`.
   - `drops`: `{ "egress_rules_active": <bool>, "egress_last_bad_at": <UTC|null>, "split_enabled":
     <bool>, "per_account": { "stfront": <int>, "st": <int>, "spm": <int>, "llm": <int>, "gsmon":
-    <int>, "gsstew": <int>, "gh_home": <int>, "gh_front": <int>, "gh_watcher": <int> },
+    <int>, "gsstew": <int>, "gh_home": <int>, "gh_front": <int>, "gh_watcher": <int>,
+    "forebuilding": <int> (v1.1) },
     "drop_service": { "loopback": <int>, "tailnet": <int>, "lan_private": <int>, "public": <int> },
     "drop_other": { "loopback": <int>, "tailnet": <int>, "lan_private": <int>, "public": <int> },
     "kernel_ts_rs": <int>, "kernel_mcast": <int>, "forward": <int> }`. (Before W6, `split_enabled`
@@ -215,6 +218,9 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - `heat_guard`: `{ "tripped": <bool>, "trip_reason": <"gpu_junction"|"gpu_mem"|null>,
     "trip_slot": <2-hex|null>, "trip_peak_c": <int|null>, "trip_at": <UTC|null>,
     "cpu_high_60s_at": <UTC|null>, "last_sample_at": <UTC|null> }`.
+  - `forebuilding` *(v1.1, S12-R15/R20; deployed to aiserver validator before AMDServer emits it)*:
+    `{ "cred_mismatch_total": <int> }` (non-negative integer read from
+    `/var/lib/forebuilding/counters.json` `forebuilding:gsmon 0640`, `0` when absent before F1).
   - `hashes`: `{ "generated_at": <UTC|null>, "categories": { <fixed category name>: <64-hex> },
     "perm_checks_ok": <bool> }`. (`generated_at` is recorded *before* `gsmon-hash` reads its first
     file; `categories` holds only `p_egress_live` before W4, and MUST contain the exact expected
@@ -317,8 +323,9 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     than `T_prev` (alerts without latching while `update_active` is true; outside `update_active`
     and outside a valid hold, latches `front_door = "close"`, `live_rules_mismatch`); (once W4
     enabled) `hashes.generated_at` is `null` or `> 108000` s (30 h) old (`hashes_stale`);
-    `hashes.perm_checks_ok == false` (latches `front_door = "close"`, `bucket_p_mismatch`); (once
-    WG enabled) `/var/lib/gs-watch/data/gatehouse/last_cycle_at` missing or `> 600` s (10 min) old
+    `hashes.perm_checks_ok == false` (latches `front_door = "close"`, `bucket_p_mismatch`);
+    `forebuilding.cred_mismatch_total` delta > 0 (`fb_cred_mismatch`, closes on next pull with zero
+    delta; v1.1, S12-R15); (once WG enabled) `/var/lib/gs-watch/data/gatehouse/last_cycle_at` missing or `> 600` s (10 min) old
     (`gh_collector_stale`, blocks `HEARTBEAT: all_green`); `state_file_perm_bad`,
     `state_file_schema_invalid`, or `state_file_write_failed` if W7's pre-rename `fstat`,
     strict-validator, or write step fails (S6, N-c, R3 Note 4); `latches_write_failed` (keeping
@@ -396,8 +403,8 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       include in the daily heartbeat while open, and send `RESOLVED: <code>` once when cleared.
     - `drop_service`: summed and sent at most once every **4 hours** while rising; closes on the
       next pull with zero delta.
-    - Other counter-jump alerts (`drop_other`, `forward`, `kernel_errors`, `kernel_mcast`): send
-      once per pull cycle where delta > 0 (or non-zero after reboot).
+    - Other counter-jump alerts (`drop_other`, `forward`, `kernel_errors`, `kernel_mcast`,
+      `fb_cred_mismatch`): send once per pull cycle where delta > 0 (or non-zero after reboot).
   - **Daily heartbeat (N4, R2-1, R3 Note 3):** Once daily at **08:00 local time** (owner-approved,
     2026-12-29; timer `Persistent=true`), send one ntfy message where `last_pull_age_min` is the
     minutes elapsed since the last **accepted** (fresh, valid) pull:
@@ -446,13 +453,13 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 
   | Bucket | Category | Paths covered | Mismatch action |
   |---|---|---|---|
-  | **P** | `p_egress_files` | `/etc/nftables/egress.nft`, `/etc/nftables/egress.local.nft` | Latched host-level trigger (`bucket_p_mismatch`) |
+  | **P** | `p_egress_files` | `/etc/nftables/egress.nft`, `/etc/nftables/egress.local.nft`, `/etc/nftables/egress.forebuilding.nft` (when present; v1.1) | Latched host-level trigger (`bucket_p_mismatch`) |
   | **P** | `p_egress_live` | Computed every 5 min in `gsmon-status` (W-R4): canonical JSON rules of `nft -j list table inet egress` (no `metainfo`, handles, counters, or dynamic `tailscaled_cg`/`update_cg` elements) written to `detail/p_egress_live.txt` using `/live/nft/<type>/<name>/<n>` pseudo-paths | Latched host-level trigger (`live_rules_mismatch`; alert-only during `update_active`) |
   | **P** | `p_gstories` | `/etc/gstories/` **excluding `/etc/gstories/secrets/`** (incl. `stfront_allowlist.json`), `/etc/gatehouse/` **excluding `/etc/gatehouse/secrets/` and `/etc/gatehouse/tls/`** (when present; R2-S7) | Latched host-level trigger |
   | **P** | `p_usr_local` | `/usr/local/bin/`, `/usr/local/sbin/` (incl. `stfront.py`, `gs-update`, `gsstew` wrappers, `st-lock-content.sh`), `/usr/local/lib/`, `/usr/local/lib64/`, `/usr/local/libexec/` | Latched host-level trigger |
   | **P** | `p_spm_code` | `/opt/spm/` (installed code; symlinks hashed by target only, never followed) | Latched host-level trigger |
   | **P** | `p_st_code` | `/opt/sillytavern/` (installed code + server `config.yaml`; NEVER `/var/lib/st/data/`) | Latched host-level trigger |
-  | **P** | `p_units` | Project units (`egress-rules`, `gpu-tune`, `llm-*`, `spm-*`, `sillytavern`, `stfront`, `gsmon-*`, `gs-heat-guard`, `h1-deadman`, `gatehouse-*`), their `<unit>.d/` drop-ins (incl. `tailscaled.service.d/`, `user@986.service.d/`), H1/H1a mask symlinks, `/etc/systemd/system/*.wants/<project unit>`, `/etc/systemd/journald.conf.d/50-gs-caps.conf`, `/etc/logrotate.d/gs-*` | Latched host-level trigger |
+  | **P** | `p_units` | Project units (`egress-rules`, `gpu-tune`, `llm-*`, `spm-*`, `sillytavern`, `stfront`, `gsmon-*`, `gs-heat-guard`, `h1-deadman`, `gatehouse-*`, `forebuilding` (v1.1)), their `<unit>.d/` drop-ins (incl. `tailscaled.service.d/`, `user@986.service.d/`, `forebuilding.service.d/`), H1/H1a mask symlinks, `/etc/systemd/system/*.wants/<project unit>`, `/etc/tmpfiles.d/forebuilding.conf` (when present; v1.1), `/etc/systemd/journald.conf.d/50-gs-caps.conf`, `/etc/logrotate.d/gs-*` | Latched host-level trigger |
   | **P** | `p_net_dnf` | `/etc/NetworkManager/conf.d/9?-gs-*.conf`, `/etc/dnf/repos.override.d/`, `/etc/dnf/libdnf5.conf.d/50-gs-exclude.conf`, `/etc/dnf/versionlock.toml`, `/etc/ld.so.conf.d/llama-cpp.conf`, `/etc/ld.so.preload` (if present; R2-B1) | Latched host-level trigger |
   | **P** | `p_containers_cron` | `/etc/containers/systemd/` (root Quadlets), `/var/spool/cron/` (check during W4 discovery whether `cronie` is installed and restrict `/etc/cron.allow` to `root` only; Note 4) | Latched host-level trigger |
   | **P** | `p_sudoers_d` | `/etc/sudoers.d/` (incl. `gsstew`'s file) | Latched host-level trigger |
@@ -471,6 +478,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   | **S** | `s_spm` | Same explicit user-unit/env/ssh/start paths for `spm`, plus `~/.config/containers/*.conf` (Note 8) and `spm-postgres` Quadlet (NEVER `.local/share/containers/`) | Alert + latched `"stop"` for `spm-proxy`, `spm-engine` (`spm-postgres` stays manual per owner decision; `s_spm` alert runbook includes stopping `spm-postgres` by hand; M1, N10) |
   | **S** | `s_llm` | Same explicit paths for `llm` | Alert + latched `"stop"` for `llm-chat`, `llm-embed` |
   | **S** | `s_stfront` | Same explicit paths for `stfront` | Alert + latched `front_door = "close"` (`stfront_s_mismatch`; never `unit_actions["stfront"] = "stop"`; M1) |
+  | **S** | `s_forebuilding` | Same explicit user-unit/env/ssh/start paths for `forebuilding` (v1.1; when present) | Alert + latched `unit_actions["forebuilding"] = "stop"` (contained in place) |
 
   Chats, cards, `/var/lib/st/data/` file contents, `/var/lib/spm/logs/`,
   `/var/lib/spm/.local/share/containers/`, secret file contents, and Postgres data MUST NEVER be
@@ -520,7 +528,8 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - Use **named `counter` objects** in `table inet egress` so `gsmon-status` reads them via
     `nft -j list counters table inet egress`.
   - Per-account drops in H1 rule 2 increment their named per-account counter, then `goto
-    drop_service` (`st`, `spm`, `llm`, `stfront`, future Bailey users) or `goto drop_other`
+    drop_service` (`st`, `spm`, `llm`, `stfront`, `forebuilding` (v1.1), future Bailey users) or
+    `goto drop_other`
     (`gsmon`, `gsstew`, and once G1 lands: `gh-watcher` → `drop_other`; `gh-home`/`gh-front` →
     `drop_service` unless owner specifies `drop_other`).
   - **Subordinate UID confinement for `spm`:** In rule 2, before the general loopback accept, add
@@ -593,15 +602,16 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
        `/var/lib/gs-front/closed` on AMDServer in the exact §4.3 order; M3, S3).
     2. **Bucket-S stop latch:** Bucket-S mismatches (including `s_st_perms` and child failure
        markers) latch `unit_actions[u] = "stop"` (`stop:<unit>:<epoch_s>:<category>`) for listed
-       units (`sillytavern`, `spm-proxy`, `spm-engine`, `llm-chat`, `llm-embed`; NEVER
-       `spm-postgres` or `stfront`, M1; `s_stfront` latches `front_door = "close"` with
-       `stfront_s_mismatch`) until cleared via Interface 3 or Interface 4.
+       units (`sillytavern`, `spm-proxy`, `spm-engine`, `llm-chat`, `llm-embed`, `forebuilding`
+       (v1.1); NEVER `spm-postgres` or `stfront`, M1; `s_stfront` latches `front_door = "close"`
+       with `stfront_s_mismatch`) until cleared via Interface 3 or Interface 4.
     3. **`unit_actions` precedence:** zero `"restart"` actions while `front_door == "close"`,
        `egress_rules_active == false`, a valid hold is active, or on a failed/stale pull; `"stop"`
        overrides `"restart"`; zero `"restart"` for `"llm-chat"` while `heat_guard.tripped == true`;
        zero `"restart"` for `"stfront"` while `front_closed == true` (M3); otherwise emit
-       `"restart"` ONLY when one of the 6 listed stack units (`stfront`, `sillytavern`,
-       `spm-proxy`, `spm-engine`, `llm-chat`, `llm-embed`) that is **also in `required_units`**
+       `"restart"` ONLY when one of the listed stack units (`stfront`, `sillytavern`, `spm-proxy`,
+       `spm-engine`, `llm-chat`, `llm-embed`, `forebuilding` (v1.1)) that is **also in
+       `required_units`**
        (S4) reports `"failed"` or `"inactive"` on **two consecutive fresh, valid pulls**. (To close
        the front door by hand without automation reopening it, the owner runs
        `/usr/local/sbin/gs-stop-front`; while `stfront` stays in `required_units`, this raises the
@@ -799,6 +809,14 @@ from this repo alone (including `p_egress_live` digest before/after an `nftables
 - *(None yet — nothing built.)*
 
 ## 10. Changelog
+
+- `0.12` (2026-12-30, Contract v1.1 draft): Aligned with `CONTRACT_state_file.md` v1.1 draft and
+  `castle/forebuilding/SPEC.md` §1.6: added `forebuilding` to `units`, `drops.per_account`
+  (routing to `drop_service` in W6), `unit_actions` (both `"stop"` and `"restart"`), `p_egress_files`
+  (`/etc/nftables/egress.forebuilding.nft`), `p_units` (`forebuilding.service`, drop-in, wants,
+  `/etc/tmpfiles.d/forebuilding.conf`), and Bucket S (`s_forebuilding`); added
+  `forebuilding.cred_mismatch_total` in `status.json` and `ALERT: fb_cred_mismatch` (S12-R15).
+  Rollout follows §4.2 (aiserver validator updated before AMDServer emits the new fields).
 
 - `0.11` (2026-12-30, v1.0 freeze pass): Aligned with `CONTRACT_state_file.md` v1.0 and golden
   examples fixture `nobility/CONTRACT_state_file_examples.json` (N9); added liveness-timer
