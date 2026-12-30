@@ -1,0 +1,11 @@
+[Unit]
+Description=gstories Watcher (gs-watch) 15-minute AMDServer status pull timer
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+Persistent=true
+Unit=gs-watch-pull.service
+
+[Install]
+WantedBy=timers.target

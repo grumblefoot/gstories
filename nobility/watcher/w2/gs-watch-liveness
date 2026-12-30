@@ -1,0 +1,71 @@
+#!/usr/bin/python3 -IB
+"""10-minute liveness checker for gs-watch (SPEC.md v0.11 W-R8, R2-1, R3-3, R4-1).
+
+Survives a killed or disabled gs-watch-pull job: checks pull_state.json and logs
+`ALERT: pull_missed age_min=<N>` when >= pull_missed_threshold_s (default 60 min) have
+elapsed since the last accepted pull. Never writes latches.json or state.json.
+(Wired to H2 alert queue + flock + ntfy Unix socket in W3.)
+"""
+
+from __future__ import annotations
+
+import datetime
+import importlib.util
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+_SCRIPT_DIR = Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+
+
+def _load_pull_module():
+    path = _SCRIPT_DIR / "gs-watch-pull"
+    loader = SourceFileLoader("gs_watch_pull_mod", str(path))
+    spec = importlib.util.spec_from_loader("gs_watch_pull_mod", loader)
+    assert spec is not None
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def run_liveness_check(
+    *,
+    config_path: Path | None = None,
+    data_dir: Path | None = None,
+    now: datetime.datetime | None = None,
+    require_root_config: bool = True,
+) -> int:
+    pull = _load_pull_module()
+    cfg_path = pull.DEFAULT_CONFIG_PATH if config_path is None else config_path
+    d_dir = pull.DEFAULT_DATA_DIR if data_dir is None else data_dir
+    now_dt = datetime.datetime.now(datetime.UTC) if now is None else now
+
+    try:
+        cfg = pull.load_config(cfg_path, require_root_owner=require_root_config)
+    except (OSError, pull.ValidationError) as exc:
+        reason = exc.reason if isinstance(exc, pull.ValidationError) else "io_error"
+        pull.log_line(f"ALERT: config_invalid reason={reason}")
+        return 2
+
+    state = pull.load_pull_state(d_dir / "pull_state.json")
+    missed_min = pull.check_pull_missed(
+        state, now=now_dt, threshold_s=cfg["pull_missed_threshold_s"]
+    )
+    if missed_min is not None:
+        pull.log_line(f"ALERT: pull_missed age_min={missed_min}")
+        return 1
+    pull.log_line("EVENT=liveness_ok")
+    return 0
+
+
+def main() -> int:
+    if len(sys.argv) > 1:
+        sys.stderr.write("ALERT: invalid_args\n")
+        return 64
+    return run_liveness_check()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

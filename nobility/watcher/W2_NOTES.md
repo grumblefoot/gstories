@@ -1,0 +1,58 @@
+# Watcher Increment W2 Notes
+
+Implements `nobility/watcher/SPEC.md` v0.11 (W-R1, W-R3, W-R5, W-R8) on **aiserver** through the
+owner's root route (`/root/run/`). **No aiserver or AMDServer system changes have been made.**
+
+## 1. Files installed on aiserver by `w2_install.sh apply`
+
+| Repo source | aiserver destination | Owner:Group | Mode | Notes |
+|---|---|---|---|---|
+| `nobility/watcher/w2/schema.py` | `/usr/local/lib/gs-watch/schema.py` | `root:root` | `0644` | Strict `status.json` v1 validator & freshness checker (`[-60s, +900s]`, 16 KB cap, fixed error codes only) |
+| `nobility/watcher/w2/gs-watch-pull` | `/usr/local/lib/gs-watch/gs-watch-pull` | `root:root` | `0755` | `python3 -IB`, 20 s in-process SSH timeout, streaming 16 KB cap, DEVNULL remote stderr, atomic 30-day history, logged alerts until W3 |
+| `nobility/watcher/w2/gs-watch-liveness` | `/usr/local/lib/gs-watch/gs-watch-liveness` | `root:root` | `0755` | `python3 -IB`, 10-min independent `pull_missed` check surviving a killed pull job |
+| `nobility/watcher/w2/gs-watch-pull.service` | `/etc/systemd/system/gs-watch-pull.service` | `root:root` | `0644` | `User=gs-watch`, `TimeoutStartSec=60s`, `ProtectSystem=strict`, `ReadWritePaths=/var/lib/gs-watch/data` |
+| `nobility/watcher/w2/gs-watch-pull.timer` | `/etc/systemd/system/gs-watch-pull.timer` | `root:root` | `0644` | Every 15 min (`Persistent=true`) |
+| `nobility/watcher/w2/gs-watch-liveness.service` | `/etc/systemd/system/gs-watch-liveness.service` | `root:root` | `0644` | `User=gs-watch`, `PrivateNetwork=yes`, read-only on `/var/lib/gs-watch/data` |
+| `nobility/watcher/w2/gs-watch-liveness.timer` | `/etc/systemd/system/gs-watch-liveness.timer` | `root:root` | `0644` | Every 10 min (`Persistent=true`) |
+| *(generated from `AMDSERVER_IP`)* | `/etc/gs-watch/config.json` | `root:gs-watch` | `0640` | Strict JSON config (no IPs in git) |
+| *(pinned from `AMDSERVER_HOSTKEY_FILE`)* | `/etc/gs-watch/known_hosts` | `root:gs-watch` | `0640` | Pinned AMDServer SSH host key |
+| *(generated inside `gs-watch`)* | `/var/lib/gs-watch/ssh/id_ed25519` | `gs-watch:gs-watch` | `0600` | Touchless ed25519 key; only `.pub` leaves |
+
+Directory layout created by `apply`:
+- `/var/lib/gs-watch` (`root:gs-watch 0750` — prevents `gs-watch` from renaming `baselines/` or `control/`)
+- `/var/lib/gs-watch/ssh` (`gs-watch:gs-watch 0700`)
+- `/var/lib/gs-watch/baselines` (`root:gs-watch 0750`)
+- `/var/lib/gs-watch/control` (`root:gs-watch 0750`)
+- `/var/lib/gs-watch/data` & `/var/lib/gs-watch/data/history` (`gs-watch:gs-watch 0700`)
+
+## 2. Root-route deploy & checks
+
+1. Copy `nobility/watcher/w2/` into `/root/run/w2/`, verify every SHA-256 against the independent
+   reviewer's / Royalty's output.
+2. Run as root (`osmonadmin`):
+   ```bash
+   sudo AMDSERVER_IP=<amdserver_lan_ip> [AMDSERVER_HOSTKEY_FILE=/root/run/amdserver_hostkey.pub] \
+     bash /root/run/w2/w2_install.sh apply
+   sudo bash /root/run/w2/w2_install.sh check
+   ```
+3. Copy the printed `/var/lib/gs-watch/ssh/id_ed25519.pub` line (prefixed with
+   `restrict,from="<aiserver_lan_ip>"`) into AMDServer's `/etc/ssh/authorized_keys/gsmon` (`root:gsmon 0640`)
+   once W1.1 is deployed on AMDServer.
+4. Once W1.1 + `authorized_keys/gsmon` + `known_hosts` are in place, test a live pull:
+   `sudo -u gs-watch /usr/local/lib/gs-watch/gs-watch-pull` (expect `EVENT=pull_ok ...`).
+
+## 3. Rollback
+
+`sudo bash /root/run/w2/w2_install.sh rollback` stops and disables both timers/services, restores
+or removes installed units/code/config using `/root/w2-backup/` `.absent` markers, and preserves
+`/var/lib/gs-watch/ssh/` and `/var/lib/gs-watch/data/` by default (pass `PURGE_DATA=1` to remove
+them too).
+
+## 4. Handoff to W3
+
+- In W2, alerts (`status_oversize`, `status_schema_invalid`, `status_stale`, `ssh_timeout`,
+  `ssh_failed`, `pull_missed`) are logged as fixed-word lines to journal (`SyslogIdentifier=gs-watch-pull`
+  and `gs-watch-liveness`).
+- W3 adds self-hosted `ntfy` (`/run/gs-ntfy/ntfy.sock` via `2750` `tmpfiles.d`), `alert_queue_h2.json`
+  with `flock`, 5-second delivery budget + in-memory fallback, de-duplication/repeats, and the daily
+  `08:00` heartbeat.

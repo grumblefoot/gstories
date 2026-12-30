@@ -1,0 +1,472 @@
+"""Offline unit and integration tests for Watcher Increment W2.
+
+Validates W2 schema parsing, freshness bounds, streaming 16 KB cap, 20 s in-process SSH timeout,
+30-day history atomic writes & pruning, pull_missed detection in both gs-watch-pull and
+gs-watch-liveness, compatibility with W1.1 gsmon-status/gsmon-dump output, and w2_install.sh
+syntax. Touches nothing outside pytest tmp_path.
+"""
+
+from __future__ import annotations
+
+import copy
+import datetime
+import importlib.util
+import json
+import os
+import stat
+import subprocess
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+W1_DIR = REPO_ROOT / "nobility" / "watcher" / "w1"
+W2_DIR = REPO_ROOT / "nobility" / "watcher" / "w2"
+
+
+def _load_mod(name: str, path: Path):
+    loader = SourceFileLoader(name, str(path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    assert spec is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    loader.exec_module(mod)
+    return mod
+
+
+schema_mod = _load_mod("w2_schema", W2_DIR / "schema.py")
+# Ensure gs-watch-pull resolves W2_DIR/schema.py cleanly.
+if str(W2_DIR) not in sys.path:
+    sys.path.insert(0, str(W2_DIR))
+pull_mod = _load_mod("w2_pull", W2_DIR / "gs-watch-pull")
+liveness_mod = _load_mod("w2_liveness", W2_DIR / "gs-watch-liveness")
+w1_status_mod = _load_mod("w1_gsmon_status_for_w2", W1_DIR / "gsmon-status")
+
+
+def _sample_status(generated_at: str = "2026-12-30T12:00:00Z", *, w4: bool = False) -> dict[str, Any]:
+    units = {
+        k: {"active": "active", "sub": "running", "restarts": 0}
+        for k in schema_mod.EXPECTED_UNIT_KEYS
+    }
+    for gh in ("gatehouse-home", "gatehouse-front", "gatehouse-watcher"):
+        units[gh] = {"active": "not-found", "sub": "dead", "restarts": 0}
+    digest = "a" * 64
+    cats = (
+        {k: digest for k in schema_mod.ALLOWED_HASH_CATEGORIES}
+        if w4
+        else {"p_egress_live": digest}
+    )
+    return {
+        "schema_version": 1,
+        "generated_at": generated_at,
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "uptime_s": 3600,
+        "units": units,
+        "gpus": [
+            {
+                "slot": "0c",
+                "edge_c": 42,
+                "junction_c": 48,
+                "mem_c": 44,
+                "power_w": 35,
+                "sclk_mhz": 500,
+                "mclk_mhz": 1000,
+                "sensors_ok": True,
+            },
+            {
+                "slot": "0f",
+                "edge_c": 40,
+                "junction_c": 45,
+                "mem_c": 42,
+                "power_w": 30,
+                "sclk_mhz": 500,
+                "mclk_mhz": 1000,
+                "sensors_ok": True,
+            },
+        ],
+        "cpu": {"temp_c": 45, "sensors_ok": True},
+        "resources": {
+            "root_used_pct": 25,
+            "root_avail_mib": 120000,
+            "models_used_pct": 50,
+            "mem_used_pct": 30,
+            "mem_avail_mib": 64000,
+            "journal_mib": 120,
+        },
+        "drops": {
+            "egress_rules_active": True,
+            "egress_last_bad_at": None,
+            "split_enabled": False,
+            "per_account": {k: 0 for k in schema_mod.PER_ACCOUNT_KEYS},
+            "drop_service": {k: 0 for k in schema_mod.DEST_CLASS_KEYS},
+            "drop_other": {k: 0 for k in schema_mod.DEST_CLASS_KEYS},
+            "kernel_ts_rs": 0,
+            "kernel_mcast": 0,
+            "forward": 0,
+        },
+        "kernel_errors": {"mce": 0, "aer": 0, "gpu_ring_timeout": 0, "gpu_reset": 0},
+        "time_sync": {"synced": True, "offset_ms": 2},
+        "tailscale": {"online": True, "key_expiry_disabled": True},
+        "update": {
+            "unreviewed": False,
+            "active_run_started_at": None,
+            "installing_since": None,
+            "run_started_at": None,
+            "run_finished_at": None,
+            "installed_at": None,
+            "last_result": None,
+            "packages_count": 0,
+            "reboot_or_restart_waiting": False,
+            "needs_reboot": False,
+            "services_waiting_count": 0,
+        },
+        "front_closed": False,
+        "heat_guard": {
+            "tripped": False,
+            "trip_reason": None,
+            "trip_slot": None,
+            "trip_peak_c": None,
+            "trip_at": None,
+            "cpu_high_60s_at": None,
+            "last_sample_at": None,
+        },
+        "hashes": {
+            "generated_at": generated_at if w4 else None,
+            "categories": cats,
+            "perm_checks_ok": True,
+        },
+    }
+
+
+def _to_bytes(obj: dict[str, Any]) -> bytes:
+    return (json.dumps(obj, separators=(",", ":")) + "\n").encode("ascii")
+
+
+def _write_config(tmp_path: Path, *, timeout_s: int = 2, threshold_s: int = 3600, w4: bool = False) -> Path:
+    cfg_path = tmp_path / "config.json"
+    cfg = {
+        "amdserver_host": "192.0.2.10",
+        "ssh_user": "gsmon",
+        "ssh_port": 22,
+        "ssh_key_path": str(tmp_path / "id_ed25519"),
+        "known_hosts_path": str(tmp_path / "known_hosts"),
+        "ssh_timeout_s": timeout_s,
+        "pull_missed_threshold_s": threshold_s,
+        "history_retention_days": 30,
+        "w4_enabled": w4,
+        "required_units": ["egress-rules", "stfront"],
+    }
+    cfg_path.write_text(json.dumps(cfg), encoding="ascii")
+    return cfg_path
+
+
+def _make_fake_ssh(tmp_path: Path, body: str) -> str:
+    script = tmp_path / "fake_ssh.sh"
+    script.write_text("#!/usr/bin/env bash\nset -euo pipefail\n" + body + "\n", encoding="ascii")
+    script.chmod(0o755)
+    return str(script)
+
+
+# --- 1. Schema & W1.1 compatibility tests --------------------------------------------------------
+
+
+def test_w1_gsmon_status_output_accepted_by_w2_validator(tmp_path: Path) -> None:
+    """Capture realistic W1.1 gsmon-status output and verify W2 validator accepts it."""
+    def fake_runner(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, "ActiveState=active\nSubState=running\nNRestarts=0\n", "")
+        if cmd[0].endswith("nft"):
+            nft_doc = {
+                "nftables": [
+                    {"metainfo": {"version": "1.0"}},
+                    {"table": {"family": "inet", "name": "egress", "handle": 1}},
+                    {"chain": {"family": "inet", "table": "egress", "name": "output", "hook": "output", "prio": 0}},
+                    {"chain": {"family": "inet", "table": "egress", "name": "forward", "hook": "forward", "prio": 0}},
+                ]
+            }
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(nft_doc), "")
+        if cmd[0].endswith("journalctl"):
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if cmd[0].endswith("chronyc"):
+            return subprocess.CompletedProcess(cmd, 0, "Leap status : Normal\nLast offset : +0.000123 seconds\n", "")
+        if cmd[0].endswith("tailscale"):
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"BackendState": "Running", "Self": {"KeyExpiry": "0001-01-01T00:00:00Z"}}), "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    base_dir = tmp_path / "gsmon"
+    (base_dir / "detail").mkdir(parents=True)
+    status = w1_status_mod.build_status(
+        base_dir=base_dir,
+        update_dir=tmp_path / "gs-update",
+        running_path=tmp_path / "gs-update.running",
+        front_closed_path=tmp_path / "front-closed",
+        sys_pci=tmp_path / "pci",
+        sys_hwmon=tmp_path / "hwmon",
+        runner=fake_runner,
+        now_ts=1798632000.0,
+        retry_delay_s=0.0,
+    )
+    raw = _to_bytes(status)
+    validated = schema_mod.validate_status_bytes(raw, w4_enabled=False)
+    assert validated["schema_version"] == 1
+    assert set(validated["units"].keys()) == schema_mod.EXPECTED_UNIT_KEYS
+
+
+def test_schema_valid_minimal_and_w4() -> None:
+    s0 = _sample_status(w4=False)
+    assert schema_mod.validate_status_bytes(_to_bytes(s0), w4_enabled=False)["schema_version"] == 1
+    with pytest.raises(schema_mod.ValidationError) as exc:
+        schema_mod.validate_status_bytes(_to_bytes(s0), w4_enabled=True)
+    assert exc.value.code == "status_schema_invalid"
+    assert exc.value.reason == "hashes_missing_w4_category"
+
+    s4 = _sample_status(w4=True)
+    assert schema_mod.validate_status_bytes(_to_bytes(s4), w4_enabled=True)["schema_version"] == 1
+
+
+def test_schema_oversize_exact_boundary() -> None:
+    raw_over = b"{" + (b" " * schema_mod.STATUS_MAX_BYTES) + b"}"
+    assert len(raw_over) > schema_mod.STATUS_MAX_BYTES
+    with pytest.raises(schema_mod.ValidationError) as exc:
+        schema_mod.validate_status_bytes(raw_over)
+    assert exc.value.code == "status_oversize"
+
+
+@pytest.mark.parametrize(
+    "raw,expected_reason",
+    [
+        (b"", "empty_payload"),
+        (b"\xff\xfe", "non_utf8"),
+        (b"[]", "root_not_object"),
+        (b'{"a":1,"a":2}', "duplicate_key"),
+        (b'{"a":NaN}', "non_finite_number"),
+        (b'{"a":Infinity}', "non_finite_number"),
+        (b'{"a":1} trailing', "malformed_json"),
+    ],
+)
+def test_strict_json_rejections(raw: bytes, expected_reason: str) -> None:
+    with pytest.raises(schema_mod.ValidationError) as exc:
+        schema_mod.validate_status_bytes(raw)
+    assert exc.value.code == "status_schema_invalid"
+    assert exc.value.reason == expected_reason
+
+
+def test_schema_rejects_booleans_as_ints_and_bad_fields() -> None:
+    bad_cases: list[tuple[str, Any]] = []
+
+    s = _sample_status()
+    s["schema_version"] = True
+    bad_cases.append(("schema_version", s))
+
+    s = _sample_status()
+    s["uptime_s"] = True
+    bad_cases.append(("uptime_s", s))
+
+    s = _sample_status()
+    s["generated_at"] = "2026-02-31T00:00:00Z"  # invalid calendar date
+    bad_cases.append(("generated_at", s))
+
+    s = _sample_status()
+    s["units"]["stfront"]["restarts"] = True
+    bad_cases.append(("unit_restarts_range", s))
+
+    s = _sample_status()
+    s["units"]["stfront"]["restarts"] = schema_mod.MAX_NRESTARTS + 1
+    bad_cases.append(("unit_restarts_range", s))
+
+    s = _sample_status()
+    del s["units"]["gatehouse-watcher"]
+    bad_cases.append(("units_keys", s))
+
+    s = _sample_status()
+    s["gpus"] = list(reversed(s["gpus"]))  # unsorted slots
+    bad_cases.append(("gpu_slots_order", s))
+
+    s = _sample_status()
+    s["extra_key"] = 1
+    bad_cases.append(("top_level_keys", s))
+
+    s = _sample_status()
+    s["hashes"]["categories"]["p_egress_live"] = "Z" * 64
+    bad_cases.append(("hashes_digest_format", s))
+
+    for expected_reason, payload in bad_cases:
+        with pytest.raises(schema_mod.ValidationError) as exc:
+            schema_mod.validate_status_bytes(_to_bytes(payload))
+        assert exc.value.code == "status_schema_invalid"
+        assert exc.value.reason == expected_reason
+
+
+def test_freshness_boundaries() -> None:
+    gen = "2026-12-30T12:00:00Z"
+    s = _sample_status(generated_at=gen)
+    base = datetime.datetime(2026, 12, 30, 12, 0, 0, tzinfo=datetime.UTC)
+
+    assert schema_mod.check_freshness(s, now=base + datetime.timedelta(seconds=900)) == 900
+    assert schema_mod.check_freshness(s, now=base - datetime.timedelta(seconds=60)) == -60
+
+    with pytest.raises(schema_mod.ValidationError) as exc_old:
+        schema_mod.check_freshness(s, now=base + datetime.timedelta(seconds=901))
+    assert exc_old.value.code == "status_stale"
+    assert exc_old.value.reason == "too_old"
+
+    with pytest.raises(schema_mod.ValidationError) as exc_fut:
+        schema_mod.check_freshness(s, now=base - datetime.timedelta(seconds=61))
+    assert exc_fut.value.code == "status_stale"
+    assert exc_fut.value.reason == "future_skew"
+
+
+# --- 2. Pull execution, streaming cap, timeout, history, liveness tests --------------------------
+
+
+def test_pull_cycle_ok_history_and_30d_pruning(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    now = datetime.datetime(2026, 12, 30, 12, 5, 0, tzinfo=datetime.UTC)
+    payload_file = tmp_path / "payload.json"
+    payload_file.write_bytes(_to_bytes(_sample_status("2026-12-30T12:00:00Z")))
+    fake_ssh = _make_fake_ssh(tmp_path, f"cat {payload_file}")
+    cfg_path = _write_config(tmp_path)
+    data_dir = tmp_path / "data"
+    hist_dir = data_dir / "history"
+    hist_dir.mkdir(parents=True)
+
+    # Plant one 31-day-old file (should prune), one 5-day-old file (keep), and one unrelated file (keep).
+    old_snap = hist_dir / "20261128T000000Z.json"
+    recent_snap = hist_dir / "20261225T000000Z.json"
+    other_file = hist_dir / "keep_me.txt"
+    old_snap.write_text("{}\n", encoding="ascii")
+    recent_snap.write_text("{}\n", encoding="ascii")
+    other_file.write_text("x\n", encoding="ascii")
+
+    # Plant a leftover temp file to verify random-suffix atomic writes never fail on it.
+    (data_dir / ".pull_state.json.tmp").write_text("stale", encoding="ascii")
+
+    rc = pull_mod.run_pull_cycle(
+        config_path=cfg_path,
+        data_dir=data_dir,
+        ssh_bin=fake_ssh,
+        now=now,
+        require_root_config=False,
+    )
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "EVENT=pull_ok" in err
+    assert "status_age_s=300" in err
+    assert "history_pruned=1" in err
+
+    assert not old_snap.exists()
+    assert recent_snap.exists()
+    assert other_file.exists()
+
+    new_snap = hist_dir / "20261230T120500Z.json"
+    assert new_snap.exists()
+    assert stat.S_IMODE(new_snap.stat().st_mode) == 0o600
+
+    state = json.loads((data_dir / "pull_state.json").read_text(encoding="ascii"))
+    assert state["last_accepted_pull_at"] == "2026-12-30T12:05:00Z"
+    assert state["last_result"] == "ok"
+    assert state["pull_missed_open"] is False
+
+
+def test_pull_cycle_streaming_oversize_aborts_without_leaking_stderr(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_ssh = _make_fake_ssh(
+        tmp_path,
+        "echo 'SECRET_INJECTION_PROMPT_FROM_REMOTE' >&2\n"
+        "python3 -c 'import sys; sys.stdout.buffer.write(b\"A\" * 100000)'",
+    )
+    cfg_path = _write_config(tmp_path)
+    data_dir = tmp_path / "data"
+    now = datetime.datetime(2026, 12, 30, 12, 0, 0, tzinfo=datetime.UTC)
+
+    rc = pull_mod.run_pull_cycle(
+        config_path=cfg_path,
+        data_dir=data_dir,
+        ssh_bin=fake_ssh,
+        now=now,
+        require_root_config=False,
+    )
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "ALERT: status_oversize reason=stream_exceeded_cap" in err
+    assert "SECRET_INJECTION_PROMPT_FROM_REMOTE" not in err
+
+
+def test_pull_cycle_in_process_ssh_timeout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """W-C3: A pull that hangs after SSH login times out in-process and still writes pull_state."""
+    fake_ssh = _make_fake_ssh(tmp_path, "sleep 10")
+    cfg_path = _write_config(tmp_path, timeout_s=1)
+    data_dir = tmp_path / "data"
+    now = datetime.datetime(2026, 12, 30, 12, 0, 0, tzinfo=datetime.UTC)
+
+    rc = pull_mod.run_pull_cycle(
+        config_path=cfg_path,
+        data_dir=data_dir,
+        ssh_bin=fake_ssh,
+        now=now,
+        require_root_config=False,
+    )
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "ALERT: ssh_timeout" in err
+    state = json.loads((data_dir / "pull_state.json").read_text(encoding="ascii"))
+    assert state["last_result"] == "ssh_timeout"
+
+
+def test_pull_missed_via_liveness_when_pull_stopped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """W-C3: gs-watch-liveness detects pull_missed >= 60 min even when pull job is stopped."""
+    cfg_path = _write_config(tmp_path, threshold_s=3600)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    (data_dir / "pull_state.json").write_text(
+        json.dumps(
+            {
+                "first_started_at": "2026-12-30T10:00:00Z",
+                "last_accepted_pull_at": "2026-12-30T10:30:00Z",
+                "last_pull_attempt_at": "2026-12-30T10:30:00Z",
+                "last_result": "ok",
+                "pull_missed_open": False,
+            }
+        ),
+        encoding="ascii",
+    )
+
+    # 59 min later -> still OK
+    rc_ok = liveness_mod.run_liveness_check(
+        config_path=cfg_path,
+        data_dir=data_dir,
+        now=datetime.datetime(2026, 12, 30, 11, 29, 0, tzinfo=datetime.UTC),
+        require_root_config=False,
+    )
+    assert rc_ok == 0
+    assert "EVENT=liveness_ok" in capsys.readouterr().err
+
+    # 65 min later -> ALERT: pull_missed
+    rc_miss = liveness_mod.run_liveness_check(
+        config_path=cfg_path,
+        data_dir=data_dir,
+        now=datetime.datetime(2026, 12, 30, 11, 35, 0, tzinfo=datetime.UTC),
+        require_root_config=False,
+    )
+    assert rc_miss == 1
+    assert "ALERT: pull_missed age_min=65" in capsys.readouterr().err
+    # Liveness must never create latches.json or state.json.
+    assert not (data_dir / "latches.json").exists()
+    assert not (data_dir / "state.json").exists()
+
+
+def test_w2_install_script_bash_syntax() -> None:
+    proc = subprocess.run(
+        ["bash", "-n", str(W2_DIR / "w2_install.sh")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr

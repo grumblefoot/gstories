@@ -1,0 +1,490 @@
+#!/usr/bin/python3 -IB
+"""15-minute AMDServer status puller for gs-watch (SPEC.md v0.11 W-R1, W-R3, W-R8).
+
+Pulls `status` from `gsmon@<amdserver>` over SSH with a 20 s in-process timeout and streaming
+16 KB hard cap, validates strict v1 schema and freshness, atomically stores 30-day history,
+updates pull_state.json, and logs fixed-word alerts (including pull_missed; wired to ntfy in W3).
+
+Pure Python 3 standard library. Never logs remote stderr, exception text, or offending tokens.
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import re
+import secrets
+import select
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+# Isolated mode (-I) omits script dir from sys.path; add our own root-owned directory explicitly.
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from schema import (  # noqa: E402
+    EXPECTED_UNIT_KEYS,
+    STATUS_MAX_BYTES,
+    ValidationError,
+    check_freshness,
+    loads_strict_json,
+    parse_utc,
+    validate_status_bytes,
+)
+
+DEFAULT_CONFIG_PATH = Path("/etc/gs-watch/config.json")
+DEFAULT_DATA_DIR = Path("/var/lib/gs-watch/data")
+DEFAULT_SSH_BIN = "/usr/bin/ssh"
+
+CONFIG_MAX_BYTES = 8192
+STATE_MAX_BYTES = 4096
+HISTORY_FILE_RE = re.compile(r"^[0-9]{8}T[0-9]{6}Z\.json\Z")
+HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.:-]{0,63}\Z")
+
+CONFIG_KEYS = frozenset(
+    {
+        "amdserver_host",
+        "ssh_user",
+        "ssh_port",
+        "ssh_key_path",
+        "known_hosts_path",
+        "ssh_timeout_s",
+        "pull_missed_threshold_s",
+        "history_retention_days",
+        "w4_enabled",
+        "required_units",
+    }
+)
+
+
+def format_utc(dt: datetime.datetime | None = None) -> str:
+    moment = datetime.datetime.now(datetime.UTC) if dt is None else dt
+    return moment.astimezone(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def read_regular_capped(
+    path: Path,
+    *,
+    max_bytes: int,
+    require_root_owner: bool = False,
+) -> bytes:
+    """Open with O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, verify S_ISREG, enforce cap."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    fd = os.open(str(path), flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValidationError("config_invalid", "not_regular_file")
+        if require_root_owner:
+            if st.st_uid != 0 or (st.st_mode & 0o022) != 0:
+                raise ValidationError("config_invalid", "bad_permissions")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValidationError("config_invalid", "oversize")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def atomic_write_bytes(path: Path, data: bytes, *, mode: int = 0o600) -> None:
+    """Contract v1.0 atomic write: random suffix, O_CREAT|O_EXCL|O_NOFOLLOW, fsync, rename."""
+    parent = path.parent
+    tmp_path = parent / f".{path.name}.{secrets.token_hex(8)}.tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = os.open(str(tmp_path), flags, mode)
+    try:
+        os.fchmod(fd, mode)
+        view = memoryview(data)
+        written = 0
+        while written < len(view):
+            n = os.write(fd, view[written:])
+            if n <= 0:
+                raise OSError("short_write")
+            written += n
+        os.fsync(fd)
+    except Exception:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            os.unlink(str(tmp_path))
+        except OSError:
+            pass
+        raise
+    os.close(fd)
+    try:
+        os.replace(str(tmp_path), str(path))
+    except Exception:
+        try:
+            os.unlink(str(tmp_path))
+        except OSError:
+            pass
+        raise
+    dir_fd = os.open(str(parent), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+
+
+def load_config(path: Path, *, require_root_owner: bool = True) -> dict[str, Any]:
+    raw = read_regular_capped(
+        path, max_bytes=CONFIG_MAX_BYTES, require_root_owner=require_root_owner
+    )
+    cfg = loads_strict_json(raw, max_bytes=CONFIG_MAX_BYTES, oversize_code="config_invalid")
+    if frozenset(cfg.keys()) != CONFIG_KEYS:
+        raise ValidationError("config_invalid", "config_keys")
+    host = cfg["amdserver_host"]
+    if not isinstance(host, str) or not HOST_RE.match(host):
+        raise ValidationError("config_invalid", "amdserver_host")
+    if cfg["ssh_user"] != "gsmon":
+        raise ValidationError("config_invalid", "ssh_user")
+    port = cfg["ssh_port"]
+    if not (isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535):
+        raise ValidationError("config_invalid", "ssh_port")
+    for k in ("ssh_key_path", "known_hosts_path"):
+        v = cfg[k]
+        if not isinstance(v, str) or not v.startswith("/") or "\n" in v or "\0" in v:
+            raise ValidationError("config_invalid", k)
+    timeout_s = cfg["ssh_timeout_s"]
+    if not (isinstance(timeout_s, int) and not isinstance(timeout_s, bool) and 1 <= timeout_s <= 30):
+        raise ValidationError("config_invalid", "ssh_timeout_s")
+    missed_s = cfg["pull_missed_threshold_s"]
+    if not (isinstance(missed_s, int) and not isinstance(missed_s, bool) and 60 <= missed_s <= 86400):
+        raise ValidationError("config_invalid", "pull_missed_threshold_s")
+    ret_days = cfg["history_retention_days"]
+    if not (isinstance(ret_days, int) and not isinstance(ret_days, bool) and 1 <= ret_days <= 365):
+        raise ValidationError("config_invalid", "history_retention_days")
+    if not isinstance(cfg["w4_enabled"], bool):
+        raise ValidationError("config_invalid", "w4_enabled")
+    req_units = cfg["required_units"]
+    if not isinstance(req_units, list) or not all(
+        isinstance(u, str) and u in EXPECTED_UNIT_KEYS for u in req_units
+    ):
+        raise ValidationError("config_invalid", "required_units")
+    return cfg
+
+
+def build_ssh_argv(cfg: dict[str, Any], *, ssh_bin: str = DEFAULT_SSH_BIN) -> list[str]:
+    return [
+        ssh_bin,
+        "-i",
+        cfg["ssh_key_path"],
+        "-p",
+        str(cfg["ssh_port"]),
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "IdentitiesOnly=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        f"UserKnownHostsFile={cfg['known_hosts_path']}",
+        "-o",
+        "GlobalKnownHostsFile=/dev/null",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ForwardX11=no",
+        "-o",
+        "RequestTTY=no",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
+        "ServerAliveInterval=5",
+        "-o",
+        "ServerAliveCountMax=3",
+        "--",
+        f"{cfg['ssh_user']}@{cfg['amdserver_host']}",
+        "status",
+    ]
+
+
+def run_ssh_pull(
+    cfg: dict[str, Any],
+    *,
+    ssh_bin: str = DEFAULT_SSH_BIN,
+    max_bytes: int = STATUS_MAX_BYTES,
+) -> bytes:
+    """Execute SSH pull with streaming byte cap and hard in-process timeout.
+
+    Remote stderr goes to DEVNULL so untrusted remote messages never enter logs (E-D4).
+    """
+    argv = build_ssh_argv(cfg, ssh_bin=ssh_bin)
+    timeout_s = float(cfg["ssh_timeout_s"])
+    deadline = time.monotonic() + timeout_s
+    env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+
+    proc = subprocess.Popen(
+        argv,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=env,
+        close_fds=True,
+    )
+    assert proc.stdout is not None
+    fd = proc.stdout.fileno()
+    os.set_blocking(fd, False)
+
+    chunks: list[bytes] = []
+    total = 0
+    oversize = False
+    timed_out = False
+
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            ready, _, _ = select.select([fd], [], [], min(remaining, 0.5))
+            if not ready:
+                if proc.poll() is not None:
+                    # Drain any remaining buffered bytes after exit.
+                    while True:
+                        try:
+                            chunk = os.read(fd, 4096)
+                        except BlockingIOError:
+                            break
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        if total > max_bytes:
+                            oversize = True
+                            break
+                        chunks.append(chunk)
+                    break
+                continue
+            try:
+                chunk = os.read(fd, 4096)
+            except BlockingIOError:
+                continue
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                oversize = True
+                break
+            chunks.append(chunk)
+
+        if timed_out or oversize:
+            proc.kill()
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                pass
+            if oversize:
+                raise ValidationError("status_oversize", "stream_exceeded_cap")
+            raise ValidationError("ssh_timeout", "in_process_timeout")
+
+        remaining = max(0.1, deadline - time.monotonic())
+        try:
+            rc = proc.wait(timeout=remaining)
+        except subprocess.TimeoutExpired as exc:
+            proc.kill()
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                pass
+            raise ValidationError("ssh_timeout", "exit_wait_timeout") from exc
+    finally:
+        try:
+            proc.stdout.close()
+        except OSError:
+            pass
+
+    if rc != 0:
+        raise ValidationError("ssh_failed", "nonzero_exit")
+    return b"".join(chunks)
+
+
+def load_pull_state(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        raw = read_regular_capped(path, max_bytes=STATE_MAX_BYTES, require_root_owner=False)
+        data = loads_strict_json(raw, max_bytes=STATE_MAX_BYTES, oversize_code="state_invalid")
+        return data
+    except (OSError, ValidationError):
+        return {}
+
+
+def prune_history(history_dir: Path, *, now: datetime.datetime, retention_days: int) -> int:
+    cutoff = now - datetime.timedelta(days=retention_days)
+    pruned = 0
+    try:
+        entries = list(os.scandir(str(history_dir)))
+    except OSError:
+        return 0
+    for entry in entries:
+        if not HISTORY_FILE_RE.match(entry.name):
+            continue
+        try:
+            st = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        ts_str = entry.name[:-5]  # YYYYMMDDTHHMMSSZ
+        try:
+            file_dt = datetime.datetime.strptime(ts_str, "%Y%m%dT%H%M%SZ").replace(
+                tzinfo=datetime.UTC
+            )
+        except ValueError:
+            continue
+        if file_dt < cutoff:
+            try:
+                os.unlink(entry.path)
+                pruned += 1
+            except OSError:
+                pass
+    return pruned
+
+
+def check_pull_missed(
+    state: dict[str, Any],
+    *,
+    now: datetime.datetime,
+    threshold_s: int,
+) -> int | None:
+    """Return missed age in minutes if >= threshold_s since last accepted pull, else None."""
+    ref_str = state.get("last_accepted_pull_at") or state.get("first_started_at")
+    ref_dt = parse_utc(ref_str)
+    if ref_dt is None:
+        return None
+    age_s = int((now - ref_dt).total_seconds())
+    if age_s >= threshold_s:
+        return max(0, age_s // 60)
+    return None
+
+
+def log_line(msg: str) -> None:
+    sys.stderr.write(msg + "\n")
+    sys.stderr.flush()
+
+
+def run_pull_cycle(
+    *,
+    config_path: Path = DEFAULT_CONFIG_PATH,
+    data_dir: Path = DEFAULT_DATA_DIR,
+    ssh_bin: str = DEFAULT_SSH_BIN,
+    now: datetime.datetime | None = None,
+    require_root_config: bool = True,
+) -> int:
+    now_dt = datetime.datetime.now(datetime.UTC) if now is None else now
+    now_utc = format_utc(now_dt)
+
+    try:
+        cfg = load_config(config_path, require_root_owner=require_root_config)
+    except (OSError, ValidationError) as exc:
+        reason = exc.reason if isinstance(exc, ValidationError) else "io_error"
+        log_line(f"ALERT: config_invalid reason={reason}")
+        return 2
+
+    state_path = data_dir / "pull_state.json"
+    history_dir = data_dir / "history"
+    history_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    state = load_pull_state(state_path)
+    if parse_utc(state.get("first_started_at")) is None:
+        state["first_started_at"] = now_utc
+    state["last_pull_attempt_at"] = now_utc
+
+    try:
+        raw = run_ssh_pull(cfg, ssh_bin=ssh_bin)
+        status = validate_status_bytes(raw, w4_enabled=cfg["w4_enabled"])
+        age_s = check_freshness(status, now=now_dt)
+    except ValidationError as exc:
+        state["last_result"] = exc.code
+        state["last_reason"] = exc.reason
+        missed_min = check_pull_missed(
+            state, now=now_dt, threshold_s=cfg["pull_missed_threshold_s"]
+        )
+        state["pull_missed_open"] = missed_min is not None
+        try:
+            atomic_write_bytes(
+                state_path,
+                (json.dumps(state, separators=(",", ":"), sort_keys=True) + "\n").encode("ascii"),
+                mode=0o600,
+            )
+        except OSError:
+            log_line("ALERT: pull_state_write_failed")
+        log_line(f"ALERT: {exc.code} reason={exc.reason}")
+        if missed_min is not None:
+            log_line(f"ALERT: pull_missed age_min={missed_min}")
+        return 1
+
+    # Accepted fresh, valid snapshot
+    snap_name = now_dt.astimezone(datetime.UTC).strftime("%Y%m%dT%H%M%SZ") + ".json"
+    snap_bytes = (json.dumps(status, separators=(",", ":"), sort_keys=False) + "\n").encode("ascii")
+    try:
+        atomic_write_bytes(history_dir / snap_name, snap_bytes, mode=0o600)
+    except OSError:
+        log_line("ALERT: history_write_failed")
+
+    pruned = prune_history(history_dir, now=now_dt, retention_days=cfg["history_retention_days"])
+
+    was_missed = bool(state.get("pull_missed_open"))
+    state["last_accepted_pull_at"] = now_utc
+    state["last_status_generated_at"] = status["generated_at"]
+    state["last_result"] = "ok"
+    state["last_reason"] = "ok"
+    state["pull_missed_open"] = False
+    try:
+        atomic_write_bytes(
+            state_path,
+            (json.dumps(state, separators=(",", ":"), sort_keys=True) + "\n").encode("ascii"),
+            mode=0o600,
+        )
+    except OSError:
+        log_line("ALERT: pull_state_write_failed")
+
+    if was_missed:
+        log_line("RESOLVED: pull_missed")
+    log_line(
+        f"EVENT=pull_ok bytes={len(raw)} status_age_s={age_s} history_pruned={pruned}"
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if args == ["--self-test"]:
+        # Verify schema module loads and rejects empty input cleanly.
+        try:
+            validate_status_bytes(b"")
+            return 1
+        except ValidationError as exc:
+            if exc.code == "status_schema_invalid":
+                log_line("EVENT=self_test_ok")
+                return 0
+            return 1
+    if args:
+        log_line("ALERT: invalid_args")
+        return 64
+    return run_pull_cycle()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
