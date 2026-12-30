@@ -1,59 +1,68 @@
-# Gatehouse hand-off, 2026-12-28
+# Gatehouse hand-off, 2026-12-29
 
-For the next elephant chat. Nothing is built. **The owner has not yet given the go to build.**
+For the next elephant chat. **Slices 0–8 are built, tested, D6-reviewed (`VERDICT: LGTM`), and committed.** Nothing has been deployed onto AMDServer or pushed.
 
 ## Where things stand
 
-- [SPEC.md](SPEC.md) 0.6 and the first build brief, [briefs/00_contract.md](briefs/00_contract.md), are
-  final. Gemini and Hermes both gave LGTM on the brief and spec 0.5 in round 8. Spec 0.6 adds two owner
-  decisions, Gmail only and kinds of user; the brief is unchanged.
-- The home page [mock-up](mockup/index.html) is agreed. In the real thing the SPM key steps open as
-  separate confirm pages served by `front`, not as pop-ups on the home page.
+- [SPEC.md](SPEC.md) is at **0.7** (updated per [castle_layers.md](../docs/plans/drafts/castle_layers.md): basic user = SPM key only; SillyTavern and Personal Agent = privileged services).
+- [CONTRACT.md](CONTRACT.md) is **frozen at v1.0** with [contract/examples.json](contract/examples.json) (all 6 round-8 reviewer notes incorporated).
+- All implementation slices (**Slices 1–8**) are built under `src/gatehouse/`, `deploy/`, and `tests/`, packaged via [pyproject.toml](pyproject.toml).
+- Full test suite passes in air-gapped `goldfish-test`: **`1,629 passed`** (`-W error`, 0 failures, 0 skipped), and `bash -n deploy/gatehouse-install.sh` passes.
+- Every slice passed an independent cross-family D6 review (`VERDICT: LGTM`).
 
 ## The main design point
 
 `home` talks to the internet, so assume it can be hacked. It can tell `front` one thing only: "Google
-verified this person". `front` holds the sessions and serves the passkey and key pages itself, on
-its own web origin (port 8446 in plan E7b). Rounds 1 and 2 of the review explain why.
+verified this person". `front` holds the sessions and serves the passkey and SPM key confirm pages
+itself, on its own web origin (port 8446 in plan E7b). Basic users receive an SPM key only (zero
+service doors on the home page); SillyTavern and Personal Agent are privileged services.
 
-## Next steps
+## Build & D6 review record
 
-1. Owner's go for slice 0. It produces text and sample data only.
-2. `personal-agent.service` is stopped and disabled as of 2026-12-28 (start manually only when needed) so local Hermes / Gufo runs have the memory clear.
-3. Run the brief with `goldfish-build`, giving it the notes below as well, or check them in its result.
-4. One reviewer checks `CONTRACT.md` (plan D, D6). The owner freezes it. Then write the brief for slice 1.
+| Step | `jj` change | Deliverables | Tests | D6 review |
+| :--- | :--- | :--- | ---: | :--- |
+| Spec 0.7 | `yoqwltlt` | `SPEC.md` 0.7 (basic vs privileged user split) | — | — |
+| Slice 0 | `wrnxyvuz` | Frozen `CONTRACT.md` v1.0, `contract/examples.json` | — | [gatehouse_slice0_contract_r3_gemini.md](../docs/audits/gatehouse_slice0_contract_r3_gemini.md) (`LGTM`) |
+| Slice 1 | `uwylkyzz` | Sign-in, whitelist, append-only `google_ids`, home events (`GH-C1`, `C2`, `C13`, `C14`) | 448 | [gatehouse_slice1_code_review_gemini.md](../docs/audits/gatehouse_slice1_code_review_gemini.md) (`LGTM`) |
+| Slice 2 | `mopwnzmz` | Front sessions, refusals, session API (`GH-C3`, `C4`, `C13`) | +274 | [gatehouse_slice2_code_review_gemini.md](../docs/audits/gatehouse_slice2_code_review_gemini.md) (`LGTM`) |
+| Slice 3 | `yqktmmqz` | Framing, device binding, rate limits, `AF_UNIX` `home_channel`, `front_server` core (`GH-C4`, `C8–C10`, `C13`, `C15`) | +191 | [gatehouse_slice3_code_review_gemini.md](../docs/audits/gatehouse_slice3_code_review_gemini.md) (`LGTM`) |
+| Slice 4 | `qktvpvll` | WebAuthn passkeys, CBOR parser, confirm-site flow, passkey admin (`GH-C19`, `C13`) | +254 | [gatehouse_slice4_code_review_gemini.md](../docs/audits/gatehouse_slice4_code_review_gemini.md) (`LGTM`) |
+| Slice 5 | `noqqzylp` | SPM key lifecycle & routes + `front_server`/`confirm_site` integration (`GH-C11`, `C8`/`C10`/`C14`/`C15` key paths, `C13`) | +182 | [gatehouse_slice5_code_review_gemini.md](../docs/audits/gatehouse_slice5_code_review_gemini.md) (`LGTM`) |
+| Slice 6 | `pktsqokn` | Home page & Unix-socket `home_server`, basic-user zero-doors layout (`GH-C6`, `C7`, `C13`) | +116 | [gatehouse_slice6_code_review_gemini.md](../docs/audits/gatehouse_slice6_code_review_gemini.md) (`LGTM`) |
+| Slice 7 | `ytmmonxk` | Offline log watcher & collector; zero network imports in `watcher.py` (`GH-C16`, `C13`) | +128 | [gatehouse_slice7_code_review_gemini.md](../docs/audits/gatehouse_slice7_code_review_gemini.md) (`LGTM`) |
+| Slice 8 | `wxnoqppl` | `pyproject.toml`, CLI entrypoints (`home_main`, `front_main`, `watcher_main`), systemd units, installer, E2E TLS + `AF_UNIX` suite (`GH-C5` simulated, `C17`, `C18`, `C13`) | +36 | [gatehouse_slice8_code_review_gemini.md](../docs/audits/gatehouse_slice8_code_review_gemini.md) (`LGTM`) |
 
-Before anything goes onto AMDServer:
+*(Pre-build spec and Slice 0 brief review history: `../docs/audits/gatehouse_spec_review_*.md` and `../docs/audits/gatehouse_slice0_r1..r8_*.md`.)*
 
-- P7 is corrected (2026-12-28): aiserver keeps SSH and 8443. The owner still has to run its firewall script and
-  set the tailnet policy.
+## How to re-verify locally
+
+From the repo root (`/home/osmon/Desktop/Experiments/gstories`):
+
+```bash
+goldfish-test --cwd /home/osmon/Desktop/Experiments/gstories -- bash -n gatehouse/deploy/gatehouse-install.sh
+goldfish-test --cwd /home/osmon/Desktop/Experiments/gstories -- env PYTHONPATH=gatehouse/src .venv/bin/python -m pytest -p no:cacheprovider -W error gatehouse/tests/ -q
+```
+
+## Notes and open items before AMDServer deployment (step G1)
+
+**Deployment notes from the build (approved in D6):**
+
+1. **Port `:443` vs `:8443`:** [deploy/gatehouse-front.service](deploy/gatehouse-front.service) defaults to empty `CapabilityBoundingSet=` / `AmbientCapabilities=` (`:8443`). Binding `:443` directly requires uncommenting `CAP_NET_BIND_SERVICE` as noted in the unit file.
+2. **Socket directory permissions:** `/run/gatehouse` is provisioned as `0750 gh-home:gh-channel` so `home` creates `home.sock` itself for `SO_PEERCRED` peer checks.
+3. **TLS cert renewal:** `LoadCredential=` snapshots the cert/key at service start, so certificate renewal must restart `gatehouse-front.service`.
+
+**Host-level checks remaining on AMDServer:**
+
+- **GH-C5** in a real browser (cross-origin cookie/session check).
+- **GH-C12** egress and service-account isolation on host.
+- `chattr +a` on `google_ids.jsonl` on the target filesystem.
+- **GH-C18** external port scan after startup.
+
+**Pre-rollout prerequisites (carried over from plan E7b):**
+
+- P7 is corrected (2026-12-28): aiserver keeps SSH and 8443. The owner still has to run its firewall script and set the tailnet policy.
 - Ports open one step at a time (plan E7b 3.6) and every change is recorded the same day (plan E7b 6).
-- The owner makes a sign-in client for Gatehouse in their Google Cloud account.
-- Decide how alerts reach the owner (before slice 7).
+- The owner creates a Google Cloud OAuth sign-in client for Gatehouse.
+- Decide how watcher alerts reach the owner from `aiserver`.
 
 Moving Personal Agent is a separate task with its own hand-off, in the Personal Agent repo.
-
-## Reviewers' notes for `CONTRACT.md` (round 8, none blocking)
-
-1. A passing Google failure during `/auth/callback` is a 403 from `home`, not `home_reply_invalid`.
-2. Reject extra attributes on the attempt cookie (`Domain`, `Expires`); fix its value's characters and length.
-3. Give the exact API key header: `Authorization: Bearer <key>`.
-4. `front` sends the body length it counted; a `Content-Length` from `home` that differs is `home_reply_invalid`.
-5. `front` writes an alerting event when it stores a waiting passkey; approval is the owner's tool's event.
-6. State that checking a key takes the same time whether or not it exists (GH-R17).
-
-## Review record
-
-Eight rounds, `../docs/audits/gatehouse_slice0_r<round>_<reviewer>.md`, brief
-`../docs/audits/gatehouse_slice0_review_brief.md`.
-
-| Round | Gemini | Hermes | Main change |
-|---|---|---|---|
-| 1 | changes, 2 blocking | ran out of time | `home` could swap in its own passkey or pass a tap to another device: `front` now serves those pages |
-| 2 | changes | changes | Device ids, key ids, accepted limits |
-| 3 | LGTM | changes | The two service ports described |
-| 4 | changes | changes, 1 blocking | A new exemption let guessing go uncounted |
-| 5 | changes | changes | Exact table of replies `front` accepts; limits on passkey tries |
-| 6 | LGTM | changes | The "chats are logged" notice is always on the home page |
-| 7 | changes | changes | Query strings; who makes the device key |
-| 8 | **LGTM** | **LGTM** | none |
