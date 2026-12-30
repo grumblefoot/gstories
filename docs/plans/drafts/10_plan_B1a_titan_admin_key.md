@@ -1,8 +1,8 @@
 # Increment B1a: AMDServer's admin key on the owner's Titan key
 
 DRAFT 0.4, 2026-12-29. Owner's decision (seed 0.8, question 5): with one castle, the castle admin
-key moves onto the owner's Titan key instead of splitting Nobility into three accounts. Not built;
-needs the owner's go and one review (plan D, D6). 0.3 answers review round 1
+key moves onto the owner's Titan key instead of splitting Nobility into three accounts. **Built
+2026-12-29** on the owner's go (record in section 7). 0.3 answers review round 1
 (`docs/audits/b1a_0.2_review_gemini.md`, findings 1–8); 0.4 applies round 2's three nits
 (`docs/audits/b1a_0.3_review_gemini.md`, LGTM with nits).
 
@@ -16,7 +16,7 @@ so no agent can start admin work unless the owner is there and touches the key.
 
 ## 2. What changes
 
-- **Two new SSH keys of type `ed25519-sk`, one per Titan (main and backup, plan D step 3).** The
+- **Two new SSH keys of type `ecdsa-sk` (as built: the Titans refused `ed25519-sk`), one per Titan (main and backup, plan D step 3).** The
   private half never leaves the Titan; the file on aiserver (`~/.ssh/amdserver_titan1` and
   `_titan2`) is only a handle and is useless without the physical key. Touch required on every
   signature (OpenSSH's default for `-sk` keys). If a Titan turns out to be U2F-only and refuses
@@ -56,8 +56,8 @@ route (from the separate `osmonadmin` login, seed section 5).
    session active: Fedora gives the security key to the user at the active local desktop). Plug in
    the main Titan for the first command, the backup for the second; each needs a touch:
    ```
-   ssh-keygen -t ed25519-sk -O application=ssh:amdserver -C amdserver-admin-titan1 -f ~/.ssh/amdserver_titan1 -N ''
-   ssh-keygen -t ed25519-sk -O application=ssh:amdserver -C amdserver-admin-titan2 -f ~/.ssh/amdserver_titan2 -N ''
+   ssh-keygen -t ecdsa-sk -O application=ssh:amdserver -C amdserver-admin-titan1 -f ~/.ssh/amdserver_titan1 -N ''
+   ssh-keygen -t ecdsa-sk -O application=ssh:amdserver -C amdserver-admin-titan2 -f ~/.ssh/amdserver_titan2 -N ''
    ```
 2. **A**, with the old key (its last use):
    - back up AMDServer's `~amdserveradmin/.ssh/authorized_keys` to `authorized_keys.pre-b1a`;
@@ -144,3 +144,27 @@ route (from the separate `osmonadmin` login, seed section 5).
    `-O verify-required`, same steps).
 2. Window: 30 idle minutes for now. Long jobs such as updates may need a longer window later; that
    is a one-line change to `ControlPersist`.
+
+## 7. Build record (2026-12-29)
+
+- **Step 1:** `ed25519-sk` failed on the Titan ("requested feature not supported"), so both keys are
+  `ecdsa-sk` (`sk-ecdsa-sha2-nistp256@openssh.com`). Keygen asked for the Titans' FIDO2 PIN (already
+  set); logins ask only for a touch. titan1 `SHA256:rfp2eNxES/a2sfARil82yTNENID93E5Jm1c7zTP8tGM`,
+  titan2 `SHA256:q83gEIFOy+wHTLhojkoDSWkM5+xa+ov0vfuGm3wCiGk`. aiserver: Fedora 45, OpenSSH 10.6p1.
+- **Step 2:** `authorized_keys` held **two** old lines, not one: the test-phase key and
+  `elija-antigravity` (added 2026-12-16 18:53, used 56 times that evening from another LAN PC, never
+  since; private key not on aiserver; the firewall already limits 22/9090 to aiserver). Both kept
+  until step 5. root: no `authorized_keys`. Backup sha256 `9dfdb12c…96af`.
+- **Step 3:** `~/.ssh/config` did not exist; created with only the `Host amdserver` block (0600);
+  `~/.ssh/cm` 0700.
+- **Step 4:** all pass (each Titan alone; none denied; window reuse, `-O exit`, asks again).
+- **Step 5:** with the owner's lifeline open, the file was rebuilt from the two Titan lines only
+  (written to a temp file, count checked, moved). Old key refused; `sshd -T` password,
+  kbd-interactive and root login off; label `ssh_home_t`; only the lifeline connected.
+- **Step 6:** break-glass copy in `/root/break-glass/` (0700, hashes match); `ssh-add -L` empty;
+  `~/.ssh/amdserver_test*` deleted from `osmon`.
+- **Follow-ups:** after 2027-01-05 delete `/root/break-glass/` (aiserver) and
+  `authorized_keys.pre-b1a` (AMDServer). The staging scripts (`amdserver/e7/p0_stage.sh`,
+  `e7/st_add_content.sh`, `e8/apps/st_stage.sh`) still default `SSH_KEY` to the old key; point them
+  at the `amdserver` host alias the next time each is used.
+
