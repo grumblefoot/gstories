@@ -1,9 +1,9 @@
 # Contract: Watcher–Steward State File, Update Marks, Baseline Refresh, and Control
 
-Version 0.4 (draft), 2026-12-30 (incorporates Claude D6 Round 2 findings R2-B1, R2-B2, R2-B3,
-R2-S1, R2-S4, Notes 5–6). Drafted by the watcher chat (`cells/watcher/SPEC.md`). Must be reviewed
-by the steward chat (`cells/steward/HANDOFF.md`), pass D6 review, and be frozen by the owner as
-v1.0 before either cell writes code that produces or consumes these files. Any change after freeze
+Version 0.5 (draft), 2026-12-30 (incorporates Claude D6 Round 3 findings R3-B1, R3-S1, R3-S2,
+R3-S5, Notes 1, 2, 5). Drafted by the watcher chat (`cells/watcher/SPEC.md`). Must be reviewed by
+the steward chat (`cells/steward/HANDOFF.md`), pass D6 review, and be frozen by the owner as v1.0
+before either cell writes code that produces or consumes these files. Any change after freeze
 requires a new version reviewed by both chats and approved by the owner.
 
 Governing documents: Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`), E8 rev
@@ -66,7 +66,7 @@ All top-level fields are required; no extra fields are permitted.
 | `generated_at` | string | UTC `YYYY-MM-DDThh:mm:ssZ` | Time on aiserver when the watcher wrote this file |
 | `source_status_at` | string \| null | UTC or `null` | `generated_at` from AMDServer's `status.json`, or `null` if the last pull failed or was stale/invalid |
 | `boot_id` | string \| null | `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` or `null` | AMDServer's current `boot_id` from `status.json`, or `null` if no valid pull |
-| `update_gate` | string | `"clear"` \| `"blocked"` | `"clear"` ONLY when the last pull succeeded and is fresh, no hold is active, zero blocking alerts/triggers/latches are open (contained `drop_service` summaries do NOT block `update_gate`), and `unreviewed_on_castle` is `false`. Otherwise `"blocked"` |
+| `update_gate` | string | `"clear"` \| `"blocked"` | `"clear"` ONLY when the last pull succeeded and is fresh, no hold is active, zero blocking alerts/triggers/latches are open (contained `drop_service` summaries and `kernel_mcast` alerts do NOT block `update_gate`), and `unreviewed_on_castle` is `false`. Otherwise `"blocked"` |
 | `unreviewed_on_castle` | bool | `true` \| `false` | Mirrors whether `/var/lib/gs-update/unreviewed` OR `/var/lib/gs-update/installing` exists on AMDServer (`true` if pull failed or unknown) |
 | `front_door` | string | `"normal"` \| `"close"` | `"close"` when any armed host-level trigger (seed 2d) is active **outside a valid hold** OR already latched; `"normal"` otherwise |
 | `front_door_reason` | string \| null | Fixed enum below when `front_door == "close"`; `null` when `"normal"` | Audit/logging code for why `front_door` is `"close"`; steward acts solely on `front_door == "close"` |
@@ -76,7 +76,7 @@ All top-level fields are required; no extra fields are permitted.
 
 - `"bucket_p_mismatch"` — hash or root/admin permission (`perm_checks_ok == false`) mismatch in bucket P.
 - `"bucket_u_mismatch_outside_update"` — hash mismatch in bucket U outside an unreviewed update window.
-- `"live_rules_mismatch"` — normalized live `table inet egress` (`p_egress_live`) changed without a baseline refresh, OR `egress_rules_active == false` (unit inactive or table/hooks missing).
+- `"live_rules_mismatch"` — normalized live `table inet egress` (`p_egress_live`) changed without a baseline refresh, OR `egress_rules_active == false` (unit inactive or table/hooks missing); alert-only during `update_active` (W-R8).
 - `"drop_other_nonzero"` — armed `drop_other` counter rose (or non-zero after boot) outside an update run overlap.
 - `"forward_drop_nonzero"` — armed `forward` chain counter rose (or non-zero after boot).
 - `"counter_reset_same_boot"` — armed `drop_other` or `forward` counter decreased within the same `boot_id` outside a valid change-window hold.
@@ -86,11 +86,12 @@ All top-level fields are required; no extra fields are permitted.
 #### Latching and precedence rules
 
 - **Host-level trigger latch:** Once any armed host-level trigger fires outside a valid
-  change-window hold (Interface 4), the watcher MUST latch `front_door = "close"` (with one latch
-  entry per `(reason, category)`, each with a unique lowercase `latch_id`, and `update_gate =
-  "blocked"`) in persistent local state across all subsequent pull cycles until cleared via
-  Interface 4's owner-only unlatch mechanism. A subsequent clean `status.json` MUST NOT clear
-  `front_door = "close"`.
+  change-window hold (Interface 4) — and outside the `update_active` alert-only exemptions for
+  `drop_other` and `live_rules_mismatch` (W-R8, capped at 3 hours) — the watcher MUST latch
+  `front_door = "close"` (with one latch entry per `(reason, category)`, each with a unique
+  lowercase `latch_id`, and `update_gate = "blocked"`) in persistent local state across all
+  subsequent pull cycles until cleared via Interface 4's owner-only unlatch mechanism. A subsequent
+  clean `status.json` MUST NOT clear `front_door = "close"`.
 - **Reboot while latched (Note 5):** Because `stfront` is enabled at boot on AMDServer, a reboot
   while latched restarts `stfront`. The steward MUST invoke `gs-stop-front` on every cycle that
   reads `front_door == "close"` (or whenever `stfront` is active while `front_door == "close"`).
@@ -206,8 +207,9 @@ No `gsstew` wrapper may delete `/var/lib/gs-update/unreviewed` or `/var/lib/gs-u
   - `gs-update` may ONLY remove `installing` (never `unreviewed`), and only after `unreviewed` is
     on disk or `ok_none` is confirmed.
 - **Post-install hash sync:** Immediately after `ok_installed` or `failed_install`, `gs-update`
-  MUST run `systemctl restart gsmon-hash.service` followed by `systemctl start gsmon-status.service`
-  (if those units exist).
+  MUST run `systemctl restart gsmon-hash.service && systemctl restart gsmon-status.service` (both
+  `Type=oneshot`, if those units exist; Note 5: `restart` on both ensures `gsmon-status` never joins
+  a run that started before `gsmon-hash` finished).
 - **Schema for `/var/lib/gs-update/unreviewed` (`version: 1`, max `65536` bytes):**
 
 | Field | Type | Format / Rule |
@@ -278,30 +280,40 @@ interrupted install, or a planned deployment) and clears update marks. Neither `
   `sudo gs-run refresh-baseline` (for aiserver-side baselines, steward mark, and unlatch) and
   `gs-run refresh-castle-mark` (for AMDServer's hash trigger and mark removal over Titan SSH).
 
-### 3.2 Exact order of steps (R2-B2, R2-S4)
+### 3.2 Exact order of steps (R2-B2, R2-S4, R3-B1, R3-S1, Note 5)
 
-1. **Trigger fresh hashes and snapshot (owner-only, never shown to an agent):**
-   - Check if `/var/lib/gs-update/installing` exists on AMDServer while `active_run_started_at` is
-     `null` (interrupted install). If so, instruct the owner to finish or undo the interrupted
-     package transaction first, and wait for confirmation before proceeding.
+1. **Lock, trigger fresh hashes, and snapshot (owner-only, never shown to an agent):**
+   - On AMDServer, acquire `/run/gs-update.lock` with `flock -n` and hold it until step 4 completes
+     (R3-S1). If the lock is already held, refuse (a real `gs-update` run is active). Once the lock
+     is acquired, any `/run/gs-update.running` file is stale — remove it.
+   - Check if `/var/lib/gs-update/installing` exists on AMDServer (interrupted install). If so,
+     instruct the owner to finish or undo the interrupted package transaction first, and wait for
+     confirmation before proceeding.
    - Record AMDServer's current UTC time (`T_refresh`), then run
-     `systemctl restart gsmon-hash.service && systemctl start gsmon-status.service` on AMDServer.
+     `systemctl restart gsmon-hash.service && systemctl restart gsmon-status.service` on AMDServer.
    - Pull and save **one** `status.json` snapshot in memory (`S`), and verify
      `S.hashes.generated_at >= T_refresh` (where `hashes.generated_at` is recorded *before* the
      first hashed file is read). This guarantees fresh post-change digests for updates, interrupted
      installs, and planned deployments alike.
-   - Pull `detail update_packages` (if `S.update.unreviewed == true`) and display the run timestamp
-     and package list to the owner.
+   - If `/var/lib/gs-update/unreviewed` exists, pull `detail update_packages` and display the run
+     timestamp and package list to the owner. If `unreviewed` is absent and only `installing` is
+     present (interrupted install), display `"no package list (interrupted install)"` and continue
+     (R3-B1).
    - For every category whose digest in `S.hashes.categories` differs from
      `/var/lib/gs-watch/baselines/amdserver.json`:
-     - **Reject marker digests (R2-S4):** If the digest equals a Bucket-S cap/failure marker
-       (`SHA256("S_HASH_FAILED:<cat>")`), it can NEVER be accepted as a baseline. Display it as
-       unacceptable and offer to proceed with **partial acceptance** (accepting P and U while
-       leaving that S category unaccepted and its `"stop"` latch intact).
+     - **Reject failure markers (R2-S4, R3-B1):** `SHA256("NFT_CHECK_FAILED")`, any Bucket-S
+       failure marker (`SHA256("S_HASH_FAILED:<cat>")`), or any `s_st_perms` detail containing a
+       failed rule can NEVER be accepted as a baseline. For a failing S category, display it as
+       unacceptable and offer **partial acceptance** (accepting P and U while leaving that S
+       category unaccepted and its `"stop"` latch intact). For `NFT_CHECK_FAILED`, abort until
+       `egress-rules` is healthy.
      - Otherwise pull `detail <category>`, verify `sha256(raw_detail_bytes) ==
-       S.hashes.categories[cat]`, validate every line against
-       `^[0-9a-f]{64}  /(?:[A-Za-z0-9._/+:@~-]|%[0-9A-F]{2})+$` (rejecting `..` path segments both
-       raw and `%`-decoded), and show the diff of added/removed/changed paths to the owner.
+       S.hashes.categories[cat]` (every category, including `p_egress_live`, `u_firewall`, and
+       `s_st_perms`, uses the unified `<64-hex>  /<path>` line format with fixed pseudo-paths
+       `/live/nft/<chain>/<n>`, `/live/firewalld/<zone>`, `/check/st_perms/<rule>`), validate every
+       line against `^[0-9a-f]{64}  /(?:[A-Za-z0-9._/+:@~-]|%[0-9A-F]{2})+$` (rejecting `..` path
+       segments both raw and `%`-decoded), and show the diff of added/removed/changed paths to the
+       owner.
 2. **Confirm:** Prompt the owner (`y/N`) to accept the reviewed categories as the new baseline,
    clear the unreviewed marks (if all P and U changes are accepted), and write an Interface 4
    unlatch request ONLY for the latch IDs matching accepted categories. If declined, exit without
@@ -364,15 +376,16 @@ root NEVER writes inside `gs-watch`'s own `data/` directory.
   - `update_gate` stays `"blocked"` and zero `"restart"` actions are emitted.
   - The on-host heat guard (`gs-heat-guard`) and Gatehouse alerts (`WatcherCollector`) are
     **unaffected**.
-- **Removal (R2-S1):** After completing the change (and Interface 3 baseline refresh if files
-  changed), the owner MUST wait for **one accepted fresh pull newer than the change** (verified in
-  `/var/lib/gs-cells/export/latest_status.json`) before removing `hold.json`, so counter changes
+- **Removal (R2-S1, R3-S5):** After completing the change (and Interface 3 baseline refresh if
+  files changed), the owner MUST wait until `/var/lib/gs-cells/export/latest_status.json` shows an
+  accepted pull whose own `status.generated_at` (AMDServer's status timestamp) is strictly later
+  than the end of the change and of any refresh before removing `hold.json`, so counter changes
   from an `egress-rules` restart are absorbed inside the hold window. Otherwise `hold.json` expires
   automatically after at most 4 hours.
 - **Schema evolution rule:** Any `status.json` schema addition MUST be deployed to aiserver's
   validator before AMDServer's `gsmon-status` emits it.
 
-### 4.3 Unlatching (`unlatch.json`, max `2048` bytes, R2-B3, Note 6)
+### 4.3 Unlatching (`unlatch.json`, max `4096` bytes, R2-B3, Notes 1–2, 6)
 
 - Every latch stored in `/var/lib/gs-watch/data/latches.json` carries a unique, compact lowercase
   `latch_id` matching `^[a-z0-9:_-]{8,96}$`, with **one latch per `(reason, category)`**:
@@ -381,9 +394,10 @@ root NEVER writes inside `gs-watch`'s own `data/` directory.
   - Bucket-S stop: `stop:<unit>:<epoch_seconds>:<category>` (e.g.
     `stop:sillytavern:1798546502:s_st_perms`).
   Active latch IDs are surfaced in ntfy alerts and `/var/lib/gs-cells/export/latest_status.json`.
-- **Schema (`version: 1`):**
+- **Schema (`version: 1`, max `4096` bytes):**
   - `version`: `1`
-  - `issued_at`: UTC timestamp
+  - `issued_at`: UTC timestamp; MUST satisfy `issued_at <= now_utc + 60` (reject future-dated
+    requests so a mistyped timestamp cannot block later unlatches).
   - `clear_ids`: non-empty array of latch ID strings (each matching `^[a-z0-9:_-]{8,96}$`, max 32).
 - **Safe writes (Note 6):** If `unlatch.json` already exists with an `issued_at` not yet processed
   by `gs-watch`, the owner's tool MUST merge the new `clear_ids` with the existing ones (or refuse
