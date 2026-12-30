@@ -244,8 +244,8 @@ one short `gs-run` command.
 A kernel privilege escalation from `osmon` to root on aiserver gives the attacker the admin key handles,
 the sessions and the owner's next touch. A separate admin device would make that a two-machine
 compromise; on aiserver it is one. Section 5's items reduce it (updates, `ptrace_scope`, the watch, a
-small admin account) but don't close it, and a root attacker can forge aiserver's own watch. Proposed:
-accepted for a household service of this size, reviewed again if the service grows. Losing aiserver
+small admin account) but don't close it, and a root attacker can forge aiserver's own watch. Accepted (owner, 2026-12-29, with the choice of aiserver)
+for a household service of this size, reviewed again if the service grows. Losing aiserver
 also takes down the admin seat, the watcher, the steward and ntfy together; the missing heartbeat on the
 phone is the only signal.
 
