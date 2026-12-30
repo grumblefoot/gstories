@@ -307,6 +307,10 @@ Not in B1: the hook broker (it comes with the hook spec, before the first hook);
   AMDServer: H1a, P7, H1), within that role's limits.
 - **Holds no key of its own** (section 1). Its policy takes effect through files the owner approves
   and changes the owner unlocks.
+- **Does the key work, on the owner's go** (owner, 2026-12-30). It walks the owner through making
+  hardware-key credentials, writes the client config, registers and checks the public halves, and
+  records each key and where it's used. The keys stay the owner's: the owner runs each `ssh-keygen`
+  and touches the key on every use. Build chats never do key work.
 - **Keeps the geneline:** this seed, the records, the learnings; proposes adaptations to the owner.
 - **Escalates to the owner:** every go to build or change; anything that opens a port, a tailnet
   grant, a tunnel or a key; anything touching household members' accounts or data; any change to
@@ -481,6 +485,25 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
 - *(12-29)* Logs we may not read: count matches by pattern and compare with earlier boots instead of
   reading lines (the "4 errors" after the SillyTavern update were the usual one per start). Fits the
   watcher's numbers-only rule.
+
+#### Hardware keys (Titan) (12-29 to 12-30)
+- Titans refuse `ed25519-sk`; use `ecdsa-sk`.
+- The command that works:
+  `ssh-keygen -t ecdsa-sk -O application=ssh:<purpose> -N '' -C "<purpose> titan<n>" -f ~/.ssh/<purpose>_titan<n>`.
+  The PIN is asked for, then a second touch right after it.
+- **"Key enrollment failed: invalid format" can mean a blocked PIN** (12-30). `-vvv` showed
+  `FIDO_ERR_PIN_AUTH_BLOCKED`: 3 failed PIN tries since the key was plugged in. Unplug and replug,
+  then enter the PIN carefully. Never keep guessing: after 8 wrong PINs in total the Titan locks for
+  good and must be wiped, which kills every key made on it (AMDServer's included). A correct PIN
+  resets the count.
+- One key file per purpose and per Titan, never reused: AMDServer admin (`amdserver_titan1/2`), the
+  GitHub deploy keys (`github_gstories_titan1/2`, both on the repo). GitHub refuses
+  a key already used on another repo or account anyway.
+- Each purpose gets its own `ssh` host alias with `IdentitiesOnly yes`, so only that key is offered.
+- The key file on disk is useless without the Titan and a touch, so no passphrase is needed. Every
+  use needs the owner's touch: an agent can't use it alone.
+- Check the hash format before making a repo: ours is SHA-1, and GitHub's SHA-256 option can't push
+  or fetch with it (12-30).
 
 #### Working with the owner
 - Plain language first; one question where the answer changes what happens, with a recommendation.
