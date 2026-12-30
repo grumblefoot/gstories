@@ -89,6 +89,15 @@ can be written and reviewed before then. Deploying B1 can't start until G1 is li
 
 *(Antigravity: newest first, dated.)*
 
+- **2026-12-30 (rev 0.3 — ready for Claude re-check):** Merged `main` (`2c6cb77`) and addressed all 14 findings from Claude's D6 review (`docs/audits/g2_bailey_build_spec_0.2_review_claude.md`, LGTM with changes) and `castle/bailey/ANSWERS.md` in `BUILD_SPEC.md` (draft 0.3):
+  - Blocking 1–4: `useradd -K SUB_UID_COUNT=0 -K SUB_GID_COUNT=0` + base `1000000000` + overlap refusal & `/etc/sub{u,g}id` check; `p_sp` not published in G2 (reserved in `instances.json` only); Postgres unit carries `gst-tester-postgres.container`'s `Exec`/`Environment` verbatim + `LogDriver=none` + `postgres-init-role.sh` v0.6.0 SHA-256 `27c3f32ffe3eb098246d43117a1a969a744815f6457ae9bad14bf5aff0381e94`; engine & proxy written as explicit tester-unit ± delta with `Requires=`/`After=`, all env/tmpfs lines, and explicit `spm init` oneshot (`pg_spm` only).
+  - Should-fix 5–10 & Notes 11–14: `nft -c -f` candidate validation before renaming `egress.bailey.nft` + Bucket P list; all SillyTavern `st-config.yaml` keys verified against 1.20.2 `default/config.yaml` + seeded `settings.json` + ST→proxy auth + `ReadOnlyTmpfs=false`; loopback drop on `18001-18099, 19001-19099` for `meta skuid != "gh-front"`; `IPAddressAllow=localhost`/`IPAddressDeny=any`, `--no-map-gw`, `inst start` set check; `OOMScoreAdjust=500`, `CPUWeight=20`, free-space numbers; `LogDriver=none` on ST, user journal cleanup on `inst delete`, numbers/hashes-only B3/B4 output; SELinux `/home` equivalence on `/var/lib/bailey/users`, non-duplicated `gh-front` drop, full `egress-rules` restart scope, stdin secrets & rotation note.
+  - **Committed on branch `bailey_initial_review` — SHA-256 hashes:**
+    - `castle/bailey/BUILD_SPEC.md`: `a5a541b3f15982e7e838bf7b725de06d952505363d90c2c52d0edb2bf670bbdd`
+    - `castle/bailey/allowlist_8444.json` (unchanged): `ac2a3c95f519066261f89f7d97dda7575be2a68332644353c4fefaafee78fd15`
+    - `castle/bailey/b0_st_1.20.2_audit.md` (unchanged): `582a0c78291cf1035e44446d7a5855000cf460cf34ce40524509ae25173ce3be`
+  - **Next:** Stopped for the Royal chat's short re-check of `BUILD_SPEC.md` 0.3 before writing B1 scripts. Ready to start B0 on `aiserver` (images, image store, library seed) on user go.
+
 - **2026-12-30 (rev 0.2 — ready for Claude review):** Merged `main` (`528122c`) and folded all Royal chat answers to `Q1`–`Q8` from `castle/bailey/ANSWERS.md` into `BUILD_SPEC.md` (draft 0.2), including the two owner decisions (`SPM_MAX_TOKENS_CAP=1024`, `MAX_INSTANCES=4`), SPM `v0.6.0` (`6586fa94735f`), digest-pinned `node:26-slim`, `postgres-init-role.sh` from `v0.6.0`, reserved `p_sp` kept out of `front_ports`/`spm_upstreams` until G3, `egress.nft.patch` + `egress.bailey.nft` (no duplicate `egress.nft`), stock library seed, and single rule-level `bailey_uids` drop counter.
   - **Committed on branch `bailey_initial_review` — SHA-256 hashes:**
     - `castle/bailey/BUILD_SPEC.md`: `e1efc98186aeed515e6e4c51ecf38bce02381fcbe3720370f31cdbe98ec218b3`
