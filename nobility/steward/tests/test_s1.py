@@ -110,10 +110,12 @@ class FakeHarness:
         self.dl_rc = 0
         self.dl_wait_hook: Any = None
         self.install_rc = 0
+        self.install_wait_hook: Any = None
         self.before_rpms = "bash.x86_64\tbash-5.2-1.fc45.x86_64\n"
         self.after_rpms = self.before_rpms
         self._rpm_calls = 0
         self.needs_reboot_rc = 0
+        self.needs_reboot_exc: Exception | None = None
         self.needs_svc_rc = 0
         self.needs_svc_stdout = ""
         self.llm_chat_list_units = ""
@@ -198,6 +200,8 @@ class FakeHarness:
                 )
                 if "-s" in cmd:
                     return subprocess.CompletedProcess(cmd, self.needs_svc_rc, self.needs_svc_stdout, "")
+                if self.needs_reboot_exc is not None:
+                    raise self.needs_reboot_exc
                 return subprocess.CompletedProcess(cmd, self.needs_reboot_rc, "", "")
             if "history" in cmd:
                 return subprocess.CompletedProcess(cmd, 0, "  42 | upgrade -y | 2026-12-30\n", "")
@@ -214,7 +218,12 @@ class FakeHarness:
             self.events.append(
                 f"install:installing_exists={os.path.lexists(self.update_dir / 'installing')}"
             )
-            return FakePopen(cmd, returncode=self.install_rc, stdout_text="dnf output\n")
+            return FakePopen(
+                cmd,
+                returncode=self.install_rc,
+                stdout_text="dnf output\n",
+                wait_hook=self.install_wait_hook,
+            )
         return FakePopen(cmd, returncode=0)
 
     def make_config(self, *, stdout_fd: int | None = None) -> Any:
@@ -499,27 +508,39 @@ class TestGsUpdateS1(unittest.TestCase):
 
     def test_unreviewed_payload_truncation_500_and_65536_bytes(self) -> None:
         many = [f"pkg-{i:04d}-1.0-1.fc45.x86_64" for i in range(550)]
-        p1 = gs_update.build_unreviewed_payload(
+        p1, dropped1 = gs_update.build_unreviewed_payload(
             run_id="2026-12-30T14:00:00Z",
             installed_at="2026-12-30T14:05:00Z",
             packages_count=550,
             changed_nevras=many,
         )
+        self.assertEqual(dropped1, 0)
         self.assertTrue(p1["packages_truncated"])
         self.assertEqual(len(p1["packages"]), 500)
 
         # 500 x 128-byte NEVRAs + JSON exceeds 65536 bytes; must trim under cap
         long_pkgs = [f"p{i:03d}-" + ("a" * 123) for i in range(500)]
-        p2 = gs_update.build_unreviewed_payload(
+        p2, dropped2 = gs_update.build_unreviewed_payload(
             run_id="2026-12-30T14:00:00Z",
             installed_at="2026-12-30T14:05:00Z",
             packages_count=500,
             changed_nevras=long_pkgs,
         )
+        self.assertEqual(dropped2, 0)
         encoded = (json.dumps(p2, separators=(",", ":")) + "\n").encode("utf-8")
         self.assertLessEqual(len(encoded), 65536)
         self.assertTrue(p2["packages_truncated"])
         self.assertLess(len(p2["packages"]), 500)
+
+        # Invalid NEVRAs (e.g. gpg-pubkey with parens) are counted in dropped_invalid
+        p3, dropped3 = gs_update.build_unreviewed_payload(
+            run_id="2026-12-30T14:00:00Z",
+            installed_at="2026-12-30T14:05:00Z",
+            packages_count=2,
+            changed_nevras=["bash-5.2-2.fc45.x86_64", "gpg-pubkey-1234.(none)"],
+        )
+        self.assertEqual(dropped3, 1)
+        self.assertEqual(p3["packages"], ["bash-5.2-2.fc45.x86_64"])
 
     def test_deleted_usr_scan_and_llm_chat_selection(self) -> None:
         # Two active/activating llm-chat instances: active ranks first
@@ -586,15 +607,88 @@ class TestGsUpdateS1(unittest.TestCase):
             "llm-chat@custom.service",
         )
 
-    def test_offline_dnf_flags_enforced(self) -> None:
+    def test_offline_dnf_and_download_security_flags_enforced(self) -> None:
         gs_update.run_gs_update(["gs-update"], self.h.make_config())
+        dl_cmds = [c for c in self.h.commands if Path(c[0]).name == "systemd-run"]
+        self.assertEqual(len(dl_cmds), 1)
+        dl = dl_cmds[0]
+        for flag in (
+            "--wait",
+            "--collect",
+            "--quiet",
+            "gs-update-dl.service",
+            "RuntimeMaxSec=3000",
+            "TimeoutStopSec=10s",
+            "KillMode=control-group",
+            "StandardOutput=journal",
+            "StandardError=journal",
+            "NFTSet=cgroup:inet:egress:update_cg",
+            "--downloadonly",
+            "--repo=fedora",
+            "--repo=updates",
+            "--setopt=pkg_gpgcheck=1",
+            "--setopt=install_weak_deps=False",
+        ):
+            self.assertIn(flag, dl)
+
         dnf_cmds = [c for c in self.h.commands if Path(c[0]).name == "dnf"]
+        inst_cmds = [c for c in dnf_cmds if "upgrade" in c]
+        self.assertEqual(len(inst_cmds), 1)
+        for flag in (
+            "upgrade",
+            "-y",
+            "--cacheonly",
+            "--repo=fedora",
+            "--repo=updates",
+            "--setopt=pkg_gpgcheck=1",
+            "--setopt=install_weak_deps=False",
+        ):
+            self.assertIn(flag, inst_cmds[0])
+
         nr_cmds = [c for c in dnf_cmds if "needs-restarting" in c]
         self.assertEqual(len(nr_cmds), 2)
         for c in nr_cmds:
             self.assertIn("-C", c)
             self.assertIn("--repo=fedora", c)
             self.assertIn("--repo=updates", c)
+
+    def test_lock_fifo_refused_without_hanging(self) -> None:
+        os.mkfifo(self.h.lock_path)
+        rc = gs_update.run_gs_update(["gs-update"], self.h.make_config())
+        self.assertEqual(rc, 75)
+        self.assertEqual(self.h.stdout_buf.getvalue(), "REFUSED_LOCKED\n")
+
+    def test_install_timeout_sends_sigterm_and_preserves_installing_mark(self) -> None:
+        terminated_seen = False
+
+        def hook(proc: FakePopen, calls: int, _timeout: float | None) -> str:
+            nonlocal terminated_seen
+            if calls == 1:
+                return "timeout"
+            terminated_seen = proc.terminated
+            return "done"
+
+        self.h.install_wait_hook = hook
+        rc = gs_update.run_gs_update(["gs-update"], self.h.make_config())
+        self.assertEqual(rc, 80)
+        self.assertTrue(terminated_seen)
+        self.assertEqual(self.h.stdout_buf.getvalue(), "FAILED_INSTALL\n")
+        self.assertTrue(os.path.lexists(self.h.update_dir / "unreviewed"))
+        # installing mark MUST remain on disk so Interface 3 warns of interrupted transaction
+        self.assertTrue(os.path.lexists(self.h.update_dir / "installing"))
+        self.assertFalse(os.path.lexists(self.h.running_path))
+
+    def test_needs_restarting_timeout_fails_conservative_without_aborting(self) -> None:
+        self.h.before_rpms = "bash.x86_64\tbash-5.2-1.fc45.x86_64\n"
+        self.h.after_rpms = "bash.x86_64\tbash-5.2-2.fc45.x86_64\n"
+        self.h.needs_reboot_exc = subprocess.TimeoutExpired(["dnf"], 60)
+        rc = gs_update.run_gs_update(["gs-update"], self.h.make_config())
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.h.stdout_buf.getvalue(), "OK_INSTALLED\n")
+        lr = json.loads((self.h.update_dir / "last-run.json").read_text(encoding="utf-8"))
+        self.assertEqual(lr["result"], "ok_installed")
+        self.assertTrue(lr["needs_reboot"])
+        self.assertTrue(lr["reboot_or_restart_waiting"])
 
 
 class TestS1DeployScript(unittest.TestCase):

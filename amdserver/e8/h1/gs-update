@@ -196,9 +196,14 @@ def build_unreviewed_payload(
     installed_at: str,
     packages_count: int,
     changed_nevras: list[str],
-) -> dict[str, Any]:
-    """Build Contract §2.2 unreviewed JSON enforcing 500-entry and 65536-byte caps."""
-    valid = sorted({p for p in changed_nevras if NEVRA_RE.match(p)})
+) -> tuple[dict[str, Any], int]:
+    """Build Contract §2.2 unreviewed JSON enforcing 500-entry and 65536-byte caps.
+
+    Returns (payload, dropped_invalid_count).
+    """
+    unique_input = set(changed_nevras)
+    valid = sorted(p for p in unique_input if NEVRA_RE.match(p))
+    dropped_invalid = len(unique_input) - len(valid)
     truncated = packages_count > UNREVIEWED_MAX_PACKAGES or len(valid) > UNREVIEWED_MAX_PACKAGES
     pkgs = valid[:UNREVIEWED_MAX_PACKAGES]
 
@@ -215,7 +220,7 @@ def build_unreviewed_payload(
             json.dumps(payload, separators=(",", ":"), allow_nan=False) + "\n"
         ).encode("utf-8")
         if len(encoded) <= UNREVIEWED_MAX_BYTES:
-            return payload
+            return payload, dropped_invalid
         if not pkgs:
             raise ValueError("unreviewed metadata alone exceeds 65536 bytes")
         pkgs = pkgs[:-1]
@@ -374,8 +379,12 @@ def diff_rpm_snapshots(
     return len(changed_name_arches), sorted(nevras)
 
 
-def run_offline_dnf_install(cfg: Config) -> int:
-    """Run offline dnf upgrade, streaming output to journal; return dnf's own exit code."""
+def run_offline_dnf_install(cfg: Config) -> tuple[int, bool]:
+    """Run offline dnf upgrade, streaming output to journal.
+
+    Returns (dnf_exit_code, timed_out). On timeout, sends SIGTERM with a 60 s
+    grace period before falling back to SIGKILL (Claude R2 Note 1).
+    """
     cmd = [BIN_DNF, "upgrade", "-y", "--cacheonly", *REPO_ARGS]
     dnf_proc = cfg.popen_cmd(
         cmd,
@@ -385,6 +394,7 @@ def run_offline_dnf_install(cfg: Config) -> int:
         text=True,
     )
     logger_proc = None
+    timed_out = False
     try:
         logger_proc = cfg.popen_cmd(
             [BIN_LOGGER, "-t", "gs-update"],
@@ -398,9 +408,15 @@ def run_offline_dnf_install(cfg: Config) -> int:
         try:
             install_rc = dnf_proc.wait(timeout=1800)
         except subprocess.TimeoutExpired:
-            journal_log(cfg, "offline dnf upgrade timed out after 1800s; killing")
-            dnf_proc.kill()
-            dnf_proc.wait()
+            timed_out = True
+            journal_log(cfg, "offline dnf upgrade timed out after 1800s; sending SIGTERM")
+            dnf_proc.terminate()
+            try:
+                dnf_proc.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                journal_log(cfg, "offline dnf upgrade ignored SIGTERM after 60s; sending SIGKILL")
+                dnf_proc.kill()
+                dnf_proc.wait()
             install_rc = 124
     finally:
         if dnf_proc.poll() is None:
@@ -430,7 +446,7 @@ def run_offline_dnf_install(cfg: Config) -> int:
     except Exception:
         pass
 
-    return int(install_rc)
+    return int(install_rc), timed_out
 
 
 def select_llm_chat_unit(cfg: Config) -> str | None:
@@ -595,42 +611,58 @@ def scan_stack_deleted_usr(cfg: Config) -> int:
 
 
 def check_needs_restarting(cfg: Config) -> tuple[bool, int]:
-    """Run strictly offline dnf5 needs-restarting (-s) + stack deleted-/usr/ scan."""
+    """Run strictly offline dnf5 needs-restarting (-s) + stack deleted-/usr/ scan.
+
+    Advisory check errors fail conservatively (needs_reboot=True, >=1 service)
+    so they never abort recording last-run.json or printing the status word.
+    """
     offline_prefix = [BIN_DNF, "-C", "--repo=fedora", "--repo=updates", "needs-restarting"]
 
-    # 1. Reboot check (exit 0 = no reboot needed; non-zero = reboot/restart recommended)
-    reb = cfg.run_cmd(
-        offline_prefix,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-        timeout=60,
-    )
-    needs_reboot = reb.returncode != 0
-    journal_log(cfg, f"needs-restarting rc={reb.returncode} needs_reboot={needs_reboot}")
+    # 1. Reboot check (exit 0 = no reboot needed; non-zero or error = conservative True)
+    try:
+        reb = cfg.run_cmd(
+            offline_prefix,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=60,
+        )
+        needs_reboot = reb.returncode != 0
+        journal_log(cfg, f"needs-restarting rc={reb.returncode} needs_reboot={needs_reboot}")
+    except Exception as exc:
+        needs_reboot = True
+        journal_log(cfg, f"needs-restarting error={type(exc).__name__} needs_reboot=True")
 
     # 2. RPM-owned services check (-s)
-    svc = cfg.run_cmd(
-        [*offline_prefix, "-s"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-        check=False,
-        timeout=60,
-    )
-    non_empty_lines = [ln for ln in (svc.stdout or "").splitlines() if ln.strip()]
-    rpm_services_waiting = len(non_empty_lines)
-    if svc.returncode != 0 and rpm_services_waiting == 0:
+    try:
+        svc = cfg.run_cmd(
+            [*offline_prefix, "-s"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        non_empty_lines = [ln for ln in (svc.stdout or "").splitlines() if ln.strip()]
+        rpm_services_waiting = len(non_empty_lines)
+        if svc.returncode != 0 and rpm_services_waiting == 0:
+            rpm_services_waiting = 1
+        journal_log(
+            cfg,
+            f"needs-restarting -s rc={svc.returncode} rpm_services_waiting={rpm_services_waiting}",
+        )
+    except Exception as exc:
         rpm_services_waiting = 1
-    journal_log(
-        cfg,
-        f"needs-restarting -s rc={svc.returncode} rpm_services_waiting={rpm_services_waiting}",
-    )
+        journal_log(cfg, f"needs-restarting -s error={type(exc).__name__} rpm_services_waiting=1")
 
     # 3. Hand-written stack unit cgroup scan for deleted /usr/ mappings
-    stack_services_waiting = scan_stack_deleted_usr(cfg)
+    try:
+        stack_services_waiting = scan_stack_deleted_usr(cfg)
+    except Exception as exc:
+        stack_services_waiting = 1
+        journal_log(cfg, f"stack scan error={type(exc).__name__} stack_services_waiting=1")
     journal_log(cfg, f"stack_services_waiting={stack_services_waiting}")
 
     return needs_reboot, rpm_services_waiting + stack_services_waiting
@@ -696,8 +728,7 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
         emit_status(cfg, "REFUSED_ARGS")
         return EXIT_REFUSED_ARGS
 
-    # 2. In-place lock acquisition + mode 0600 hardening (M6)
-    old_umask = os.umask(0o077)
+    # 2. In-place lock acquisition + mode 0600 hardening (M6, Claude R2 Notes 3 & 5)
     lock_fd = -1
     created_running = False
     created_installing = False
@@ -719,10 +750,28 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
 
     try:
         lock_flags = (
-            os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_APPEND
+            | os.O_NOFOLLOW
+            | os.O_NONBLOCK
+            | os.O_CLOEXEC
         )
+        old_umask = os.umask(0o077)
         try:
             lock_fd = os.open(cfg.lock_path, lock_flags, 0o600)
+        except OSError as exc:
+            if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.ENXIO):
+                journal_log(cfg, f"lock open refused errno={exc.errno}")
+            else:
+                journal_log(cfg, f"lock error errno={exc.errno}; refused")
+            emit_status(cfg, "REFUSED_LOCKED")
+            return EXIT_REFUSED_LOCKED
+        finally:
+            # Restore umask immediately so dnf and /var/lib/gs-update never inherit 077 (R2 Note 3)
+            os.umask(old_umask)
+
+        try:
             st = os.fstat(lock_fd)
             if not stat.S_ISREG(st.st_mode):
                 journal_log(cfg, "lock path is not a regular file; refused")
@@ -741,8 +790,10 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
         # 3. Clear any stale /run/gs-update.running immediately under lock (M8)
         _safe_unlink(cfg.running_path)
 
-        # Ensure /var/lib/gs-update exists (0755)
-        cfg.update_dir.mkdir(parents=True, exist_ok=True)
+        # Ensure /var/lib/gs-update exists with exact 0755 permissions (R2 Note 3)
+        if not cfg.update_dir.exists():
+            cfg.update_dir.mkdir(parents=True, mode=0o755, exist_ok=True)
+            os.chmod(cfg.update_dir, 0o755)
 
         unreviewed_path = cfg.update_dir / "unreviewed"
         installing_path = cfg.update_dir / "installing"
@@ -858,15 +909,20 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
             emit_status(cfg, "DOWNLOAD_ONLY_OK")
             return EXIT_OK
 
-        # 9. Final stdout disconnect check immediately before offline install (ST-R9)
+        # 9. Pre-install RPM snapshot, final disconnect check, and mark recheck (ST-R9, R2 Notes 6-7)
+        before_rpms = snapshot_rpms(cfg)
         if interrupted or stdout_disconnected(cfg.stdout_fd):
             journal_log(cfg, "stdout disconnect before offline install; aborting")
             write_last_run(cfg, run_id=run_id, result="failed_download")
             emit_status(cfg, "FAILED_DOWNLOAD")
             return EXIT_FAILED_DOWNLOAD
 
-        # 10. Pre-install RPM snapshot + atomic installing mark
-        before_rpms = snapshot_rpms(cfg)
+        if os.path.lexists(unreviewed_path) or os.path.lexists(installing_path):
+            journal_log(cfg, "unreviewed or installing mark appeared during download; refused")
+            emit_status(cfg, "REFUSED_UNREVIEWED")
+            return EXIT_REFUSED_UNREVIEWED
+
+        # 10. Write atomic installing mark immediately before offline dnf upgrade
         atomic_write_json(
             installing_path,
             {"version": 1, "run_id": run_id, "started_at": utc_iso(cfg.now_utc())},
@@ -876,13 +932,20 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
         created_installing = True
 
         # 11. Offline dnf upgrade (capture exit code independently of logger)
-        install_rc = run_offline_dnf_install(cfg)
+        install_rc, install_timed_out = run_offline_dnf_install(cfg)
         installed_at = utc_iso(cfg.now_utc())
-        after_rpms = snapshot_rpms(cfg)
-        packages_count, changed_nevras = diff_rpm_snapshots(before_rpms, after_rpms)
+        rpm_after_failed = False
+        try:
+            after_rpms = snapshot_rpms(cfg)
+            packages_count, changed_nevras = diff_rpm_snapshots(before_rpms, after_rpms)
+        except Exception as exc:
+            rpm_after_failed = True
+            packages_count = 0
+            changed_nevras = []
+            journal_log(cfg, f"post-install rpm snapshot error={type(exc).__name__}")
 
         # 12. Determine outcome & write unreviewed BEFORE needs-restarting
-        if install_rc != 0:
+        if install_rc != 0 or install_timed_out or rpm_after_failed:
             result = "failed_install"
             stdout_word = "FAILED_INSTALL"
             exit_code = EXIT_FAILED_INSTALL
@@ -899,12 +962,14 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
             need_unreviewed = False
 
         if need_unreviewed:
-            unrev_payload = build_unreviewed_payload(
+            unrev_payload, dropped_invalid = build_unreviewed_payload(
                 run_id=run_id,
                 installed_at=installed_at,
                 packages_count=packages_count,
                 changed_nevras=changed_nevras,
             )
+            if dropped_invalid > 0:
+                journal_log(cfg, f"dropped_invalid_nevra_count={dropped_invalid}")
             atomic_write_json(
                 unreviewed_path,
                 unrev_payload,
@@ -915,7 +980,8 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
         # 13. Offline needs-restarting + deleted-/usr/ stack cgroup scan
         needs_reboot, services_waiting_count = check_needs_restarting(cfg)
 
-        # 14. Write last-run.json, remove THIS run's installing mark + running, refresh gsmon
+        # 14. Write last-run.json, remove THIS run's installing mark (unless interrupted
+        #     by timeout/rpm-snapshot failure, R2 Notes 1-2) & running, refresh gsmon
         write_last_run(
             cfg,
             run_id=run_id,
@@ -926,7 +992,7 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
             services_waiting_count=services_waiting_count,
         )
 
-        if created_installing:
+        if created_installing and not install_timed_out and not rpm_after_failed:
             _safe_unlink(installing_path)
             created_installing = False
 
@@ -945,6 +1011,10 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
         emit_status(cfg, stdout_word)
         return exit_code
 
+    except Exception as exc:
+        journal_log(cfg, f"fatal error={type(exc).__name__}")
+        return EXIT_NOT_ROOT
+
     finally:
         if dl_started:
             kill_dl_unit(cfg)
@@ -955,7 +1025,6 @@ def run_gs_update(argv: list[str], cfg: Config | None = None) -> int:
                 os.close(lock_fd)
             except OSError:
                 pass
-        os.umask(old_umask)
         for sig, handler in prev_handlers.items():
             try:
                 signal.signal(sig, handler)

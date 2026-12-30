@@ -105,13 +105,11 @@ do_check() {
 
   check_python_syntax "${DST_SCRIPT}"
 
-  local dst_sha
+  local dst_sha src_sha
   dst_sha="$(sha256sum "${DST_SCRIPT}" | awk '{print $1}')"
-  if [[ -f "${SRC_SCRIPT}" ]]; then
-    local src_sha
-    src_sha="$(sha256sum "${SRC_SCRIPT}" | awk '{print $1}')"
-    [[ "${dst_sha}" == "${src_sha}" ]] || die "SHA-256 mismatch: installed=${dst_sha} source=${src_sha}"
-  fi
+  [[ -f "${SRC_SCRIPT}" && ! -L "${SRC_SCRIPT}" ]] || die "source script missing for SHA-256 verification: ${SRC_SCRIPT}"
+  src_sha="$(sha256sum "${SRC_SCRIPT}" | awk '{print $1}')"
+  [[ "${dst_sha}" == "${src_sha}" ]] || die "SHA-256 mismatch: installed=${dst_sha} source=${src_sha}"
 
   # Verify invalid-argument refusal (exit 64, stdout exactly REFUSED_ARGS)
   if [[ "${S1_SKIP_ROOT_CHECK:-0}" != "1" ]]; then
@@ -161,6 +159,9 @@ do_rollback() {
   [[ "${restored_sha}" == "${expected_sha}" ]] || die "restored SHA-256 mismatch"
 
   # Explicitly preserve /var/lib/gs-update/{unreviewed,installing} (never rm -rf /var/lib/gs-update).
+  if [[ -e "${UPDATE_DIR}/unreviewed" || -L "${UPDATE_DIR}/unreviewed" || -e "${UPDATE_DIR}/installing" || -L "${UPDATE_DIR}/installing" ]]; then
+    echo "WARNING: preserved unreviewed/installing mark(s) in ${UPDATE_DIR}; the restored pre-S1 gs-update does not honor them" >&2
+  fi
   echo "rollback PASS: restored ${DST_SCRIPT} (sha256: ${restored_sha}); ${UPDATE_DIR} preserved"
 }
 
@@ -170,3 +171,4 @@ case "${1:-}" in
   rollback) do_rollback ;;
   *)        die "usage: $0 {apply|check|rollback}" ;;
 esac
+
