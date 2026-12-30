@@ -1,9 +1,10 @@
 # Watcher cell spec (`gs-watch` / `gsmon`)
 
-Version 0.4 (draft), 2026-12-30 (incorporates Claude D6 Round 1 findings B1–B6, S1–S11, N1–N9,
-owner decisions on §8 items 1–6, and initial Carbon pre-review fixes). Needs formal D6 Round 2
-review (Claude, following `.claude/agents/security-architect.md`) and the owner's go before any
-code is built. Format and wording rules: `docs/specs/README.md`.
+Version 0.5 (draft), 2026-12-30 (incorporates Claude D6 Round 2 findings R2-B1–B5, R2-S1–S7, Notes
+1–9; Round 1 findings B1–B6, S1–S11, N1–N9; owner decisions on §8 items 1–6; and initial Carbon
+pre-review fixes). Needs formal D6 Round 3 review (Claude, following
+`.claude/agents/security-architect.md`) and the owner's go before any code is built. Format and
+wording rules: `docs/specs/README.md`.
 
 ## 1. Purpose and boundary
 
@@ -38,8 +39,9 @@ AMDServer.
 
 **Discovery phase (pre-wipe, owner 2026-12-29):** The watcher starts on today's AMDServer over LAN
 SSH before the 9a wipe. Every environmental finding (real sensor labels, idle counters, actual
-status size, churning hash categories) is recorded in section 9 ("Found on the live box") and folded
-into the spec, code, and E8 H4 rebuild recipe so 9a regrows the watcher from this repo alone.
+status size, churning hash categories, `nftables` JSON stability across updates) is recorded in
+section 9 ("Found on the live box") and folded into the spec, code, and E8 H4 rebuild recipe so 9a
+regrows the watcher from this repo alone.
 
 ## 2. Inherits
 
@@ -48,11 +50,11 @@ into the spec, code, and E8 H4 rebuild recipe so 9a regrows the watcher from thi
 - Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`), sections 3, 5.2, 5.3, 5.8,
   5.9, 8, 9 (governs where newer than E8 or Seed)
 - E8 rev 0.12 (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`), H1, H2, H3
-  - *Noted adjustments to fold back into E8 (N1):* `detail <category>` cap raised from 2 MB to 8 MiB
+  - *Noted adjustments to fold back into E8:* `detail <category>` cap raised from 2 MB to 8 MiB
     (for Python 3.14 `.venv` + `node_modules`), and armed `forward` chain counter rises latch
     `front_door = "close"` (stricter than E8's alert-only).
 - Seed 0.8 (`docs/plans/drafts/nobility_seed.md`), sections 2a, 2d, 2e, 2f step 6, 4
-- `cells/README.md` and `cells/CONTRACT_state_file.md` (draft v0.3)
+- `cells/README.md` and `cells/CONTRACT_state_file.md` (draft v0.4)
 - Gatehouse: `gatehouse/SPEC.md` (GH-R20, GH-R21, GH-R24), `gatehouse/CONTRACT.md` (section 7)
 
 ## 3. Assets, attackers, and trust boundary
@@ -63,8 +65,8 @@ owner's attention (anti-fatigue).
 
 | Attacker | Reaches | Controls |
 |---|---|---|
-| Taken-over service account on AMDServer (`st`, `spm`, `llm`, `stfront`, `gh-home`, `gh-front`) | Its own files, logs, local sockets, `spm` subuids | Cannot write `/var/lib/gsmon/`, bucket P/U files, or `gsmon`'s key; text it writes is never read by watcher; `spm` user-bus query is time-bounded and clamped; `spm` subuids `200000-265535` caught in rule 2 (`drop_service`); bucket S hashed in per-UID child with caps; bucket S changes stop only that service |
-| Compromised `osmon` (tricked agent or browser on aiserver) | `osmon`'s files, repo working tree, Royalty export folder | Cannot read `gs-watch`'s key, ntfy token, logs, or Gatehouse mirror; cannot reach ntfy's publish Unix socket; cannot write `state.json`, baselines, control files, or watcher code (root-owned); self-watch forks and drops privs via `setresuid`/`setresgid` with `O_NONBLOCK\|O_NOFOLLOW` |
+| Taken-over service account on AMDServer (`st`, `spm`, `llm`, `stfront`, `gh-home`, `gh-front`) | Its own files, logs, local sockets, `spm` subuids, unprivileged multicast joins | Cannot write `/var/lib/gsmon/`, bucket P/U files, or `gsmon`'s key; text it writes is never read by watcher; `spm` user-bus query is time-bounded and clamped; `spm` subuids `200000-265535` caught in rule 2 (`drop_service`); kernel IGMP/MLD multicast reports caught in `kernel_mcast` (alert only, no latch); bucket S hashed in per-UID capped child (`s_st_perms` contained to `sillytavern`) |
+| Compromised `osmon` (tricked agent or browser on aiserver) | `osmon`'s files, repo working tree, Royalty export folder | Cannot read `gs-watch`'s key, ntfy token, logs, or Gatehouse mirror; cannot reach ntfy's publish Unix socket or share a loopback IP with the phone (ntfy binds tailnet IP + Unix socket only); cannot write `state.json`, baselines, control files, or watcher code (root-owned); self-watch forks and calls `setgroups([])` + `setresgid`/`setresuid` with `O_NONBLOCK\|O_NOFOLLOW` |
 | Taken-over `gs-watch` on aiserver | `gsmon` read-only SSH, ntfy publish Unix socket, `state.json` | Cannot rewrite its own code, baselines, or control files (parent `/var/lib/gs-watch/` is `root:gs-watch 0750`); cannot run shells or `sudo` on AMDServer; cannot clear unreviewed marks or trigger `gs-update`; worst case through `state.json` is closing front door, stopping/restarting a listed unit, or blocking updates (accepted, Seed 2f) |
 | Hostile payload from AMDServer | `status.json`, `detail`, `output.jsonl` | Hard byte caps, strict JSON schema (numbers/fixed words/64-hex only), `parse_record` chain verification, fixed error codes only (no raw exception strings); refusal is a latched host-level trigger |
 
@@ -120,8 +122,8 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 - **W-R3 (aiserver `gs-watch` account, keys, and directory layout):**
   - System account `gs-watch` (`--system --user-group --shell /usr/sbin/nologin`, no `sudo`, no
     `wheel`, NOT in group `gs-steward`).
-  - Parent directory `/var/lib/gs-watch/` MUST be `root:gs-watch 0750` (S9: prevents `gs-watch`
-    from renaming `baselines/` or `control/`).
+  - Parent directory `/var/lib/gs-watch/` MUST be `root:gs-watch 0750` (prevents `gs-watch` from
+    renaming `baselines/` or `control/`).
   - SSH key (`ed25519`, touchless) MUST be generated inside `gs-watch` by the root-route install
     script (`sudo -u gs-watch ssh-keygen ...`), stored at `/var/lib/gs-watch/ssh/id_ed25519`
     (`gs-watch:gs-watch 0600`, dir `0700`); only the `.pub` half leaves.
@@ -138,27 +140,29 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 
 ### AMDServer status writer and `gsmon-dump` (W1)
 
-- **W-R4 (Root status writer):** A root systemd timer (`gsmon-status.timer`, every 5 minutes) MUST
-  collect numbers-only status and atomically write `/var/lib/gsmon/status.json` (`root:gsmon 0640`,
-  directory `/var/lib/gsmon/` `root:gsmon 0750`).
+- **W-R4 (Root status writer):** A root systemd timer (`gsmon-status.timer`, every 5 minutes;
+  `gsmon-status.service` ordered `After=egress-rules.service` per R2-S3) MUST collect numbers-only
+  status and atomically write `/var/lib/gsmon/status.json` (`root:gsmon 0640`, directory
+  `/var/lib/gsmon/` `root:gsmon 0750`).
   - It MUST NOT read chats, cards, SPM logs, Postgres tables, unit descriptions, or raw journal
     lines. Kernel error counts (`mce`, `aer`, `gpu_ring_timeout`, `gpu_reset`) MUST filter strictly
-    on kernel-sourced journal entries (`_TRANSPORT=kernel`) so no service account can spoof them
-    (N4).
+    on kernel-sourced journal entries (`_TRANSPORT=kernel`) so no service account can spoof them.
   - Querying `spm-postgres` (user Quadlet under untrusted service account `spm`, UID 986) MUST run
     under a hard **3-second timeout** with a sanitized environment and strict enum/int clamping; on
     timeout or unexpected output, emit `{"active": "failed", "sub": "unknown", "restarts": 0}` so a
     compromised `spm` user D-Bus socket cannot hang `gsmon-status` or poison `status.json` into a
     host-level `status_schema_invalid` trigger.
   - Missing `NRestarts` on `.timer` units defaults to `0`.
-  - **Live egress verification every 5 minutes (B6):** `gsmon-status` MUST check both that
+  - **Live egress verification every 5 minutes (B6, R2-S3, Note 3):** `gsmon-status` checks that
     `egress-rules.service` is `active` AND that `nft -j list table inet egress` succeeds with both
-    the `output` and `forward` hook chains present; `drops.egress_rules_active` is `true` ONLY when
-    both hold. In the same 5-minute run, `gsmon-status` computes `hashes.categories["p_egress_live"]`
-    from canonicalized `nft -j list table inet egress` JSON (stripping `metainfo`, `handle`, and
-    `counter` packet/byte counts; validating that dynamic cgroup sets `tailscaled_cg` and
-    `update_cg` hold only their expected cgroup or nothing, then stripping their dynamic element
-    values so a stopped `tailscaled` or active update does not cause false rule-hash drift).
+    `output` and `forward` hook chains present and that dynamic cgroup sets `tailscaled_cg` and
+    `update_cg` hold only their expected cgroup or nothing. If `nft` fails or a cgroup set holds an
+    unexpected value, `gsmon-status` MUST **retry once after 10 seconds**. If it still fails, it
+    writes `drops.egress_rules_active = false`, records `drops.egress_last_bad_at = <UTC>` (so a
+    transient bad 5-minute check between 15-minute pulls stays visible), and sets
+    `hashes.categories["p_egress_live"] = SHA256("NFT_CHECK_FAILED")`. On success, it computes
+    `p_egress_live` from canonicalized `nft -j list table inet egress` JSON (stripping `metainfo`,
+    `handle`, `counter` packet/byte counts, and dynamic `tailscaled_cg`/`update_cg` elements).
 
 - **W-R5 (Exact `status.json` schema, version 1):** Strict JSON, max `16384` bytes, all top-level
   keys required, no unknown keys:
@@ -184,22 +188,23 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - `cpu`: `{ "temp_c": <int|null>, "sensors_ok": <bool> }`.
   - `resources`: `{ "root_used_pct": <0..100>, "root_avail_mib": <int>, "models_used_pct":
     <0..100>, "mem_used_pct": <0..100>, "mem_avail_mib": <int>, "journal_mib": <int> }`.
-  - `drops`: `{ "egress_rules_active": <bool>, "split_enabled": <bool>, "per_account": { "stfront":
-    <int>, "st": <int>, "spm": <int>, "llm": <int>, "gsmon": <int>, "gsstew": <int>,
-    "gh_home": <int>, "gh_front": <int>, "gh_watcher": <int> }, "drop_service": { "loopback":
-    <int>, "tailnet": <int>, "lan_private": <int>, "public": <int> }, "drop_other": { "loopback":
-    <int>, "tailnet": <int>, "lan_private": <int>, "public": <int> }, "kernel_ts_rs": <int>,
-    "forward": <int> }`. (Before W6, `split_enabled` is `false` and split maps hold `0`; uncreated
-    accounts hold `0`; if `egress_rules_active == false`, counters report `0` and `egress_rules_active`
-    triggers `live_rules_mismatch` directly.)
+  - `drops`: `{ "egress_rules_active": <bool>, "egress_last_bad_at": <UTC|null>, "split_enabled":
+    <bool>, "per_account": { "stfront": <int>, "st": <int>, "spm": <int>, "llm": <int>, "gsmon":
+    <int>, "gsstew": <int>, "gh_home": <int>, "gh_front": <int>, "gh_watcher": <int> },
+    "drop_service": { "loopback": <int>, "tailnet": <int>, "lan_private": <int>, "public": <int> },
+    "drop_other": { "loopback": <int>, "tailnet": <int>, "lan_private": <int>, "public": <int> },
+    "kernel_ts_rs": <int>, "kernel_mcast": <int>, "forward": <int> }`. (Before W6, `split_enabled`
+    is `false` and split/mcast maps hold `0`; uncreated accounts hold `0`; if `egress_rules_active
+    == false`, counters report `0` and `egress_rules_active` triggers `live_rules_mismatch`.)
   - `kernel_errors`: `{ "mce": <int>, "aer": <int>, "gpu_ring_timeout": <int>, "gpu_reset": <int> }`
     (current boot counts only, `_TRANSPORT=kernel`).
   - `time_sync`: `{ "synced": <bool>, "offset_ms": <int|null> }`.
   - `tailscale`: `{ "online": <bool>, "key_expiry_disabled": <bool|null> }`.
-  - `update`: `{ "unreviewed": <bool>, "run_started_at": <UTC|null>, "run_finished_at": <UTC|null>,
-    "installed_at": <UTC|null>, "last_result": <enum|null>, "packages_count": <int>,
-    "reboot_or_restart_waiting": <bool>, "needs_reboot": <bool>, "services_waiting_count": <int> }`
-    (from `cells/CONTRACT_state_file.md` Interface 2; `unreviewed` is `true` if `unreviewed` OR
+  - `update`: `{ "unreviewed": <bool>, "active_run_started_at": <UTC|null>, "installing_since":
+    <UTC|null>, "run_started_at": <UTC|null>, "run_finished_at": <UTC|null>, "installed_at":
+    <UTC|null>, "last_result": <enum|null>, "packages_count": <int>, "reboot_or_restart_waiting":
+    <bool>, "needs_reboot": <bool>, "services_waiting_count": <int> }` (from
+    `cells/CONTRACT_state_file.md` Interface 2; `unreviewed` is `true` if `unreviewed` OR
     `installing` exists, or if `last-run.json` is malformed).
   - `heat_guard`: `{ "tripped": <bool>, "trip_reason": <"gpu_junction"|"gpu_mem"|null>,
     "trip_slot": <2-hex|null>, "trip_peak_c": <int|null>, "trip_at": <UTC|null>,
@@ -221,7 +226,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
      8 MiB for hash categories; `65536` bytes for `update_packages`).
   3. `gh-tail <from_seq>` (added in WG) — where `<from_seq>` matches `^[0-9]{1,9}$`, interpreted
      strictly as **1-based newline count to skip** (zero JSON parsing in `gsmon-dump`), under a
-     **15-second wall-clock timeout** (N8). Emits complete `\n`-terminated lines from
+     **15-second wall-clock timeout**. Emits complete `\n`-terminated lines from
      `/var/lib/gatehouse/watcher/output.jsonl` up to `1000` lines and `1048576` bytes per call. If
      a line exceeds `4096` bytes (`MAX_LINE_BYTES`), emits its first `4097` bytes + `\n` and stops;
      if the file has fewer than `from_seq` lines (remote truncation), emits `TRUNCATED\n` so
@@ -258,42 +263,50 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     the watcher MUST raise `pull_missed`.
   - **Retention:** Retain 30 days of accepted snapshots under `/var/lib/gs-watch/data/history/` and
     prune older files daily.
-  - **Counter rules (B1, S7):** Compare each counter with the previous accepted snapshot (at time
-    `T_prev` to `T_now`):
-    - **Update-overlap guard (B1):** If `drop_other` rose during an interval `[T_prev, T_now]` that
-      overlaps `[update.run_started_at, update.run_finished_at]` (or while `installing` was set),
-      raise `drop_other_during_update` (alert only, NO latch) so package scripts cannot close the
-      front door.
+  - **Counter rules (R2-B1, R2-B5, S7):** Compare each counter with the previous accepted snapshot
+    (interval `[T_prev, T_now]`):
+    - **Update-overlap guard (R2-B1):** Define `update_active` as true when `active_run_started_at`
+      or `installing_since` is non-null in either `T_prev` or `T_now`, OR when `[T_prev, T_now]`
+      overlaps `[run_started_at, run_finished_at]`. If `drop_other` rose while `update_active` is
+      true, raise `drop_other_during_update` (alert only, NO latch).
     - Otherwise, for `drop_other` or `forward`: same `boot_id` and counter increased, OR same
       `boot_id` and counter decreased (`counter_reset_same_boot`), OR new `boot_id` and counter > 0
       → alert, and if armed (and no valid hold), latch `front_door = "close"`.
-    - For `drop_service` (S7): treat rises as an event that closes automatically on the next pull
-      without a rise; deliver as a 4-hour summary and do NOT let it block `update_gate`.
-  - **Thresholds:** Raise alerts on: any `required_units` entry not `active`; `len(gpus) != 2`
-    (`gpu_count_mismatch`); `root_used_pct >= 85` or `models_used_pct >= 90` or `mem_used_pct >=
-    90`; `sensors_ok == false`; `time_sync.synced == false` or `|offset_ms| > 1000`;
-    `tailscale.online == false`; `kernel_errors` delta > 0; `heat_guard.tripped == true`;
-    `heat_guard.cpu_high_60s_at` set/updated; (once W5 enabled) `heat_guard.last_sample_at` is
-    `null` or `> 60` s older than `status.generated_at` (`heat_guard_stale`);
-    `drops.egress_rules_active == false` (latches `front_door = "close"`, `live_rules_mismatch`);
-    (once W4 enabled) `hashes.generated_at` is `null` or `> 108000` s (30 h) old (`hashes_stale`);
+    - For `drop_service` and `kernel_mcast`: treat rises as events that close automatically on the
+      next pull without a rise; deliver `drop_service` as a 4-hour summary and do NOT let
+      `drop_service` or `kernel_mcast` latch `front_door` or block `update_gate`.
+  - **Thresholds & alert closing (R2-S3, Note 4):** Raise alerts on: any `required_units` entry not
+    `active`; `len(gpus) != 2` (`gpu_count_mismatch`); `root_used_pct >= 85` or `models_used_pct >=
+    90` or `mem_used_pct >= 90`; `sensors_ok == false`; `time_sync.synced == false` or
+    `|offset_ms| > 1000`; `tailscale.online == false`; `kernel_errors` delta > 0 (closes on the
+    next pull with zero delta so old boot errors don't permanently block `update_gate`);
+    `heat_guard.tripped == true`; `heat_guard.cpu_high_60s_at` set/updated (closes once
+    `now_utc - cpu_high_60s_at > 3600` s without a newer high-CPU event); (once W5 enabled)
+    `heat_guard.last_sample_at` is `null` or `> 60` s older than `status.generated_at`
+    (`heat_guard_stale`); `drops.egress_rules_active == false` or `drops.egress_last_bad_at` newer
+    than `T_prev` (alerts without latching while `update_active` is true; outside `update_active`
+    and outside a valid hold, latches `front_door = "close"`, `live_rules_mismatch`); (once W4
+    enabled) `hashes.generated_at` is `null` or `> 108000` s (30 h) old (`hashes_stale`);
     `hashes.perm_checks_ok == false` (latches `front_door = "close"`, `bucket_p_mismatch`).
 
-- **W-R9 (ntfy, Unix-socket publish, fixed-word alerts, de-duplication, and daily heartbeat):**
+- **W-R9 (ntfy, Unix-socket publish, tailnet-only HTTP, de-dup, and heartbeat — R2-B4, R2-S2):**
   - Self-hosted `ntfy` on aiserver runs under system account `ntfy` with
-    `auth-default-access: deny-all`, `listen-http: "127.0.0.1:2586"`,
-    `listen-unix: "/run/gs-ntfy/ntfy.sock"` (`listen-unix-mode: 0660`, directory `/run/gs-ntfy/`
-    `ntfy:gs-watch 0750`), `web-root: "disable"`, `enable-login: false`, `enable-signup: false`,
-    `upstream-base-url: ""`, and `attachment-cache-dir: ""`.
-  - **`gs-watch` publishes exclusively over `/run/gs-ntfy/ntfy.sock` (S1):** `osmon` cannot open
-    this socket and cannot exhaust loopback IP rate limits against the watcher.
-  - Expose `<aiserver_tailnet_ip>:2586` exclusively via `systemd-socket-proxyd` (`FreeBind=yes`,
-    forwarding to `127.0.0.1:2586`) so `ss -tlnp` binds ONLY `127.0.0.1:2586` and
-    `<tailnet_ip>:2586` (check SELinux AVCs at W3; N5). Opening `2586/tcp` on the `tailnet`
-    firewalld zone and the phone tailnet grant are approved by the owner (2026-12-29) for W3.
+    `auth-default-access: deny-all`, `listen-http: "<aiserver_tailnet_ip>:2586"` (NO loopback
+    listener and NO `systemd-socket-proxyd`, so the phone connects with its own tailnet IP and
+    `osmon` cannot exhaust loopback rate limits against the phone),
+    `listen-unix: "/run/gs-ntfy/ntfy.sock"` (`listen-unix-mode: 0660`), `web-root: "disable"`,
+    `enable-login: false`, `enable-signup: false`, `upstream-base-url: ""`, and
+    `attachment-cache-dir: ""`. Unit ordered `After=tailscaled.service` with `Restart=on-failure`,
+    `RestartSec=5`.
+  - `/run/gs-ntfy` MUST be created via `tmpfiles.d` as `d /run/gs-ntfy 2750 ntfy gs-watch` (setgid
+    `2750` so `ntfy.sock` inherits group `gs-watch`; do NOT use `RuntimeDirectory=`, which resets
+    the group). `gs-watch` publishes exclusively over `/run/gs-ntfy/ntfy.sock`; `osmon` has no
+    access (`EACCES`).
+  - Opening `2586/tcp` on the `tailnet` firewalld zone and the phone tailnet grant are approved by
+    the owner (2026-12-29) for W3.
   - Two tokens, never in git: publish token in `/etc/gs-watch/ntfy-pub.token` (`root:gs-watch 0440`)
     and read token on the owner's phone only.
-  - **Delivery reliability (S1):** Mark an alert as delivered ONLY on HTTP `200`; on any error or
+  - **Delivery reliability:** Mark an alert as delivered ONLY on HTTP `200`; on any error or
     non-200 response, keep it queued in `/var/lib/gs-watch/data/alert_queue.json` and retry on the
     next cycle.
   - Every alert MUST use fixed event codes and bounded numbers only (never free text, paths, or
@@ -305,8 +318,8 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       send `RESOLVED: <code>` once when cleared.
     - `drop_service`: summed and sent at most once every **4 hours** while rising; closes on the
       next pull with zero delta.
-    - Other counter-jump alerts (`drop_other`, `forward`, `kernel_errors`): send once per pull cycle
-      where delta > 0 (or non-zero after reboot).
+    - Other counter-jump alerts (`drop_other`, `forward`, `kernel_errors`, `kernel_mcast`): send
+      once per pull cycle where delta > 0 (or non-zero after reboot).
   - **Daily heartbeat:** Once daily at **08:00 local time** (owner-approved, 2026-12-29; timer
     `Persistent=true`), send one ntfy message: `HEARTBEAT: all_green last_pull_age_min=N` or
     `HEARTBEAT: alerts_open count=K codes=<comma-separated-fixed-codes>`.
@@ -314,13 +327,14 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 ### Hash categories, buckets P/U/S, update drift, and baseline refresh (W4)
 
 - **W-R10 (Exhaustive hash partition — buckets P, U, S):** A daily root timer (`gsmon-hash.timer`,
-  `Persistent=true`; also restarted by `gs-update` after an install) hashes every path below.
-  `hashes.generated_at` MUST be recorded **before** the first file is read. Every hashed path MUST
-  belong to **exactly one** category and bucket (no overlap). Any path not explicitly listed in U or
-  S defaults to **P**.
-  - **Entry types, symlink safety, and percent-encoding (F3, S3):** `gsmon-hash` MUST NEVER follow
-    symlinks (`O_NOFOLLOW | O_NONBLOCK` on every path component, `lstat` / `follow_symlinks=False`).
-    Hash entries by type:
+  `Persistent=true`; also restarted by `gs-update` after an install and by Interface 3 refresh)
+  hashes every path below. `hashes.generated_at` MUST be recorded **before** the first file is
+  read. Every hashed path MUST belong to **exactly one** category and bucket (no overlap). Any path
+  not explicitly listed in U or S defaults to **P**, except that **nothing under
+  `/var/lib/{st,spm,llm,stfront}` is ever in bucket P** (R2-B5).
+  - **Entry types, symlink safety, and percent-encoding:** `gsmon-hash` MUST NEVER follow symlinks
+    (`O_NOFOLLOW | O_NONBLOCK` on every path component, `lstat` / `follow_symlinks=False`). Hash
+    entries by type:
     - regular file: `SHA256("REG\0<uid>:<gid>:<mode>\0" + content_sha256)`;
     - symlink: `SHA256("LNK\0" + readlink)` (so `/opt/spm/{logs,reports,state,run}` symlinks are
       verified as symlinks without ever touching `/var/lib/spm/`);
@@ -330,54 +344,59 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     as Python 3.14's `bin/𝜋thon`) is percent-encoded (`%XX`, uppercase hex) before writing sorted
     `<64-hex>  <encoded_path>\n` lines to `/var/lib/gsmon/detail/<category>.txt` (`root:gsmon
     0640`). The category digest in `status.json` is the SHA-256 of that file.
-  - **Bucket-S isolation and caps (B3):** `gsmon-hash` MUST hash and publish **all P and U
-    categories first**, and THEN hash each Bucket-S category in its own child process dropped to
-    that service's UID/GID, opening each path component with `O_NOFOLLOW | O_NONBLOCK`, with hard
-    per-category caps: **1 MiB per file**, **2,000 entries**, and **10 seconds** wall-clock time.
-    Exceeding any cap emits a fixed marker digest (`SHA256("CAP_EXCEEDED:<cat>")`) so it mismatches
-    the baseline and stops ONLY that service without ever delaying or blinding P/U hashing.
+  - **Bucket-S isolation and caps (B3, R2-S4, Note 2):** `gsmon-hash` MUST hash and publish **all P
+    and U categories first**, and THEN hash each Bucket-S category in its own forked child process
+    that calls `os.setgroups([])`, `setresgid`, `setresuid` to that service's UID/GID, opening each
+    path component with `O_NOFOLLOW | O_NONBLOCK`, with hard per-category caps: **1 MiB per file**,
+    **2,000 entries**, and **10 seconds** wall-clock time. **Any child result other than a clean
+    finish** (cap exceeded, crash, timeout, or killed by the service UID) writes a fixed marker
+    digest (`SHA256("S_HASH_FAILED:<cat>")`) — never leaving a stale digest in place — so it
+    mismatches the baseline and stops ONLY that service without delaying P/U.
 
   | Bucket | Category | Paths covered | Mismatch action |
   |---|---|---|---|
   | **P** | `p_egress_files` | `/etc/nftables/egress.nft`, `/etc/nftables/egress.local.nft` | Latched host-level trigger (`bucket_p_mismatch`) |
-  | **P** | `p_egress_live` | Computed every 5 min in `gsmon-status` (W-R4): canonical JSON of `nft -j list table inet egress` without `metainfo`, handles, counters, or dynamic `tailscaled_cg`/`update_cg` elements | Latched host-level trigger (`live_rules_mismatch`) |
-  | **P** | `p_gstories` | `/etc/gstories/` (incl. `stfront_allowlist.json`), `/etc/gatehouse/` (when present) | Latched host-level trigger |
+  | **P** | `p_egress_live` | Computed every 5 min in `gsmon-status` (W-R4): canonical JSON of `nft -j list table inet egress` without `metainfo`, handles, counters, or dynamic `tailscaled_cg`/`update_cg` elements | Latched host-level trigger (`live_rules_mismatch`; alert-only during `update_active`) |
+  | **P** | `p_gstories` | `/etc/gstories/` **excluding `/etc/gstories/secrets/`** (incl. `stfront_allowlist.json`), `/etc/gatehouse/` **excluding `/etc/gatehouse/secrets/` and `/etc/gatehouse/tls/`** (when present; R2-S7) | Latched host-level trigger |
   | **P** | `p_usr_local` | `/usr/local/bin/`, `/usr/local/sbin/` (incl. `stfront.py`, `gs-update`, `gsstew` wrappers, `st-lock-content.sh`), `/usr/local/lib/`, `/usr/local/lib64/`, `/usr/local/libexec/` | Latched host-level trigger |
   | **P** | `p_spm_code` | `/opt/spm/` (installed code; symlinks hashed by target only, never followed) | Latched host-level trigger |
   | **P** | `p_st_code` | `/opt/sillytavern/` (installed code + server `config.yaml`; NEVER `/var/lib/st/data/`) | Latched host-level trigger |
   | **P** | `p_units` | Project units (`egress-rules`, `gpu-tune`, `llm-*`, `spm-*`, `sillytavern`, `stfront`, `gsmon-*`, `gs-heat-guard`, `h1-deadman`, `gatehouse-*`), their `<unit>.d/` drop-ins (incl. `tailscaled.service.d/`, `user@986.service.d/`), H1/H1a mask symlinks, `/etc/systemd/system/*.wants/<project unit>`, `/etc/systemd/journald.conf.d/50-gs-caps.conf`, `/etc/logrotate.d/gs-*` | Latched host-level trigger |
-  | **P** | `p_net_dnf` | `/etc/NetworkManager/conf.d/9?-gs-*.conf`, `/etc/dnf/repos.override.d/`, `/etc/dnf/libdnf5.conf.d/50-gs-exclude.conf`, `/etc/dnf/versionlock.toml`, `/etc/ld.so.conf.d/`, `/etc/ld.so.preload` (if present) | Latched host-level trigger |
+  | **P** | `p_net_dnf` | `/etc/NetworkManager/conf.d/9?-gs-*.conf`, `/etc/dnf/repos.override.d/`, `/etc/dnf/libdnf5.conf.d/50-gs-exclude.conf`, `/etc/dnf/versionlock.toml`, `/etc/ld.so.conf.d/llama-cpp.conf`, `/etc/ld.so.preload` (if present; R2-B1) | Latched host-level trigger |
   | **P** | `p_containers_cron` | `/etc/containers/systemd/` (root Quadlets), `/var/spool/cron/` | Latched host-level trigger |
   | **P** | `p_sudoers_d` | `/etc/sudoers.d/` (incl. `gsstew`'s file) | Latched host-level trigger |
   | **P** | `p_admin_auth` | `authorized_keys` of non-service accounts (`root`, `amdserveradmin`, `/etc/ssh/authorized_keys/gsmon`, `/etc/ssh/authorized_keys/gsstew`); root's and `amdserveradmin`'s user units | Latched host-level trigger |
   | **P** | `p_amdgpu_mod` | `/usr/lib/modules/*/updates/` (patched `amdgpu` module; canonical path on Fedora 45) | Latched host-level trigger |
-  | **P** | `p_perms` | Deterministic digest of owner/group/mode checks on **root/admin-owned** secret files and locked directories (no contents read; `st`-owned paths moved to `s_st_perms` per B2) | Latched host-level trigger |
+  | **P** | `p_perms` | Explicit metadata-only (owner/group/mode, no contents read) checks on `/etc/gstories/secrets/`, `/etc/gatehouse/secrets/` and `/etc/gatehouse/tls/` (when present), and `/etc/ssh/authorized_keys/{gsmon,gsstew}` (R2-B5, R2-S7; nothing under `/var/lib/{st,spm,llm,stfront}`) | Latched host-level trigger |
   | **U** | `u_systemd` | Rest of `/etc/systemd/` (excluding `p_units`) | `update_drift` alert while `update.unreviewed == true`; latched host-level trigger (`bucket_u_mismatch_outside_update`) otherwise |
   | **U** | `u_net` | Rest of `/etc/NetworkManager/conf.d/`, `/etc/authselect/`, `/etc/nsswitch.conf` | Same as above |
   | **U** | `u_ssh_pam` | `/etc/ssh/` (excluding `authorized_keys/{gsmon,gsstew}`), `/etc/pam.d/` | Same as above |
-  | **U** | `u_accounts_sudo` | `/etc/passwd`, `/etc/group`, `/etc/sudoers` (not `sudoers.d/`) | Same as above |
+  | **U** | `u_accounts_sudo` | `/etc/passwd`, `/etc/group`, `/etc/subuid`, `/etc/subgid` (Note 7), `/etc/sudoers` (not `sudoers.d/`) | Same as above |
   | **U** | `u_cron` | `/etc/cron*` (excluding `/var/spool/cron/`) | Same as above |
-  | **U** | `u_dnf_sysctl` | Rest of `/etc/dnf/`, `/etc/yum.repos.d/`, `/usr/share/dnf5/repos.d/`, `/etc/sysctl.d/` | Same as above |
+  | **U** | `u_dnf_sysctl` | Rest of `/etc/dnf/`, `/etc/yum.repos.d/`, `/usr/share/dnf5/repos.d/`, `/etc/sysctl.d/`, rest of `/etc/ld.so.conf.d/` (excluding `llama-cpp.conf`; R2-B1) | Same as above |
   | **U** | `u_firewall` | `/etc/firewalld/`, normalized live `firewall-cmd --list-all-zones`, rest of `/etc/nftables/` | Same as above |
   | **S** | `s_st` | `st`'s `~/.config/systemd/user/`, `~/.config/systemd/user.control/`, `~/.local/share/systemd/user/`, `~/.config/environment.d/`, `~/.config/containers/systemd/`, `~/.ssh/{authorized_keys,rc,config,environment}`, and explicit start files (`.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zshenv`, `.zprofile`, `.bash_logout`, `.pam_environment`) | Alert + latched `unit_actions["sillytavern"] = "stop"` (contained in place) |
-  | **S** | `s_st_perms` | Owner/group/mode checks on `st`-writable data root (`/var/lib/st/data/`) and per-user read-only content folders (B2: prevents `st` creating an unlocked folder from closing the whole castle) | Alert + latched `unit_actions["sillytavern"] = "stop"` |
-  | **S** | `s_spm` | Same explicit user-unit/env/ssh/start paths for `spm` (incl. `spm-postgres` Quadlet; NEVER `.local/share/containers/`) | Alert + latched `"stop"` for `spm-proxy`, `spm-engine`, `spm-postgres` |
+  | **S** | `s_st_perms` | **Directories only** under `/var/lib/st/data/` checked against `st-lock-content.sh`'s fixed 23-RO / 7-RW folder rules; digests the deterministic pass/fail rule results (NOT the list of user folders or card files; R2-S6). Adding a user follows: hold → create → `st-lock-content.sh` → 1 fresh pull → release hold | Alert + latched `unit_actions["sillytavern"] = "stop"` |
+  | **S** | `s_spm` | Same explicit user-unit/env/ssh/start paths for `spm`, plus `~/.config/containers/*.conf` (Note 8) and `spm-postgres` Quadlet (NEVER `.local/share/containers/`) | Alert + latched `"stop"` for `spm-proxy`, `spm-engine`, `spm-postgres` |
   | **S** | `s_llm` | Same explicit paths for `llm` | Alert + latched `"stop"` for `llm-chat`, `llm-embed` |
   | **S** | `s_stfront` | Same explicit paths for `stfront` | Alert + latched `"stop"` for `stfront` |
 
   Chats, cards, `/var/lib/st/data/` file contents, `/var/lib/spm/logs/`,
-  `/var/lib/spm/.local/share/containers/`, and Postgres data MUST NEVER be hashed.
+  `/var/lib/spm/.local/share/containers/`, secret file contents, and Postgres data MUST NEVER be
+  hashed.
 
 - **W-R11 (Owner-only `detail` pull and baseline refresh):**
   - `detail <category>` MUST NEVER be pulled by the 15-minute job and MUST NEVER be exposed to an
     agent.
   - The owner's helper validates every line against
     `^[0-9a-f]{64}  /(?:[A-Za-z0-9._/+:@~-]|%[0-9A-F]{2})+$` (rejecting `..` path segments both raw
-    and `%`-decoded) for hash categories, or `^[A-Za-z0-9._+:~^-]{1,128}$` for `update_packages`
-    (S11: includes `^` for Fedora snapshot versions), under the W-R6 byte caps.
-  - Baseline refresh MUST follow `cells/CONTRACT_state_file.md` Interface 3: use one saved `status`
-    snapshot, verify `hashes.generated_at >= installed_at` and `sha256(detail) == snapshot digest`,
-    write the new baseline to `/var/lib/gs-watch/baselines/amdserver.json` (`root:gs-watch 0640`),
+    and `%`-decoded) for hash categories, or `^[A-Za-z0-9._+:~^-]{1,128}$` for `update_packages`,
+    under the W-R6 byte caps.
+  - Baseline refresh MUST follow `cells/CONTRACT_state_file.md` Interface 3: always restart
+    `gsmon-hash.service` + `gsmon-status.service` at `T_refresh`, take one snapshot `S` verifying
+    `S.hashes.generated_at >= T_refresh` and `sha256(detail) == S.hashes.categories[cat]`, reject
+    Bucket-S failure markers (allowing partial acceptance of P/U while leaving failing S latched),
+    write accepted digests to `/var/lib/gs-watch/baselines/amdserver.json` (`root:gs-watch 0640`),
     and ONLY THEN remove `/var/lib/gs-update/unreviewed` and `/var/lib/gs-steward/unreviewed`.
 
 ### Heat guard on AMDServer (W5)
@@ -386,11 +405,11 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - Runs as its own root service `gs-heat-guard.service` (`Restart=always`, `RestartSec=2`) on
     AMDServer, sampling every **5 seconds** (independent of aiserver and the 5-minute status timer)
     and atomically updating `last_sample_at` in `/var/lib/gsmon/heat-state.json` (`root:gsmon 0640`)
-    so `gsmon-status` can detect a hung guard (S5).
+    so `gsmon-status` can detect a hung guard.
   - Resolves sensors by sysfs `temp*_label` (`junction`, `mem` on each `amdgpu` hwmon; `Tdie` if
     present else `Tctl` on `k10temp`), NEVER by hardcoded `hwmonN` numbers, comparing raw
     millidegrees (`> 100_000` / `> 90_000`). A missing or unreadable sample sets `sensors_ok =
-    false` and **MUST NOT reset** an in-progress 60-second consecutive high-temperature count (S5).
+    false` and **MUST NOT reset** an in-progress 60-second consecutive high-temperature count.
   - **Decided (owner, 2026-12-29; subject to tuning after real load-test sensor logs):**
     - GPU `junction` > **100 °C** (`100_000` m°C) or GPU `mem` > **100 °C** (`100_000` m°C) for 60
       consecutive seconds (12 samples) MUST:
@@ -413,13 +432,18 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     drop_service` (`st`, `spm`, `llm`, `stfront`, future Bailey users) or `goto drop_other`
     (`gsmon`, `gsstew`, and once G1 lands: `gh-watcher` → `drop_other`; `gh-home`/`gh-front` →
     `drop_service` unless owner specifies `drop_other`).
-  - **Subordinate UID confinement for `spm` (B2):** In rule 2, before the general loopback accept,
-    add `meta skuid 200000-265535 counter name "spm" goto drop_service` so `spm`'s subuid range
-    cannot escape into loopback or trigger `drop_other` (`front_door = "close"`). Verify during W6
-    that `spm-postgres` (rootless Podman `pasta` running as `spm`) still connects normally.
+  - **Subordinate UID confinement for `spm`:** In rule 2, before the general loopback accept, add
+    `meta skuid 200000-265535 counter name "spm" goto drop_service` so `spm`'s subuid range cannot
+    escape into loopback or trigger `drop_other` (`front_door = "close"`). Verify during W6 that
+    `spm-postgres` (rootless Podman `pasta` running as `spm`) still connects normally.
   - Kernel IPv6 router solicitations on `tailscale0` (`oifname "tailscale0" icmpv6 type
     nd-router-solicit ip6 daddr ff02::2 ip6 hoplimit 255`) increment named counter `kernel_ts_rs`
     and drop silently (never alert).
+  - **Kernel-sent multicast reports (R2-B5):** Before the final `goto drop_other`, drop
+    `ip protocol igmp` and ICMPv6 multicast listener types (`mld-listener-report`,
+    `mld-listener-done`, `mld2-listener-report`) under named counter `kernel_mcast` (alert only,
+    never latches, so an unprivileged multicast join by a service account cannot close the front
+    door).
   - Everything else falls through unconditionally to `goto drop_other` (no `skuid != {...}` match).
   - **Standalone rate-limited logging:** Inside both `drop_service` and `drop_other`, place
     `limit rate 6/minute log prefix "<chain> " level info` as a **standalone non-verdict rule** at
@@ -433,15 +457,16 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - Deploying W6's `egress.nft` MUST use H1's 5-minute `h1-deadman` rollback switch in a quiet
     household window (`systemctl restart egress-rules` restarts the chat stack).
 
-- **W-R14 (Idle-counter arming week, S10):** For 7 days after W6 deploys, `drop_other` and
-  `forward` counter rises MUST alert only (NOT latch `front_door = "close"`). Before arming, the
-  observation week MUST exercise: **one reboot, one `egress-rules` restart, one `tailscaled`
-  restart, one `gs-update` run, and one model switch (`llm-switch.sh`)** so all benign operational
-  traffic is observed and fixed or documented first. After the owner reviews the 7-day record, the
-  owner enables `counter_triggers_armed: true` in `/etc/gs-watch/config.json` (`root:gs-watch
-  0640`). Once armed, any unexplained `drop_other` or `forward` rise (or same-boot decrease outside
-  a valid hold) latches `front_door = "close"`; `drop_service` rises alert as a 4-hour summary
-  (contained in place).
+- **W-R14 (Idle-counter arming week):** For 7 days after W6 deploys, `drop_other` and `forward`
+  counter rises MUST alert only (NOT latch `front_door = "close"`). Before arming, the observation
+  week MUST exercise: **one reboot, one `egress-rules` restart, one `tailscaled` restart, one
+  `gs-update` run, one model switch (`llm-switch.sh`), and an unprivileged multicast join as `st`
+  on both interfaces** (verifying `drop_other` stays 0 and recording any other unowned kernel
+  packets; R2-B5). After the owner reviews the 7-day record, the owner enables
+  `counter_triggers_armed: true` in `/etc/gs-watch/config.json` (`root:gs-watch 0640`). Once armed,
+  any unexplained `drop_other` or `forward` rise (or same-boot decrease outside a valid hold)
+  latches `front_door = "close"`; `drop_service` rises alert as a 4-hour summary (contained in
+  place).
 
 ### State file, Royalty export, and aiserver self-watch (W7, W8)
 
@@ -449,16 +474,18 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - After every pull cycle (including failed SSH or stale pulls), `gs-watch` atomically writes
     `/var/lib/gs-cells/watcher-state/state.json` (`gs-watch:gs-steward 0640` inside setgid `2750`
     dir) per the frozen `cells/CONTRACT_state_file.md`, enforcing:
-    1. **Host-level trigger latch:** any armed host-level trigger (outside a valid Interface 4 hold)
-       latches `front_door = "close"` with a `latch_id` in `/var/lib/gs-watch/data/latches.json`
-       until cleared via `/var/lib/gs-watch/control/unlatch.json`.
-    2. **Bucket-S stop latch:** Bucket-S mismatches (including `s_st_perms`) latch
-       `unit_actions[u] = "stop"` until cleared via Interface 3 or Interface 4.
+    1. **Host-level trigger latch:** any armed host-level trigger outside a valid Interface 4 hold
+       latches `front_door = "close"` with one compact lowercase `latch_id` per `(reason, category)`
+       (`fd:<epoch_s>:<reason>:<category_or_none>`) in `/var/lib/gs-watch/data/latches.json` until
+       cleared via `/var/lib/gs-watch/control/unlatch.json`.
+    2. **Bucket-S stop latch:** Bucket-S mismatches (including `s_st_perms` and child failure
+       markers) latch `unit_actions[u] = "stop"` (`stop:<unit>:<epoch_s>:<category>`) until cleared
+       via Interface 3 or Interface 4.
     3. **`unit_actions` precedence:** zero `"restart"` actions while `front_door == "close"`,
        `egress_rules_active == false`, a valid hold is active, or on a failed/stale pull; `"stop"`
        overrides `"restart"`; zero `"restart"` for `"llm-chat"` while `heat_guard.tripped == true`;
        otherwise emit `"restart"` ONLY when a listed stack unit reports `"failed"` or `"inactive"`
-       on **two consecutive fresh, valid pulls** (S4).
+       on **two consecutive fresh, valid pulls**.
   - `gs-watch` atomically writes a numbers-only copy of the latest validated status + open fixed
     alert codes + active `latch_id`s (never raw exception strings) to
     `/var/lib/gs-cells/export/latest_status.json` (`gs-watch:gs-watch 0644`, directory
@@ -466,26 +493,27 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 
 - **W-R16 (aiserver self-watch):**
   - A daily root timer on aiserver at **04:00 local time** (`Persistent=true`,
-    `RandomizedDelaySec=1h` per N7; owner-approved 2026-12-29) hashes the watched paths and
-    atomically writes `{ "version": 1, "generated_at": "<UTC>", "categories": { <name>: <64-hex> } }`
-    to `/var/lib/gs-watch/aiserver-digests.json` (`root:gs-watch 0640`). `gs-watch` NEVER reads the
+    `RandomizedDelaySec=1h`; owner-approved 2026-12-29) hashes the watched paths and atomically
+    writes `{ "version": 1, "generated_at": "<UTC>", "categories": { <name>: <64-hex> } }` to
+    `/var/lib/gs-watch/aiserver-digests.json` (`root:gs-watch 0640`). `gs-watch` NEVER reads the
     underlying files (so ntfy config/tokens and `/etc/sudoers` stay unreadable to `gs-watch`).
-  - **Safe traversal of `osmon`-writable paths (S9):** Any path under `~osmon` MUST be hashed in a
-    forked child process that drops privileges via `setresgid`/`setresuid` directly (no `exec` /
-    `runuser`, preventing `osmon` ptrace/environment tampering) with `O_NONBLOCK | O_NOFOLLOW` per
-    component, `S_ISREG` (symlinks hashed by target), a `10 MiB` per-file cap, and a hard timeout,
-    using an explicit fixed list of repo paths (never a recursive search of `~osmon`).
+  - **Safe traversal of `osmon`-writable paths (Note 2):** Any path under `~osmon` MUST be hashed
+    in a forked child process that calls `os.setgroups([])`, `setresgid`, `setresuid` directly (no
+    `exec` / `runuser`, preventing `osmon` ptrace/environment tampering) with
+    `O_NONBLOCK | O_NOFOLLOW` per component, `S_ISREG` (symlinks hashed by target), a `10 MiB`
+    per-file cap, and a hard timeout, using an explicit fixed list of repo paths (never a recursive
+    search of `~osmon`).
   - Watched paths:
     - **Decided:** the owner's manifest files (once B1 step 4 exists); `osmon`'s shell start files
       (`~/.bashrc`, `~/.bashrc.d/`, `~/.bash_profile`, `~/.profile`, `~/.zshrc`), `~osmon/bin/`,
       `~osmon/.local/bin/`, `~osmon/.ssh/{config,authorized_keys}`, and `~osmonadmin/.ssh/`; fixed
       list of repos' `.git/hooks/` and `.claude/` (plus `/etc/claude-code/`; expect churn in
-      `.claude/settings.local.json` and `~/.local/bin/` during discovery, N6); `/etc/ssh/`,
+      `.claude/settings.local.json` and `~/.local/bin/` during discovery); `/etc/ssh/`,
       `/etc/sudoers`, `/etc/sudoers.d/`, ntfy's config (`/etc/ntfy/server.yml`); polkit rules
       (`/etc/polkit-1/`, `/usr/share/polkit-1/rules.d/`, `/etc/pam.d/polkit-1`) and `/etc/group`
       (incl. `empower`, `wheel`); `/etc/udev/rules.d/`, `/usr/lib/udev/rules.d/`, and the digest of
       `getfacl -p /dev/uinput`.
-    - **Owner-approved additions (2026-12-29) & S3:** `/usr/local/lib/gs-watch/`,
+    - **Owner-approved additions (2026-12-29):** `/usr/local/lib/gs-watch/`,
       `/usr/local/lib/gs-steward/`, `/usr/local/lib/gatehouse/`,
       `/etc/systemd/system/gs-*.{service,timer}`, and `/etc/pam.d/{su,sddm,sudo}`.
   - `gs-watch` alerts `aiserver_selfwatch_stale` if `generated_at` is `> 108000` s (30 h) old, and
@@ -523,28 +551,31 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     *Noted exception:* this bends the "no extra groups for `gsmon`" pattern for simplicity; if
     stricter separation is ever wanted, replace with a root `systemd.path` append-sync into
     `/var/lib/gsmon/gh-output.jsonl`.
-  - **Schedule, liveness, and error handling (S6):**
+  - **Schedule, liveness, and error handling (Note 1):**
     - Runs in a persistent daemon (`gs-watch-gh.service`, `StartLimitBurst=5`,
       `StartLimitIntervalSec=300` so a damaged mirror doesn't spam `copy_tampered` in an infinite
       restart loop), sleeping 60 s between cycles so `WatcherCollector`'s monotonic `_last_heard`
       clock stays alive.
     - Each 60 s cycle calls `pull_once()` followed by `check_liveness()`.
     - Once daily, calls `check_prefix()` paginating from `gh-tail 0`. The pager MUST raise its own
-      `TransportError` on any SSH/network/timeout failure (never returning an early-ended iterator,
-      which `check_prefix` treats as tampering); the daemon catches `TransportError` and retries
-      later.
+      `TransportError(Exception)` — **NOT a subclass of `OSError`** (because
+      `WatcherCollector._guarded()` catches `OSError` as local mirror corruption) — on any
+      SSH/network/timeout failure; the daemon catches `TransportError` and retries later.
   - **Transport (`pull(from_seq)`):** Calls `ssh gsmon@<amdserver> "gh-tail <from_seq>"` with the
     W-R6 line/byte/time caps (`1000` lines, `1048576` bytes, 15 s timeout). Enforces the same
     `1048576` byte cap on aiserver before passing lines to `WatcherCollector.pull_once()`.
   - **Storage:** Append-only mirror at `/var/lib/gs-watch/data/gatehouse/mirror.jsonl` and state at
     `/var/lib/gs-watch/data/gatehouse/collector_state.json` (`gs-watch:gs-watch 0600`, dir `0700`).
-  - **ntfy sink, ordering, and flood cap (S1, S6):** `WatcherCollector` already delivers `single`
-    before `summed`. The sink publishes via `/run/gs-ntfy/ntfy.sock`, MUST NEVER raise on any
-    `parse_record`-validated record (formatting fallback to fixed `event` name only so
-    `check_liveness` is never blocked), and caps `GH-SINGLE` delivery at **20 messages per 5
-    minutes** (emitting a fixed `GH-SINGLE: overflow count=N` summary above the cap):
-    - `single` channel (incl. synthetic `copy_tampered` and `watcher_stopped` without `seq`) →
-      high-priority ntfy message prefixed `GH-SINGLE:`;
+  - **ntfy sink, durability, and flood cap (R2-S5):** `WatcherCollector` already delivers `single`
+    before `summed`. The sink formats fixed-word messages only (with a non-raising fallback to
+    fixed `event` name so formatting never blocks `check_liveness`), **durably appends the message
+    to `/var/lib/gs-watch/data/alert_queue.json` (raising ONLY if queue persistence fails, so
+    `WatcherCollector` retries rather than dropping the alert)**, and then delivers via
+    `/run/gs-ntfy/ntfy.sock`.
+    - `single` channel → high-priority ntfy message prefixed `GH-SINGLE:`; capped at **20 messages
+      per 5 minutes**, EXCEPT that `copy_tampered`, `watcher_stopped`, `log_tampered`,
+      `passkey_approved`, and `key_new_device` are **exempt from the cap**. Above the cap, emit a
+      fixed-word per-event count summary (`GH-SINGLE: overflow counts=<event>:<n>,...`).
     - `summed` channel (`burst_summary`) → normal-priority ntfy message prefixed `GH-SUMMED:`.
     Gatehouse's `delivered` byte-offset cursor is independent of H2's alert de-duplication table so
     neither can suppress the other.
@@ -553,25 +584,25 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 
 | ID | Proves | What must be observed |
 |---|---|---|
-| W-C1 | W-R8, W-R9 | Each threshold (unit down, `gpu_count_mismatch`, disk/mem, time offset, tailscale offline, kernel error from `_TRANSPORT=kernel` only, `cpu_high_60s_at`, `heat_guard_stale`, `status_stale`, `hashes_stale`) fires on a synthetic test value and reaches the owner's phone via ntfy with fixed words only. |
-| W-C2 | W-R10, W-R13, W-R15 | Stopping a unit (two fresh pulls → `"restart"`), raising a drop counter (`drop_service`, `drop_other`, `forward`, `spm` subuid `200000-265535` → `drop_service`, >6 pkt/min still drops in `egress.nft`), flushing `table inet egress` (`egress_rules_active == false` → `live_rules_mismatch` within 5 min), changing a hashed file in P, U (during and outside an update window), and S (`s_st_perms` stops only `sillytavern`), and changing a live egress rule each produce the exact expected alert and latched state-file word; a subsequent clean pull does NOT unlatch `front_door = "close"` or emit `"restart"` for `stfront`; an Interface 4 hold suppresses latching without hiding `change_window` alerts; Interface 4 `unlatch.json` clears only named latch IDs. |
+| W-C1 | W-R8, W-R9 | Each threshold (unit down, `gpu_count_mismatch`, disk/mem, time offset, tailscale offline, kernel error from `_TRANSPORT=kernel` only, `cpu_high_60s_at` closing after 1 h, `heat_guard_stale`, `status_stale`, `hashes_stale`) fires on a synthetic test value and reaches the owner's phone via ntfy with fixed words only. |
+| W-C2 | W-R10, W-R13, W-R15 | Stopping a unit (two fresh pulls → `"restart"`), raising a drop counter (`drop_service`, `drop_other`, `forward`, `spm` subuid `200000-265535` → `drop_service`, `st` multicast join → `kernel_mcast` with `drop_other == 0`, >6 pkt/min still drops in `egress.nft`), flushing `table inet egress` (`egress_rules_active == false` → `live_rules_mismatch` within ~20 min / one status+pull cycle), changing a hashed file in P, U (during and outside an update window), and S (`s_st_perms` stops only `sillytavern`), and changing a live egress rule each produce the exact expected alert and latched state-file word; a subsequent clean pull does NOT unlatch `front_door = "close"` or emit `"restart"` for `stfront`; an Interface 4 hold suppresses all latches without hiding `change_window` alerts; a generated lowercase `latch_id` passes `unlatch.json` validation and clears exactly that one latch. |
 | W-C3 | W-R8 | Stopping the pull (or freezing `status.json` `generated_at`) for 60 minutes raises `pull_missed`. |
 | W-C4 | W-R6, W-R8 | An oversize (>16 KB) or malformed `status.json` (or missing hash category after W4) is refused with a fixed-code alert (no raw exception text) and latches `front_door = "close"`; a hung/garbage `spm` user D-Bus clamps cleanly to `spm-postgres` `failed` without poisoning `status.json`. |
 | W-C5 | W-R2, W-R6 | `sshd -T -C user=gsmon,addr=<aiserver>` and `user=amdserveradmin,addr=<aiserver>` both show expected settings; `gsmon` from any other address is refused; `ssh gsmon@ 'id'`, shell, TCP/streamlocal forward, and unknown commands return 0 bytes and non-zero exit; `gsmon` has no `sudo`, no `systemd-journal`, and zero outbound/loopback access. |
 | W-C6 | W-R12 | With a lowered test limit, `gs-heat-guard` writes `/var/lib/gsmon/heat-trip` first, then stops `llm-chat@*.service`; the unit stays stopped after a reboot (`AssertPathExists=!`); `llm-switch.sh` refuses at the top and reports the trip until the owner removes the trip file; `state.json` does NOT emit `"restart"` for `llm-chat` while tripped; an unreadable sensor sample does not reset the 60 s counter; a hung guard triggers `heat_guard_stale`. |
-| W-C7 | W-R8 | A reboot with non-zero drops immediately after raises an alert; a counter decreasing with the same `boot_id` raises `counter_reset_same_boot` (and latches `front_door = "close"` when armed); a `drop_other` rise overlapping a `gs-update` run alerts `drop_other_during_update` without latching. |
-| W-C8 | W-R9 | ntfy refuses reads and publishes without valid tokens (`401`/`403`); web UI disabled; `ss -tlnp` shows listening sockets ONLY on `127.0.0.1:2586` and `<tailnet_ip>:2586` (0 SELinux AVCs); flooding bad tokens as `osmon` on loopback does NOT block `gs-watch` publishing over `/run/gs-ntfy/ntfy.sock`; non-200 publish queues and retries. |
+| W-C7 | W-R8 | A reboot with non-zero drops immediately after raises an alert; a counter decreasing with the same `boot_id` raises `counter_reset_same_boot` (and latches `front_door = "close"` when armed); a `drop_other` rise overlapping an active or finished `gs-update` run alerts `drop_other_during_update` without latching. |
+| W-C8 | W-R9 | ntfy refuses reads and publishes without valid tokens (`401`/`403`); web UI disabled; `ss -tlnp` shows listening TCP socket ONLY on `<tailnet_ip>:2586` (no loopback listener, 0 SELinux AVCs); `gs-watch` publishes via `/run/gs-ntfy/ntfy.sock` (`2750` `tmpfiles.d`) while `osmon` gets `EACCES`; flooding bad tokens as `osmon` does NOT block alerts reaching the phone; non-200 publish queues and retries. |
 | W-C9 | W-R1, W-R3, W-R15 | As `osmon`: reading `gs-watch`'s key, ntfy token/socket, logs, mirror, or state fails; writing `/var/lib/gs-cells/watcher-state/state.json` or `/var/lib/gs-cells/export/` fails; reading `/var/lib/gs-cells/export/latest_status.json` succeeds. As `gs-watch`: writing `/usr/local/lib/gs-watch/`, `/etc/gs-watch/`, `/var/lib/gs-watch/baselines/`, `/var/lib/gs-watch/control/`, or renaming `baselines/` fails. As `gs-steward`: reading a freshly atomically-replaced `state.json` succeeds (`2750` setgid). |
 | W-C10 | W-R7, W-R8 | A week of status snapshots stays under a few MB; journald caps and `su`-scoped logrotate configs pass `logrotate --debug` without errors. |
-| W-C11 | W-R10, W-R11 | Owner's baseline refresh verifies `hashes.generated_at >= installed_at` and `sha256(detail) == snapshot digest`, and writes the new baseline before removing both unreviewed marks; neither `gs-watch` nor `gs-steward` can run it; `detail` handles `%`-encoded paths (e.g. `bin/𝜋thon`) and rejects malformed lines or raw/decoded `..` paths; an oversized Bucket-S file/tree hits the per-S cap and stops only that service without delaying P/U. |
+| W-C11 | W-R10, W-R11 | Owner's baseline refresh triggers fresh `gsmon-hash` + `gsmon-status`, verifies `hashes.generated_at >= T_refresh` and `sha256(detail) == snapshot digest`, writes accepted baselines before removing unreviewed marks, refuses Bucket-S failure markers while allowing P/U partial acceptance; neither `gs-watch` nor `gs-steward` can run it; `detail` handles `%`-encoded paths (e.g. `bin/𝜋thon`) and rejects malformed lines or raw/decoded `..` paths; an oversized or killed Bucket-S child writes `S_HASH_FAILED:<cat>` and stops only that service without delaying P/U. |
 | W-C12 | W-R16 | Modifying a watched aiserver path (incl. `~/.local/bin`, `~/.bashrc.d`, `~/.ssh/config`, `/usr/local/lib/gatehouse/`) raises `aiserver_selfwatch_mismatch`; a planted FIFO in `~osmon` does not hang self-watch; `gs-watch` cannot read `/etc/ntfy/server.yml` or `/etc/sudoers`. |
-| W-C13 | W-R18 | `gh-tail` rejects non-digits, enforces line/byte/time caps, and signals truncation/overlong lines; tampering or truncation raises `GH-SINGLE: event=copy_tampered`; a network error during `check_prefix` retries without false `copy_tampered`; stopping Gatehouse watcher for >180 s raises `GH-SINGLE: event=watcher_stopped`; `single` alerts are not delayed by `summed` bursts and cap cleanly at 20/5 min. |
+| W-C13 | W-R18 | `gh-tail` rejects non-digits, enforces line/byte/time caps, and signals truncation/overlong lines; tampering or truncation raises `GH-SINGLE: event=copy_tampered`; a network error during `check_prefix` raises non-`OSError` `TransportError` and retries without false `copy_tampered`; stopping Gatehouse watcher for >180 s raises `GH-SINGLE: event=watcher_stopped`; `single` alerts are not delayed by `summed` bursts, exempt events bypass the 20/5 min cap, and overflow messages list per-event counts. |
 | W-C14 | W-R17 | (If W9 ever built) Unknown report names, symlinks, hardlinks (`st_nlink > 1`), oversize requests, and rate-limit excess are refused; `detail <category>` is unreachable via diagnostics. |
 
 ## 6. Interfaces
 
 - **Watcher → Steward:** `/var/lib/gs-cells/watcher-state/state.json` (`cells/CONTRACT_state_file.md`, Interface 1).
-- **Steward S1 (`gs-update`) → Watcher:** `/var/lib/gs-update/{installing,unreviewed,last-run.json}` (`cells/CONTRACT_state_file.md`, Interface 2).
+- **Steward S1 (`gs-update`) → Watcher:** `/run/gs-update.running` and `/var/lib/gs-update/{installing,unreviewed,last-run.json}` (`cells/CONTRACT_state_file.md`, Interface 2).
 - **Owner → Watcher & Steward:** Owner's baseline refresh (`cells/CONTRACT_state_file.md`, Interface 3).
 - **Owner → Watcher:** Change-window hold & unlatch (`/var/lib/gs-watch/control/{hold,unlatch}.json`, `cells/CONTRACT_state_file.md`, Interface 4).
 - **Watcher → Royalty / Agents:** `/var/lib/gs-cells/export/latest_status.json` (read-only numbers, fixed alert codes, active latch IDs).
@@ -583,14 +614,14 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 |---|---|---|---|---|
 | W1 | Status writer (`gsmon-status.timer`, 5-min `p_egress_live` + `_TRANSPORT=kernel`), `gsmon-dump`, `20-gsmon.conf` (`Match all`), root-owned `authorized_keys`, journald caps, `su`-scoped logrotate (optional `w2_install.sh prep-key` first) | AMDServer | Royal chat (Titan window) | — |
 | W2 | `gs-watch` account, `root:gs-watch 0750` parent, key made inside it, 15-minute pull job, 16 KB cap, freshness & strict schema check, 30-day history, missed-pull alert (logged until W3) | aiserver | Owner (root route) | W1 |
-| W3 | Self-hosted `ntfy` (`127.0.0.1:2586` + `/run/gs-ntfy/ntfy.sock` + `systemd-socket-proxyd` on tailnet), fixed-word alerts, delivery retry queue, de-dup/repeat rules, daily heartbeat | aiserver | Owner (port & grant approved) | W2 |
-| W4 | Daily hash timer (`gsmon-hash.timer`, P/U first, per-UID capped S, `DIR`/`OTHER`, symlink-safe + `%`-encoded), buckets P/U/S (incl. `gsstew` paths and `s_st_perms`), baselines, update-drift rule, owner-only `detail` pull, owner's baseline refresh | Both | Both | W3, Steward S1 |
+| W3 | Self-hosted `ntfy` (`<tailnet_ip>:2586` + `/run/gs-ntfy/ntfy.sock` via `2750` `tmpfiles.d`), fixed-word alerts, delivery retry queue, de-dup/repeat rules, daily heartbeat | aiserver | Owner (port & grant approved) | W2 |
+| W4 | Daily hash timer (`gsmon-hash.timer`, P/U first, per-UID capped S with `setgroups([])`, `DIR`/`OTHER`, symlink-safe + `%`-encoded), buckets P/U/S (incl. `gsstew` paths, `s_st_perms`, secrets excluded from `p_gstories`), baselines, update-drift rule, owner-only `detail` pull, owner's baseline refresh | Both | Both | W3, Steward S1 |
 | W5 | `gs-heat-guard.service` (`Restart=always`, `last_sample_at`), `AssertPathExists=!` trip file on `llm-chat@.service`, `llm-switch.sh` top-of-script check | AMDServer | Royal chat | W1 |
-| W6 | Named drop counters (`drop_service` / `drop_other`, `spm` subuid `200000-265535` rule, standalone rate-limited log rule, destination classes, `kernel_ts_rs`, `gsmon`/`gsstew` → `drop_other`), 7-day arming week (with required operational tests) | AMDServer (`egress.nft`, bucket P) | Royal chat (coordinate `gsstew` UID with S2) | W3 |
+| W6 | Named drop counters (`drop_service` / `drop_other`, `spm` subuid `200000-265535` rule, `kernel_mcast`, standalone rate-limited log rule, destination classes, `kernel_ts_rs`, `gsmon`/`gsstew` → `drop_other`), 7-day arming week (with required operational + multicast tests) | AMDServer (`egress.nft`, bucket P) | Royal chat (coordinate `gsstew` UID with S2) | W3 |
 | W7 | State file writer (`2750` setgid dir, latches + precedence + Interface 4 hold/unlatch) for steward; Royalty read-only export folder | aiserver | Owner | W3, frozen `CONTRACT_state_file.md` |
-| W8 | aiserver self-watch root timer (`Persistent=true`, `RandomizedDelaySec=1h`, forked `setresuid` for `~osmon`) + digest comparison | aiserver | Owner | W3 |
+| W8 | aiserver self-watch root timer (`Persistent=true`, `RandomizedDelaySec=1h`, forked `setgroups([])` + `setresuid` for `~osmon`) + digest comparison | aiserver | Owner | W3 |
 | W9 | *(Deferred, owner 2026-12-29)* Read-only named diagnostics | Both | Both | W7 |
-| WG | Gatehouse collector: `gsmon` in `gh-watcher` read-only group + `gh-tail` in `gsmon-dump`, persistent 60 s `WatcherCollector` daemon (`StartLimitBurst=5`), daily `check_prefix()` with `TransportError` handling, capped ntfy Unix-socket sink | Both | Royal chat + Owner | W3, Gatehouse G1 |
+| WG | Gatehouse collector: `gsmon` in `gh-watcher` read-only group + `gh-tail` in `gsmon-dump`, persistent 60 s `WatcherCollector` daemon (`StartLimitBurst=5`), daily `check_prefix()` with non-`OSError` `TransportError`, durable-queue + exempt-list ntfy Unix-socket sink | Both | Royal chat + Owner | W3, Gatehouse G1 |
 
 ## 8. Owner decisions (2026-12-29) and remaining open items
 
@@ -622,25 +653,30 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 ## 9. Found on the live box (DNA discovery log)
 
 Record dated environmental findings here during pre-wipe discovery (W1–W8) so 9a regrows the watcher
-from this repo alone:
+from this repo alone (including `p_egress_live` digest before/after an `nftables` upgrade and any
+churn in `.claude/settings.local.json` or `~/.local/bin/`):
 
 - *(None yet — nothing built.)*
 
 ## 10. Changelog
 
+- `0.5` (2026-12-30): Folded in all Claude D6 Round 2 findings
+  (`docs/audits/watcher_spec_review_claude_r2.md`, R2-B1–B5, R2-S1–S7, Notes 1–9): `/run/gs-update.running`
+  + `active_run_started_at`/`installing_since` in `status.json` + narrow `/etc/ld.so.conf.d/llama-cpp.conf`
+  to P (R2-B1); refresh always restarts `gsmon-hash` at `T_refresh` + handles interrupted
+  `installing` (R2-B2); compact lowercase per-(reason,category) latch IDs + unlatch merge (R2-B3,
+  Note 6); `tmpfiles.d` `2750` `/run/gs-ntfy` + tailnet-only ntfy HTTP listener dropping
+  `systemd-socket-proxyd` (R2-B4, R2-S2); `kernel_mcast` IGMP/MLD drop counter + explicit `p_perms`
+  list excluding `/var/lib/{st,spm,llm,stfront}` (R2-B5); consistent hold rules + `issued_at <=
+  now + 60` + wait for 1 fresh pull before removing hold (R2-S1); 10 s `nft` retry + `After=egress-rules`
+  + `egress_last_bad_at` + alert-only during `update_active` (R2-S3, Note 3); Bucket-S failure
+  marker on any non-clean child exit + partial P/U acceptance (R2-S4); Gatehouse durable-queue
+  sink, exempt critical events, per-event overflow counts, non-`OSError` `TransportError` (R2-S5,
+  Note 1); directory-result-only `s_st_perms` + new-user hold flow (R2-S6); exclude secrets folders
+  from `p_gstories` (R2-S7); `setgroups([])`, alert closing rules, `/etc/subuid`/`/etc/subgid`,
+  `~/.config/containers/*.conf` (Notes 2, 4, 7, 8).
 - `0.4` (2026-12-30): Folded in all Claude D6 Round 1 findings (`docs/audits/watcher_spec_review_claude_r1.md`,
-  B1–B6, S1–S11, N1–N9): pre-install `installing` mark + `systemctl restart gsmon-hash.service` +
-  update-overlap `drop_other_during_update` + canonical JSON `p_egress_live` (B1); `spm` subuid
-  `200000-265535` rule + `s_st_perms` split (B2); P/U-first hashing + per-UID capped S children
-  (B3); `2750` setgid `watcher-state/` (B4); Interface 4 change-window hold & unlatch (B5); 5-min
-  `p_egress_live` + hook verification + `tailscaled_cg` normalization (B6); ntfy Unix-socket
-  publish + retry queue + `GH-SINGLE` cap (S1); single-snapshot `detail` hash match in refresh
-  (S2); `DIR`/`OTHER` hash types, extra user-unit/ld.so/gatehouse paths (S3); two-pull `"restart"`
-  (S4); heat-guard `last_sample_at` & non-resetting bad reads (S5); `TransportError` &
-  non-raising formatter & `StartLimitBurst` in WG (S6); 4-hour `drop_service` summary not blocking
-  `update_gate` (S7); `python3 -IB` (S8); `root:gs-watch 0750` parent & forked `setresuid` (S9);
-  arming-week operational checklist (S10); exact hash-category set & `^` in NEVRA regex (S11);
-  `_TRANSPORT=kernel`, `Persistent=true`, `RandomizedDelaySec=1h`, 15 s `gh-tail` timeout (N1–N9).
+  B1–B6, S1–S11, N1–N9).
 - `0.3` (2026-12-29): Recorded owner decisions on §8 items 1–6.
 - `0.2` (2026-12-29): Folded in initial Carbon pre-review findings (F1–F12, N1–N4).
 - `0.1` (2026-12-29): Initial draft of `cells/watcher/SPEC.md` and `cells/CONTRACT_state_file.md`.
