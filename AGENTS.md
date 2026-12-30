@@ -34,6 +34,13 @@
   alerts). Mutation and adaptation happen off-host on aiserver via reviewed diffs (Elephant–Goldfish / D6)
   and re-expression; never run a config-mutating tool-using LLM agent on AMDServer.
 - **Version control (`jj`):** Always commit explicit paths (`jj commit <paths> -m ...`), never the
-  whole working copy (`.vscode/settings.json` stays uncommitted on purpose), and do not push.
+  whole working copy (`.vscode/settings.json` stays uncommitted on purpose). Push only to the
+  private GitHub backup remote `origin`, and only by the owner: each push
+  needs a Titan touch (deploy key, owner 2026-12-30). Agents never push.
 - **Layout (owner, 2026-12-30):** user-facing services go in `castle/<service>/` (code, hand-off and
   deploy pieces together); management cells go in `nobility/<cell>/`. See `README.md`, "Layout".
+- **Branches (owner, 2026-12-30):** the royal chat (Royalty, the elephant) works on `main` in the main
+  repo folder and tracks all work there. Each build chat works on its own branch in its own worktree
+  (`~/.gemini/antigravity/worktrees/gstories/<branch>`), never in the main folder. A branch merges into
+  `main` only after its review passes and the owner gives the go; the royal chat does the merge. Build
+  chats merge `main` into their branch to pick up answers and plan changes.

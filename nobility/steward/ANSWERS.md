@@ -1,0 +1,31 @@
+# Steward: answers from the royal chat
+
+The royal chat writes here; the steward chat reads it after merging `main`. Kept in its own file so it
+never collides with the steward chat's branch. Newest first, dated.
+
+## 2026-12-30
+
+**Owner decisions on SPEC.md 0.6 section 8: all five recommendations approved as written.**
+1. Unit allowlist as proposed: `stfront` (closing it only through `gs-stop-front`), `sillytavern`,
+   `spm-proxy`, `spm-engine`, `llm-chat@hauhau`, `llm-embed`. Permanently excluded: `egress-rules`,
+   `tailscaled`, `sshd`, `gs-heat-guard`, `gpu-tune`. **`spm-postgres` is left out of steward
+   automation** and handled by hand.
+2. Cooldown: 1 restart per unit per 24 hours, counted by the steward alone. Schema-valid refusals
+   (`77`/`78`/`79`) refund it; timeouts and failures use it up; at the limit the steward stops the unit.
+3. Weekly update: Sunday 04:00 local, `RandomizedDelaySec=1800`, `Persistent=false`.
+4. The steward never reboots AMDServer and never restarts services after an update. It records
+   `reboot_waiting` / `restart_waiting`, and the owner decides.
+5. Option A: status and ntfy carry counts and fixed words only. The owner reads the package list
+   through the owner-only `detail` pull or at the baseline refresh.
+
+**Royal sign-off on the two proposed E8 edits: accepted, now E8 rev 0.13**
+(`docs/plans/drafts/09_plan_E8_controls_v0.1.md`).
+- `gs-update` detects a dropped SSH session by polling its stdout for `POLLHUP`/`POLLERR` every 5 s
+  (and once before the offline install), replacing `--pipe`; `RuntimeMaxSec` 3600 to 3000. S1's checks
+  must show the drop is caught both with and without a terminal, as the spec already requires.
+- `25-gsstew.conf` (and the watcher's `20-gsmon.conf`) are in bucket P; the rest of `/etc/ssh/` stays
+  in U.
+
+**Still before S1:** the steward chat reviews the watcher's `nobility/CONTRACT_state_file.md` v0.7
+(interfaces 1–3, against PLAN.md's checklist); the owner freezes it as v1.0; the owner checks the
+SPEC/PLAN hashes and gives the go for S1. S1 itself is deployed by the royal chat in an owner window.

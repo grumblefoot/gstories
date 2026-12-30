@@ -4,7 +4,7 @@ The sign-in gate and home page for gstories users. It keeps attackers out (autom
 spies included), verifies that people are who they claim to be, and gives each verified person their
 own services and nothing else.
 
-**Status (2026-12-30): spec 0.7, contract 1.1 (draft), and slices 0–9 built and D6-reviewed (`VERDICT: LGTM`, 1,679 tests passing on Python 3.15.3). Not yet deployed onto AMDServer.** Start with
+**Status (2026-12-30): spec 0.7, frozen contract 1.1, and slices 0–9 built and D6-reviewed (`VERDICT: LGTM`, 1,679 tests passing on Python 3.15.3). Not yet deployed onto AMDServer.** Start with
 [HANDOFF.md](HANDOFF.md). Name and folder approved
 by the owner.
 

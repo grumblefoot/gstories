@@ -13,7 +13,7 @@ D6-reviewed (`VERDICT: LGTM`), and committed.** Nothing has been deployed onto A
   [R3 `LGTM`](../docs/audits/gatehouse_slice9_code_review_r3_claude.md)). Fixes whole-system review
   findings **1 (per-service wall + `ExecStartPre=+` unconditional-drop check), 2, 3, 4, 6 and 7**.
 - [SPEC.md](SPEC.md) is unchanged at **0.7** (per [castle_layers.md](../docs/plans/drafts/castle_layers.md): basic user = SPM key only; SillyTavern and Personal Agent = privileged services).
-- [CONTRACT.md](CONTRACT.md) is at **1.1 (draft)** with matching [contract/examples.json](contract/examples.json) — ready for owner freeze.
+- [CONTRACT.md](CONTRACT.md) is at **1.1, frozen by the owner 2026-12-30**, with matching [contract/examples.json](contract/examples.json).
 - All implementation slices (**Slices 1–9**) are built under `src/gatehouse/`, `deploy/`, and `tests/`, packaged via [pyproject.toml](pyproject.toml).
 - Full test suite passes in air-gapped `goldfish-test` on **Python 3.15.3** (`cryptography 51.0.1`,
   `httpx 0.29.0`): **`1,679 passed`** (`-W error`, 0 failures, 0 skipped). `bash -n` passes on
@@ -21,14 +21,22 @@ D6-reviewed (`VERDICT: LGTM`), and committed.** Nothing has been deployed onto A
 - Embedded release manifests are up to date inside [deploy/gatehouse-install.sh](deploy/gatehouse-install.sh)
   (SHA-256: `a3c5f3b1ee7291acc1ad030bdd5e25fec93bcccb2031e15b271ceac18543ddf4`).
 
+## Royal chat, 2026-12-30: done, and stale-release fix completed
+
+- **Contract 1.1 frozen by the owner** (`CONTRACT.md` header and history updated).
+- **G1 plan 0.4:** the installer is copied to a root-owned path, then hashed and run from there.
+- **Stale release fixed (2026-12-30):** re-ran `deploy/make-release.sh` to refresh the embedded hashes
+  for `src/gatehouse/sessions.py` (`1fa8c6de...`) and `deploy/check-egress.sh` (`80177bb5...`),
+  verified all **1,679 tests passing** (`-W error`, Python 3.15.3) and `bash -n` on all three deploy
+  scripts, and committed. Verified installer SHA-256:
+  `a3c5f3b1ee7291acc1ad030bdd5e25fec93bcccb2031e15b271ceac18543ddf4`. Ready for G1.
+
 ## Next actions for the royal chat (before G1 starts)
 
-1. **Freeze [CONTRACT.md](CONTRACT.md) v1.1** (currently marked draft).
-2. **Update [12_plan_E7b_G1_deploy.md](../docs/plans/drafts/12_plan_E7b_G1_deploy.md):** Claude's
-   Slice 9 review (R1–R3) flagged that the G1 plan hashes and runs `gatehouse-install.sh` directly
-   from `~/staging-gh/`. Copy `gatehouse-install.sh` to a root-owned path first, then hash and run
-   that copy (so a staging-folder swap cannot bypass the embedded manifests).
-3. Proceed with G1 deployment on the owner's go.
+1. ~~Freeze [CONTRACT.md](CONTRACT.md) v1.1~~ — done 2026-12-30.
+2. ~~Update [12_plan_E7b_G1_deploy.md](../docs/plans/drafts/12_plan_E7b_G1_deploy.md)~~ — done (G1 plan 0.4).
+3. Verify the installer SHA-256 (`a3c5f3b1ee7291acc1ad030bdd5e25fec93bcccb2031e15b271ceac18543ddf4`)
+   and proceed with G1 deployment on the owner's go.
 
 ## The main design point
 
