@@ -90,6 +90,26 @@ can be written and reviewed before then. Deploying B1 can't start until G1 is li
 
 *(Antigravity: newest first, dated.)*
 
+- **2026-12-30 (B1.1 complete — clean `LGTM` from final `claude-goldfish` D6 review, reviewed commit `08e9cbc0`):** Implemented all B1.1 items (Round 5 should-fix 1–3 and all three code notes, each with tests) and completed the final cross-family `claude-goldfish` review (`docs/reviewers/security-architect.md`), which returned a **clean `LGTM`** with zero blockers and zero regressions:
+  - **Reviewed commit:** `08e9cbc0` (tip commit adds only `docs/audits/g2_bailey_b1_1_r1_claude.md` and this `HANDOFF.md` entry; zero code changes since `08e9cbc0`).
+  - **SHA-256 of every B1/B1.1 file reviewed and to be installed (at `08e9cbc0`, verified with `sha256sum`):**
+    - `castle/bailey/b1/b1_build.sh`: `94a4963b542dc831f3b12677650f21cf9e20796dc4b02fd40e1c0940881f14f1`
+    - `castle/bailey/b1/check-egress.sh`: `92d4ff903632487c9925b679cc0928daca564b0d6515841e5edd23368d580830`
+    - `castle/bailey/b1/egress.bailey.nft`: `c17c536f4238d20906402595cfe720b64a36a31d609739a4526a8c6d2b97fe3b`
+    - `castle/bailey/b1/egress.nft.patch`: `815a9d5bf24ad0047ec33c2c9563758c174d967264f20159b799f6319def6c62`
+    - `castle/bailey/b1/inst`: `0a5880b599f85bb8b1a52f9135cc68ae4c05f9a3ae0908285a7f41607311676c`
+    - `castle/bailey/b1/postgres-init-role.sh`: `073108dd59cf7129cc8cc3f176f8edc7b5d54f27e06bba0f6530aa3d67bb86c6`
+    - `castle/bailey/b1/st-config.yaml`: `730c4beee1d3edbf68647860d8ad41ced57afe31b74c0a3216dafeb58834d6a6`
+    - `castle/bailey/b1/uds-relay.py`: `4d7b9d1d64524a3f9fe8b9b93d36a41d423db6633864d20d8fea5a5feeb0dfe5`
+    - `castle/bailey/b1/user-bailey.conf.tmpl`: `bd9d1bdfb44847077c18dc512ccac8b27cf8fda8726a4dfde2cae90a0f618028`
+    - `castle/bailey/tests/test_b1.py`: `2d7ac3c0a7bf594c200dfc68d21c8cf91e13feb5aec7069b8d6de26522fed7d5`
+  - **Test command & result:**
+    - `python3 -I castle/bailey/tests/test_b1.py -v` — **14/14 PASS** (refuses `euid == 0`; scratch `BAILEY_TEST_ROOT` + stubbed tools; zero host mutations; covers fail-closed `ActiveState` delete guard, 10 s poll before/after `SIGKILL`, `delete` after B1 rollback with sets dropped vs real nft error, `deleting` row uid preserved in `egress.bailey.nft` & `inst check`, `start` rollback on `enable-linger` failure, and `b1_build.sh cancel` checks).
+    - `python3 -I castle/bailey/tests/test_b0.py -v` — **11/11 PASS** (B0 intact at `e4fbb4c8` / reviewed `a9a70ea8`).
+  - **Review report (B1.1 final round, plus B1 R1–R5 history below):**
+    - B1.1 R1 (Claude Opus, `08e9cbc0`, clean **`LGTM`**): `docs/audits/g2_bailey_b1_1_r1_claude.md` (`fa0f7604b6e3adae1a0b4c1053b2a79e9900c3769e426ce6a4af2d16f6ce6996`)
+  - **Next:** B0 (`a9a70ea8` / `e4fbb4c8`) and B1 + B1.1 (`08e9cbc0`, clean Claude `LGTM`) are complete and clean on `bailey_initial_review`. Stopped and returning to Royalty for inspection and merge on owner's go.
+
 - **2026-12-30 (B1 — Round 5 cap reached, `LGTM with changes`, 0 blockers, returning to Royalty; reviewed commit `84f8c392`):** Completed the 5-round D6 review loop on Bailey Step B1 (`castle/bailey/b1/*`, `castle/bailey/tests/test_b1.py`) with cross-family `claude-goldfish` (`docs/reviewers/security-architect.md`) on the final rounds per updated `AGENTS.md`:
   - **Reviewed commit:** `84f8c392` (tip commit adds only `docs/audits/g2_bailey_b1_r5_claude.md` and this `HANDOFF.md` entry; zero code changes since `84f8c392`).
   - **SHA-256 of every B1 file reviewed and to be installed (at `84f8c392`, verified with `sha256sum`):**
