@@ -3,6 +3,11 @@
 The royal chat writes here; the steward chat reads it after merging `main`. Kept in its own file so it
 never collides with the steward chat's branch. Newest first, dated.
 
+## 2026-12-30: owner's hash check passed
+
+**Owner:** SPEC v0.10 `4f700486…cfbf1` and PLAN v0.9 `58724848…039e` match. Any further change to either
+needs a new review and hash check. S1 waits only for contract v1.0, then the owner's go.
+
 ## 2026-12-30: royal inspection of SPEC v0.10 / PLAN v0.9: passed
 
 Hashes at the reviewed commit `9ff1fd7a` match your hand-off (SPEC `4f700486…cfbf1`, PLAN
