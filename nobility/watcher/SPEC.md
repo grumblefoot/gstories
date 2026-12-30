@@ -218,9 +218,14 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - `heat_guard`: `{ "tripped": <bool>, "trip_reason": <"gpu_junction"|"gpu_mem"|null>,
     "trip_slot": <2-hex|null>, "trip_peak_c": <int|null>, "trip_at": <UTC|null>,
     "cpu_high_60s_at": <UTC|null>, "last_sample_at": <UTC|null> }`.
-  - `forebuilding` *(v1.1, S12-R15/R20; deployed to aiserver validator before AMDServer emits it)*:
-    `{ "cred_mismatch_total": <int> }` (non-negative integer read from
-    `/var/lib/forebuilding/counters.json` `forebuilding:gsmon 0640`, `0` when absent before F1).
+  - `forebuilding` *(v1.1, S12-R15/R20; deployed to aiserver validator before AMDServer emits it per
+    Contract §4.2)*: `{ "cred_mismatch_total": <int|null> }`. Root `gsmon-status` reads
+    `/var/lib/forebuilding/counters.json` (`forebuilding:gsmon 0640`) with
+    `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC`, verifies `S_ISREG`, enforces a `4096`-byte
+    hard cap, and parses strict JSON expecting integer `0 <= cred_mismatch_total <= 2**63 - 1`
+    (F-2): reports `0` when `units["forebuilding"].active == "not-found"` (pre-F1), and `null` if
+    missing, oversize, symlinked, or malformed once `forebuilding` is installed (raising
+    non-latching `ALERT: fb_counters_invalid`).
   - `hashes`: `{ "generated_at": <UTC|null>, "categories": { <fixed category name>: <64-hex> },
     "perm_checks_ok": <bool> }`. (`generated_at` is recorded *before* `gsmon-hash` reads its first
     file; `categories` holds only `p_egress_live` before W4, and MUST contain the exact expected
@@ -324,8 +329,11 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     and outside a valid hold, latches `front_door = "close"`, `live_rules_mismatch`); (once W4
     enabled) `hashes.generated_at` is `null` or `> 108000` s (30 h) old (`hashes_stale`);
     `hashes.perm_checks_ok == false` (latches `front_door = "close"`, `bucket_p_mismatch`);
-    `forebuilding.cred_mismatch_total` delta > 0 (`fb_cred_mismatch`, closes on next pull with zero
-    delta; v1.1, S12-R15); (once WG enabled) `/var/lib/gs-watch/data/gatehouse/last_cycle_at` missing or `> 600` s (10 min) old
+    `forebuilding.cred_mismatch_total` is `null` (`fb_counters_invalid`, non-latching; F-2) or
+    changes with delta > 0 or same-boot decrease (`fb_cred_mismatch`, non-latching, resets baseline
+    on same-boot decrease, closes on next pull with zero delta; note: `cred_mismatch_total` is a
+    self-reported counter for honest misconfiguration / stray container calls per S12-R15, not
+    proof against a compromised `forebuilding` account; v1.1, F-3); (once WG enabled) `/var/lib/gs-watch/data/gatehouse/last_cycle_at` missing or `> 600` s (10 min) old
     (`gh_collector_stale`, blocks `HEARTBEAT: all_green`); `state_file_perm_bad`,
     `state_file_schema_invalid`, or `state_file_write_failed` if W7's pre-rename `fstat`,
     strict-validator, or write step fails (S6, N-c, R3 Note 4); `latches_write_failed` (keeping

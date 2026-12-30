@@ -550,8 +550,14 @@ root NEVER writes inside `gs-watch`'s own `data/` directory.
   (AMDServer's status timestamp) is strictly later than the end of the change and of any refresh
   before removing `hold.json`, so counter changes from an `egress-rules` restart are absorbed
   inside the hold window. Otherwise `hold.json` expires automatically after at most 4 hours.
-- **Schema evolution rule:** Any `status.json` schema addition MUST be deployed to aiserver's
-  validator before AMDServer's `gsmon-status` emits it.
+- **Schema evolution rule (F-1):** Every additive schema change MUST deploy the consumer's
+  validator **before** the producer emits the new key or field, on both edges:
+  1. `watcher ← status.json`: deploy aiserver's `gs-watch` validator accepting new `status.json`
+     keys (e.g. `units["forebuilding"]`, `drops.per_account["forebuilding"]`, `forebuilding`)
+     before AMDServer's `gsmon-status` emits them (otherwise `gs-watch` rejects `status.json` as
+     `status_schema_invalid` and latches `front_door = "close"`).
+  2. `steward ← state.json`: deploy the steward's `state.json` validator accepting new
+     `unit_actions` keys (e.g. `"forebuilding"`) before `gs-watch` emits them.
 
 ### 4.3 Unlatching (`unlatch.json`, max `4096` bytes, R2-B3, Notes 1–2, 6)
 
@@ -598,6 +604,6 @@ root NEVER writes inside `gs-watch`'s own `data/` directory.
 - **v1.1 draft delta (`castle/forebuilding/SPEC.md` §1.6 — pending Hermes review, Steward fit confirmation, and owner freeze):**
   1. Interface 1 (§1.3): added `"forebuilding"` to allowed `unit_actions` keys (both `"stop"` and `"restart"` valid; mapped by steward `gs-svc` and `/etc/sudoers.d/gsstew` to `forebuilding.service` under existing 1-restart-per-24h cooldown).
   2. Interface 2 (§2.3): added `forebuilding.service` to the hand-written stack unit cgroup `(deleted)` scan list for `services_waiting_count`.
-  3. Golden examples (`nobility/CONTRACT_state_file_examples.json`): added `valid_forebuilding_stop` and `valid_forebuilding_restart` cases (29 total vectors).
+  3. Golden examples (`nobility/CONTRACT_state_file_examples.json`): added `valid_forebuilding_stop`, `valid_forebuilding_restart`, and `invalid_forebuilding_bad_action` cases (30 total vectors; N-1).
   4. Watcher alignment (`nobility/watcher/SPEC.md` v0.12): `units["forebuilding"]`, `drops.per_account["forebuilding"]` (routing to `drop_service` in W6), `forebuilding.cred_mismatch_total` (`ALERT: fb_cred_mismatch`), Bucket P (`egress.forebuilding.nft`, `forebuilding.service` + drop-in/wants/tmpfiles), and Bucket S (`s_forebuilding`).
 - **Change control:** Any change after freeze requires a new version reviewed by both chats and approved by the owner.

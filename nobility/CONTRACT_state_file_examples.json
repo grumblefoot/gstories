@@ -179,6 +179,24 @@
       "note": "v1.1 (forebuilding S12-R20): forebuilding in required_units allows restart under steward 1-per-24h cooldown."
     },
     {
+      "name": "invalid_forebuilding_bad_action",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:12:02Z",
+        "source_status_at": "2026-12-30T14:12:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {
+          "forebuilding": "reload"
+        }
+      },
+      "note": "v1.1 (N-1): forebuilding unit_actions value must be stop or restart, never reload."
+    },
+    {
       "name": "invalid_stfront_stop",
       "accepted": false,
       "payload": {
