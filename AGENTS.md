@@ -44,3 +44,35 @@
   (`~/.gemini/antigravity/worktrees/gstories/<branch>`), never in the main folder. A branch merges into
   `main` only after its review passes and the owner gives the go; the royal chat does the merge. Build
   chats merge `main` into their branch to pick up answers and plan changes.
+- **Build-chat flow (owner, 2026-12-30): Antigravity chats are mini-elephants with Claude goldfish
+  verifiers; Royalty inspects the result.**
+  1. **Build.** The Antigravity (Gemini) chat builds one step on its own branch, from its brief or
+     `ANSWERS.md`, and runs its own tests.
+  2. **Verify, in a loop.** It sends the work to a fresh `claude-goldfish` (cross-family: Claude checks
+     Gemini's work). For security-relevant work it uses `--agent security-architect`, the same brief
+     Royalty uses. It fixes the findings and sends the changes back to a fresh goldfish, until a
+     **clean LGTM**. Each round's report is saved as
+     `docs/audits/<topic>_r<N>_claude.md`. Never review your own work with `agy-goldfish` (same
+     family). After 5 rounds without a clean LGTM, stop and return to Royalty with the open findings.
+  3. **Return to Royalty.** Commit, then write in the hand-off:
+     - the reviewed commit;
+     - the SHA-256 of every file reviewed (and of everything to be installed);
+     - the test command and its result;
+     - the review reports.
+
+     Leave nothing uncommitted for the step.
+  4. **Royalty inspects** (on `main`, in the main folder):
+     - checks the hashes against the committed files and re-runs the tests itself;
+     - confirms the tip differs from the reviewed commit only as expected;
+     - checks scope against the plan and the owner's decisions;
+     - reads the reviews and checks their key claims.
+
+     For anything that runs as root, touches AMDServer's network, SSH or secrets, or will face
+     outside users, Royalty may run its own security review on top.
+  5. **Owner.** The owner checks the hashes against the reviewer's or Royalty's own output, never the
+     build chat's summary. The owner then gives the go to merge or deploy. Royalty merges into `main`
+     and deploys AMDServer steps in the owner's window.
+
+  A goldfish's LGTM never authorizes a build, merge or deploy; only the owner does. Briefs never carry
+  secrets or attacker-written text (E-D4). Before anything opens to the internet, plan D's second
+  reviewer that is not Claude still applies: Royalty runs it with `agy-goldfish` on the final product.

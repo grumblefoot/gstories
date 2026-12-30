@@ -63,9 +63,10 @@ Also read:
 - **Images are built on aiserver,** pinned by digest or SHA-256 (E-D8: AMDServer downloads nothing).
   Record each image's versions and hashes in this doc.
 - **Content:** never read card, world or chat content. Copy, count and hash only (`AGENTS.md`, E-D4).
-- **Review is cross-family.** You are Gemini, so each step is reviewed by Claude (the royal chat runs
-  the security architect). Don't review your own work with `agy-goldfish`. A step is done when the
-  review passes and the owner gives the go to deploy.
+- **Review follows `AGENTS.md`, "Build-chat flow".** Loop with a fresh `claude-goldfish`
+  (`--agent security-architect` for security work) until a clean LGTM, then return here with the
+  reviewed commit, hashes, test result and reports. Don't review your own work with `agy-goldfish`.
+  A step is done when the royal chat's inspection passes and the owner gives the go.
 - **Commits:** `jj commit <explicit paths> -m ...`, never the whole working copy
   (`.vscode/settings.json` and `gstories.code-workspace` stay out). Don't push.
 - **Don't change Gatehouse's code, contract or spec.** If the bailey needs something from `front`
