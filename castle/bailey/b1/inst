@@ -23,6 +23,7 @@ recorded in castle/bailey/ANSWERS.md, and B1 Round 1 D6 findings:
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import fcntl
 import json
@@ -49,6 +50,7 @@ SPM_PORT_BASE = 19000
 POSTGRES_READY_TIMEOUT_S = 60
 DEFAULT_CMD_TIMEOUT_S = 30.0
 ONESHOT_CMD_TIMEOUT_S = 60.0
+STOP_TIMEOUT_S = 150.0
 LOCK_TIMEOUT_S = 30.0
 FRONT_SETTLE_S = 3.0
 FRONT_POLL_INTERVAL_S = 0.5
@@ -456,23 +458,44 @@ def safe_rewrite_egress_bailey(
             os.unlink(tmp_egress_name)
 
 
+@contextlib.contextmanager
+def _ignore_term_signals():
+    """Ignore SIGHUP, SIGINT, SIGTERM while running cleanup/rollback so a second signal cannot abort it."""
+    sigs = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+    prev = {s: signal.getsignal(s) for s in sigs}
+    for s in sigs:
+        signal.signal(s, signal.SIG_IGN)
+    try:
+        yield
+    finally:
+        for s, handler in prev.items():
+            signal.signal(s, handler)
+
+
 def _get_front_status(paths: Paths) -> tuple[str, int, int] | None:
-    """Return (ActiveState, MainPID, NRestarts) for gatehouse-front.service, or None on error."""
+    """Return (ActiveState, MainPID, NRestarts) for gatehouse-front.service, or None on error.
+
+    Parses Key=Value output (without --value) so systemd property ordering never breaks parsing.
+    """
     res = run_cmd(
         [
             "systemctl", "show", "gatehouse-front.service",
-            "--property=ActiveState,MainPID,NRestarts", "--value",
+            "--property=ActiveState,MainPID,NRestarts",
         ],
         check=False,
         timeout=paths.cmd_timeout_s(),
     )
     if res.returncode != 0:
         return None
-    lines = [ln.strip() for ln in res.stdout.decode(errors="replace").splitlines() if ln.strip()]
-    if len(lines) < 3:
+    props: dict[str, str] = {}
+    for line in res.stdout.decode(errors="replace").splitlines():
+        k, sep, v = line.partition("=")
+        if sep:
+            props[k.strip()] = v.strip()
+    if not all(k in props for k in ("ActiveState", "MainPID", "NRestarts")):
         return None
     try:
-        return (lines[0], int(lines[1]), int(lines[2]))
+        return (props["ActiveState"], int(props["MainPID"]), int(props["NRestarts"]))
     except ValueError:
         return None
 
@@ -536,7 +559,15 @@ def update_front_upstreams(
         return False
 
     before = _get_front_status(paths)
-    was_active = before is not None and before[0] == "active"
+    if before is None:
+        log_event(paths, "front_status_unreadable")
+        if strict:
+            raise InstError("unable to read gatehouse-front.service status")
+        # For stop/delete (strict=False), still write the reduced front.json and attempt recovery,
+        # but return False so the caller exits non-zero.
+        was_active = True
+    else:
+        was_active = before[0] == "active"
 
     user_upstreams: dict[str, dict[str, Any]] = {}
     for r in rows:
@@ -563,7 +594,7 @@ def update_front_upstreams(
 
     res_restart = run_cmd(["systemctl", "restart", "gatehouse-front.service"], check=False, timeout=cmd_to)
     if res_restart.returncode == 0 and _wait_front_stable(paths):
-        return True
+        return before is not None
 
     # Reload failed: recover using reset-failed + restart.
     if restore_on_fail:
@@ -988,15 +1019,23 @@ def clean_user_journals(paths: Paths, uid: int) -> None:
 
 
 def _nft_delete_if_present(paths: Paths, set_name: str, elem: int) -> bool:
-    """Remove elem from live nft set if present; returns False only if present and delete failed."""
+    """Remove elem from live nft set if present; returns False on timeout/error or failed delete."""
     cmd_to = paths.cmd_timeout_s()
     chk = run_cmd(
         ["nft", "get", "element", "inet", "egress", set_name, f"{{ {elem} }}"],
         check=False,
         timeout=cmd_to,
     )
+    if chk.returncode == 124:
+        return False
     if chk.returncode != 0:
-        return True
+        # Confirm set is actually readable and elem is absent (do not treat nft errors as absent).
+        try:
+            current = parse_nft_set_ints(paths, set_name)
+        except InstError:
+            return False
+        if elem not in current:
+            return True
     rm = run_cmd(
         ["nft", "delete", "element", "inet", "egress", set_name, f"{{ {elem} }}"],
         check=False,
@@ -1009,13 +1048,15 @@ def _delete_unlocked(paths: Paths, u_id: str) -> list[str]:
     """Idempotent delete helper; caller MUST already hold /run/bailey-inst.lock.
 
     Tolerant of disk/front/nft errors so instance shutdown and secret/home removal always run;
-    returns list of error tags (empty on complete success).
+    however, if the user service/slice refuses to stop, keeps isolation intact (drop-in,
+    bailey_uids, subid ranges, deleting row) and exits non-zero so delete can be retried.
     """
     acct = account_name(u_id)
     rows = load_instances(paths)
     row = next((r for r in rows if r["user_id"] == u_id), None)
     passwd_map = parse_passwd(paths)
     cmd_to = paths.cmd_timeout_s()
+    stop_to = paths.cmd_timeout_s(STOP_TIMEOUT_S)
     errors: list[str] = []
 
     # 1. Mark row state="deleting" first and regenerate front.json (never re-exposes port; R5-5).
@@ -1045,13 +1086,30 @@ def _delete_unlocked(paths: Paths, u_id: str) -> list[str]:
     if uid is not None and not uid_safe:
         log_event(paths, "delete_uid_reused_skip", user_id=u_id, uid=uid)
 
-    # 2. Stop linger/user manager/slice & remove /run/user/<uid> (only if uid_safe).
+    # 2. Stop linger/user manager/slice & confirm empty BEFORE removing any isolation (B1 R4-2).
     if uid_safe and uid is not None:
         if run_cmd(["loginctl", "disable-linger", acct], check=False, timeout=cmd_to).returncode != 0:
             errors.append("disable_linger_failed")
-        if run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False, timeout=cmd_to).returncode != 0:
+        if run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False, timeout=stop_to).returncode != 0:
             errors.append("stop_user_service_failed")
-        run_cmd(["systemctl", "kill", "--kill-who=all", f"user-{uid}.slice"], check=False, timeout=cmd_to)
+        run_cmd(
+            ["systemctl", "kill", "--kill-who=all", "--signal=SIGKILL", f"user-{uid}.slice"],
+            check=False,
+            timeout=cmd_to,
+        )
+        svc_still_up = (
+            run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"], check=False, timeout=cmd_to).returncode
+            == 0
+        )
+        slice_still_up = (
+            run_cmd(["systemctl", "is-active", "--quiet", f"user-{uid}.slice"], check=False, timeout=cmd_to).returncode
+            == 0
+        )
+        if svc_still_up or slice_still_up:
+            errors.append("instance_still_running")
+            log_event(paths, "delete_aborted_still_running", user_id=u_id, uid=uid, error_count=len(errors))
+            return errors
+
         run_user_path = paths.run_user_dir / str(uid)
         if run_user_path.exists() and not run_user_path.is_symlink():
             shutil.rmtree(run_user_path, ignore_errors=True)
@@ -1349,11 +1407,12 @@ def cmd_create(paths: Paths, u_id: str, spm_only: bool) -> int:
         log_event(paths, "create_ok", user_id=u_id, slot=slot, uid=uid, spm_only=spm_only)
         return 0
     except BaseException:
-        log_event(paths, "create_failed_cleanup", user_id=u_id)
-        try:
-            _delete_unlocked(paths, u_id)
-        except Exception:
-            log_event(paths, "create_cleanup_error", user_id=u_id)
+        with _ignore_term_signals():
+            log_event(paths, "create_failed_cleanup", user_id=u_id)
+            try:
+                _delete_unlocked(paths, u_id)
+            except Exception:
+                log_event(paths, "create_cleanup_error", user_id=u_id)
         raise
 
 
@@ -1384,10 +1443,11 @@ def cmd_stop(paths: Paths, u_id: str) -> int:
     if not update_front_upstreams(paths, rows, strict=False, restore_on_fail=False):
         errors.append("front_reload_failed")
 
-    # B1 R1-4: always attempt disable-linger + stop and confirm unit is inactive.
+    # B1 R1-4 & R4-2: always attempt disable-linger + stop (150s timeout) and confirm unit is inactive.
+    stop_to = paths.cmd_timeout_s(STOP_TIMEOUT_S)
     if run_cmd(["loginctl", "disable-linger", acct], check=False, timeout=cmd_to).returncode != 0:
         errors.append("disable_linger_failed")
-    if run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False, timeout=cmd_to).returncode != 0:
+    if run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False, timeout=stop_to).returncode != 0:
         errors.append("stop_user_service_failed")
     if run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"], check=False, timeout=cmd_to).returncode == 0:
         errors.append("user_service_still_active")
@@ -1464,18 +1524,19 @@ def cmd_start(paths: Paths, u_id: str) -> int:
         update_front_upstreams(paths, rows, strict=True, restore_on_fail=True)
         log_event(paths, "start_ok", user_id=u_id, uid=uid)
         return 0
-    except Exception:
-        # R5-2: rollback resets state="stopped", regenerates front.json, disables linger & stops user@.
-        if started_anything:
-            row["state"] = "stopped"
-            try:
-                save_instances(paths, rows)
-            except OSError:
-                pass
-            update_front_upstreams(paths, rows, strict=False, restore_on_fail=False)
-            run_cmd(["loginctl", "disable-linger", acct], check=False, timeout=cmd_to)
-            run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False, timeout=cmd_to)
-        log_event(paths, "start_failed_rollback", user_id=u_id, uid=uid)
+    except BaseException:
+        # R5-2 & B1 R4-4: rollback on any interruption/error resets state="stopped", regenerates front.json, disables linger & stops user@.
+        with _ignore_term_signals():
+            if started_anything:
+                row["state"] = "stopped"
+                try:
+                    save_instances(paths, rows)
+                except OSError:
+                    pass
+                update_front_upstreams(paths, rows, strict=False, restore_on_fail=False)
+                run_cmd(["loginctl", "disable-linger", acct], check=False, timeout=cmd_to)
+                run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False, timeout=paths.cmd_timeout_s(STOP_TIMEOUT_S))
+            log_event(paths, "start_failed_rollback", user_id=u_id, uid=uid)
         raise
 
 
@@ -1669,12 +1730,13 @@ def with_lock(paths: Paths, fn: Any) -> int:
             os.close(fd)
 
 
-def _handle_sigterm(signum: int, _frame: Any) -> None:
+def _handle_term_signal(signum: int, _frame: Any) -> None:
     raise SystemExit(128 + signum)
 
 
 def main(argv: list[str] | None = None) -> int:
-    signal.signal(signal.SIGTERM, _handle_sigterm)
+    signal.signal(signal.SIGTERM, _handle_term_signal)
+    signal.signal(signal.SIGHUP, _handle_term_signal)
     args = sys.argv[1:] if argv is None else argv
     paths = Paths()
 

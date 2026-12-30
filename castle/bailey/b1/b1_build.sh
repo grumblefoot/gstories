@@ -269,6 +269,9 @@ case "${MODE}" in
     # Validate patched egress.nft candidate with nft -c -f before replacing live file.
     nft -c -f "${TMP_CAND}"
 
+    # Clear any failed deadman unit from a previous rollback before arming.
+    systemctl reset-failed b1-deadman.service b1-deadman.timer 2>/dev/null || true
+
     # Arm 5-minute dead-man's switch before replacing live egress.nft.
     if [[ "$(id -u)" -eq 0 ]]; then
       systemd-run --quiet --on-active=5m --unit=b1-deadman /bin/bash /root/b1_build.sh rollback
@@ -284,6 +287,10 @@ case "${MODE}" in
   cancel)
     require_root_or_test
     systemctl stop b1-deadman.timer 2>/dev/null || true
+    if systemctl is-active --quiet b1-deadman.timer 2>/dev/null; then
+      echo "error: b1-deadman.timer is still active" >&2
+      exit 1
+    fi
     echo "b1 dead-man's switch cancelled; B1 kept"
     ;;
 
@@ -309,7 +316,15 @@ case "${MODE}" in
       exit 1
     fi
     rb_rc=0
-    cp -a "${BK}/egress.nft" "${NFT}" || rb_rc=1
+    rb_tmp="$(mktemp "$(dirname "${NFT}")/.egress.nft.rb.XXXXXX")" || rb_rc=1
+    if [[ -n "${rb_tmp:-}" ]]; then
+      if cp -a "${BK}/egress.nft" "${rb_tmp}" && mv -f "${rb_tmp}" "${NFT}"; then
+        :
+      else
+        rm -f "${rb_tmp}" 2>/dev/null || true
+        rb_rc=1
+      fi
+    fi
     restart_active_bailey_and_stack || rb_rc=1
     systemctl stop b1-deadman.timer 2>/dev/null || true
     if [[ "${rb_rc}" -ne 0 ]]; then

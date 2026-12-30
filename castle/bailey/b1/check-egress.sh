@@ -33,7 +33,11 @@ if [[ -z "${DROP_LINE}" ]]; then
   echo "check-egress: missing @bailey_uids drop rule in inet egress output" >&2
   exit 1
 fi
-if [[ -n "${LO_LINE}" && "${DROP_LINE}" -ge "${LO_LINE}" ]]; then
+if [[ -z "${LO_LINE}" ]]; then
+  echo "check-egress: missing oifname \"lo\" accept rule in inet egress output" >&2
+  exit 1
+fi
+if [[ "${DROP_LINE}" -ge "${LO_LINE}" ]]; then
   echo "check-egress: @bailey_uids drop rule (line ${DROP_LINE}) is not before oifname \"lo\" accept (line ${LO_LINE})" >&2
   exit 1
 fi

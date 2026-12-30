@@ -13,10 +13,12 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -367,6 +369,8 @@ class TestInstLifecycleAndRound5(unittest.TestCase):
                     "nft_c_fail": "none",  # none | pre | post | all
                     "nft_c_calls": 0,
                     "fail_systemd_run_match": "",
+                    "sleep_systemd_run_match": "",
+                    "refuse_stop_unit": "",
                     "hang_cmd": "",
                     "log": [],
                 }
@@ -448,6 +452,7 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             "if 'gatehouse-front.service' in args:\n"
             "  mode = st.get('front_fail_mode', 'none')\n"
             "  if 'show' in args:\n"
+            "    if '--value' in args: sys.exit(2)\n"
             "    if st.get('front_restarted_in_delayed'):\n"
             "      st['front_show_count_since_restart'] = st.get('front_show_count_since_restart', 0) + 1\n"
             "      if st['front_show_count_since_restart'] >= 2:\n"
@@ -455,9 +460,10 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             "        st['front_pid'] = 0\n"
             "        st['front_restarted_in_delayed'] = False\n"
             "    save_st(st)\n"
-            "    print(st['front_state'])\n"
-            "    print(st['front_pid'])\n"
-            "    print(st['front_restarts'])\n"
+            "    # Emit in systemd service-first Key=Value order (MainPID, NRestarts, ActiveState)\n"
+            "    print(f'MainPID={st[\"front_pid\"]}')\n"
+            "    print(f'NRestarts={st[\"front_restarts\"]}')\n"
+            "    print(f'ActiveState={st[\"front_state\"]}')\n"
             "    sys.exit(0)\n"
             "  if 'reset-failed' in args:\n"
             "    if st['front_state'] == 'failed': st['front_state'] = 'inactive'\n"
@@ -489,6 +495,8 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             "  if u not in st['active_units']: st['active_units'].append(u)\n"
             "elif args[:1] == ['stop']:\n"
             "  u = args[1]\n"
+            "  if st.get('refuse_stop_unit') == u:\n"
+            "    save_st(st); sys.exit(1)\n"
             "  if u in st['active_units']: st['active_units'].remove(u)\n"
             "elif args[:2] == ['is-active', '--quiet']:\n"
             "  u = args[2]; save_st(st); sys.exit(0 if u in st['active_units'] else 3)\n"
@@ -502,6 +510,10 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             "st['log'].append(['systemd-run'] + args); save_st(st)\n"
             "pat = st.get('fail_systemd_run_match', '')\n"
             "if pat and any(pat in a for a in args): sys.exit(1)\n"
+            "spat = st.get('sleep_systemd_run_match', '')\n"
+            "if spat and any(spat in a for a in args):\n"
+            "  (ROOT / 'sleep_marker').write_text('sleeping')\n"
+            "  time.sleep(5)\n"
             "if 'head' in args and '/var/lib/postgresql/data/postmaster.pid' in args:\n"
             "  print('1')\n"
             "sys.exit(0)\n",
@@ -564,8 +576,11 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             root = fx["root"]
 
             # 1. Create u_aaaaaaaa (slot 1, uid 2001, p_st 18001, reserved p_sp 19001)
+            pid_before_create = json.loads(fx["state"].read_text())["front_pid"]
             res = self._run_inst(fx, "create", "u_aaaaaaaa")
             self.assertEqual(res.returncode, 0, res.stderr)
+            pid_after_create = json.loads(fx["state"].read_text())["front_pid"]
+            self.assertGreater(pid_after_create, pid_before_create, "create must restart gatehouse-front")
             inst_doc = json.loads((root / "etc/bailey/instances.json").read_text())
             self.assertEqual(len(inst_doc["instances"]), 1)
             row = inst_doc["instances"][0]
@@ -599,8 +614,10 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             self.assertEqual(len(repaired_starts), 1)
             self.assertEqual(repaired_starts[0][-1], "bailey-postgres.service")
 
-            # Stop removes from front.json and disables linger
+            # Stop removes from front.json, restarts gatehouse-front, and disables linger
+            pid_before_stop = json.loads(fx["state"].read_text())["front_pid"]
             self.assertEqual(self._run_inst(fx, "stop", "u_aaaaaaaa").returncode, 0)
+            self.assertGreater(json.loads(fx["state"].read_text())["front_pid"], pid_before_stop, "stop must restart gatehouse-front")
             fdoc = json.loads((root / "etc/gatehouse/front.json").read_text())
             self.assertEqual(fdoc["user_upstreams"], {})
 
@@ -651,8 +668,10 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             (jdir / f"user-{row['uid']}@abc.journal~").write_bytes(b"j2")
             (jdir / f"user-{row['uid']}0.journal").write_bytes(b"other-user")
 
+            pid_before_del = json.loads(fx["state"].read_text())["front_pid"]
             res = self._run_inst(fx, "delete", "u_aaaaaaaa")
             self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertGreater(json.loads(fx["state"].read_text())["front_pid"], pid_before_del, "delete must restart gatehouse-front")
             self.assertFalse((jdir / f"user-{row['uid']}.journal").exists())
             self.assertFalse((jdir / f"user-{row['uid']}@abc.journal~").exists())
             self.assertTrue((jdir / f"user-{row['uid']}0.journal").exists())
@@ -747,6 +766,65 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             res_bad_uid = self._run_inst(fx, "stop", "u_11111111")
             self.assertNotEqual(res_bad_uid.returncode, 0)
             self.assertIn("malformed uid", res_bad_uid.stderr)
+
+    def test_delete_keeps_isolation_when_stop_fails_and_sighup_cleans_up_create(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fx = self._make_env(Path(td))
+            root = fx["root"]
+
+            # 1. B1 R4-2: if user@<uid>.service refuses to stop, delete keeps drop-in, bailey_uids, home, subid, and deleting row
+            self.assertEqual(self._run_inst(fx, "create", "u_eeeeeeee").returncode, 0)
+            row = json.loads((root / "etc/bailey/instances.json").read_text())["instances"][0]
+            uid = row["uid"]
+            st = json.loads(fx["state"].read_text())
+            st["refuse_stop_unit"] = f"user@{uid}.service"
+            fx["state"].write_text(json.dumps(st))
+
+            res_del = self._run_inst(fx, "delete", "u_eeeeeeee")
+            self.assertNotEqual(res_del.returncode, 0)
+            self.assertIn("instance_still_running", res_del.stderr)
+            # All isolation MUST remain intact so delete can be retried safely
+            self.assertTrue((root / f"etc/systemd/system/user@{uid}.service.d/bailey.conf").is_file())
+            self.assertTrue((root / "var/lib/bailey/users/bu-eeeeeeee").is_dir())
+            self.assertIn("bu-eeeeeeee:", (root / "etc/subuid").read_text())
+            st = json.loads(fx["state"].read_text())
+            self.assertIn(uid, st["bailey_uids"])
+            rows = json.loads((root / "etc/bailey/instances.json").read_text())["instances"]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["state"], "deleting")
+
+            # Once stop succeeds, retrying delete finishes cleanly
+            st["refuse_stop_unit"] = ""
+            fx["state"].write_text(json.dumps(st))
+            self.assertEqual(self._run_inst(fx, "delete", "u_eeeeeeee").returncode, 0)
+            self.assertEqual(json.loads((root / "etc/bailey/instances.json").read_text())["instances"], [])
+
+            # 2. B1 R4-3: SIGHUP mid-create triggers cleanup (removes partial account, home, and row)
+            st = json.loads(fx["state"].read_text())
+            st["sleep_systemd_run_match"] = "init"
+            fx["state"].write_text(json.dumps(st))
+            env = os.environ.copy()
+            env["BAILEY_TEST_ROOT"] = str(root)
+            env["BAILEY_TEST_FRONT_WAIT_S"] = "0.05"
+            env["PATH"] = f"{fx['bin']}:{env.get('PATH', '')}"
+            proc = subprocess.Popen(
+                ["python3", "-I", str(B1_DIR / "inst"), "create", "u_ffffffff"],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            marker = root / "sleep_marker"
+            deadline = time.monotonic() + 5.0
+            while not marker.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(marker.exists(), "create never reached sleep point")
+            proc.send_signal(signal.SIGHUP)
+            _, _ = proc.communicate(timeout=10)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertEqual(json.loads((root / "etc/bailey/instances.json").read_text())["instances"], [])
+            self.assertFalse((root / "var/lib/bailey/users/bu-ffffffff").exists())
+            self.assertNotIn("bu-ffffffff", (root / "etc/passwd").read_text())
 
     def test_nft_c_both_failure_paths_and_delete_after_rollback(self) -> None:
         with tempfile.TemporaryDirectory() as td:
