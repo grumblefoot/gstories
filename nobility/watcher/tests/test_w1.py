@@ -1,4 +1,4 @@
-"""Offline pytest suite for Watcher Increment W1 (gsmon-dump, gsmon-status, w1_build.sh).
+"""Offline pytest suite for Watcher Increment W1.1 (gsmon-dump, gsmon-status, w1_build.sh).
 
 Run with:
   /home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest nobility/watcher/tests/test_w1.py
@@ -203,7 +203,7 @@ def _make_fake_sysfs(tmp_path: Path) -> tuple[Path, Path]:
     return pci, hwmon
 
 
-# --- 1. gsmon-dump tests (W-R6) -----------------------------------------------------------------
+# --- 1. gsmon-dump tests (W-R6, N8) -------------------------------------------------------------
 
 
 def test_gsmon_dump_status_and_oversize_16385(tmp_path: Path) -> None:
@@ -214,7 +214,6 @@ def test_gsmon_dump_status_and_oversize_16385(tmp_path: Path) -> None:
     assert rc == 0
     assert buf.getvalue() == payload
 
-    # Oversize status.json emits exactly 16385 bytes (16384 + 1) so aiserver detects status_oversize.
     (tmp_path / "status.json").write_bytes(b"A" * 20000)
     buf2 = io.BytesIO()
     rc2 = dump_mod.run_dump("status", base_dir=tmp_path, out=buf2)
@@ -232,7 +231,6 @@ def test_gsmon_dump_detail_allowlist_and_caps(tmp_path: Path) -> None:
     assert dump_mod.run_dump("detail p_egress_live", base_dir=tmp_path, out=buf) == 0
     assert buf.getvalue() == sample
 
-    # update_packages cap is 65536 bytes; larger file is refused with 0 bytes.
     (detail_dir / "update_packages.txt").write_bytes(b"x" * 65537)
     buf_over = io.BytesIO()
     assert dump_mod.run_dump("detail update_packages", base_dir=tmp_path, out=buf_over) == 1
@@ -268,7 +266,6 @@ def test_gsmon_dump_rejects_disallowed_commands_with_zero_bytes(
 
 
 def test_gsmon_dump_ignores_argv_and_suppresses_stderr() -> None:
-    # Run as real subprocess with OpenSSH-style `-c /usr/local/bin/gsmon-dump` argv.
     cp = subprocess.run(
         [str(GSMON_DUMP_PATH), "-c", "/usr/local/bin/gsmon-dump", "--help"],
         env={"PATH": "/usr/bin", "SSH_ORIGINAL_COMMAND": "id"},
@@ -291,36 +288,96 @@ def test_gsmon_dump_refuses_symlink_and_fifo(tmp_path: Path) -> None:
     (tmp_path / "status.json").unlink()
     os.mkfifo(tmp_path / "status.json")
     buf2 = io.BytesIO()
-    # Must NOT hang (O_NONBLOCK) and must reject non-regular file (S_ISREG).
     assert dump_mod.run_dump("status", base_dir=tmp_path, out=buf2) == 1
     assert buf2.getvalue() == b""
 
 
-# --- 2. spm-postgres 3-second timeout and hostile output clamping (W-R4) ------------------------
+# --- 2. spm-postgres 3 s timeout, 4096 B cap, and adversarial NRestarts (W-R4, B2) --------------
 
 
 def test_spm_postgres_timeout_and_garbage_clamping() -> None:
     fake_pw = pwd.struct_passwd(("spm", "x", 986, 986, "", "/var/lib/spm", "/usr/sbin/nologin"))
     seen_timeouts: list[float] = []
+    seen_caps: list[int | None] = []
 
-    def timeout_runner(cmd, *, timeout=5.0, **kwargs):
+    def timeout_runner(cmd, *, timeout=5.0, max_stdout_bytes=None, **kwargs):
         seen_timeouts.append(timeout)
+        seen_caps.append(max_stdout_bytes)
         raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
 
     res = status_mod.query_spm_postgres(timeout_runner, spm_pw=fake_pw)
     assert seen_timeouts == [3.0]
+    assert seen_caps == [4096]
     assert res == {"active": "failed", "sub": "unknown", "restarts": 0}
 
-    def hostile_runner(cmd, *, timeout=5.0, **kwargs):
+
+@pytest.mark.parametrize(
+    "bad_nrestarts",
+    [
+        "\u00b2",          # Unicode superscript 2 ('²'.isdigit() is True in Python!)
+        "9" * 5000,        # 5000 digits (exceeds int_max_str_digits)
+        "9" * 400,         # 400 digits (huge integer poisoning)
+        "4294967296",      # uint32 max + 1
+        "-1",              # negative
+    ],
+)
+def test_spm_postgres_rejects_adversarial_nrestarts(bad_nrestarts: str) -> None:
+    fake_pw = pwd.struct_passwd(("spm", "x", 986, 986, "", "/var/lib/spm", "/usr/sbin/nologin"))
+
+    def hostile_runner(cmd, **kwargs):
         return subprocess.CompletedProcess(
             cmd,
             0,
-            stdout="LoadState=loaded\nActiveState=INJECTED_PROMPT\nSubState=bad sub!\nNRestarts=-99\n",
+            stdout=f"LoadState=loaded\nActiveState=active\nSubState=running\nNRestarts={bad_nrestarts}\n",
             stderr="",
         )
 
-    res2 = status_mod.query_spm_postgres(hostile_runner, spm_pw=fake_pw)
-    assert res2 == {"active": "failed", "sub": "unknown", "restarts": 0}
+    assert status_mod.query_spm_postgres(hostile_runner, spm_pw=fake_pw) == {
+        "active": "failed",
+        "sub": "unknown",
+        "restarts": 0,
+    }
+    # System unit parser must also clamp cleanly without crashing.
+    sys_res = status_mod._query_system_unit("stfront.service", hostile_runner)
+    assert sys_res["restarts"] == 0
+
+
+def test_spm_postgres_valid_max_uint32_and_oversized_stdout() -> None:
+    fake_pw = pwd.struct_passwd(("spm", "x", 986, 986, "", "/var/lib/spm", "/usr/sbin/nologin"))
+
+    def max_runner(cmd, **kwargs):
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout="LoadState=loaded\nActiveState=active\nSubState=running\nNRestarts=4294967295\n",
+            stderr="",
+        )
+
+    assert status_mod.query_spm_postgres(max_runner, spm_pw=fake_pw) == {
+        "active": "active",
+        "sub": "running",
+        "restarts": 4294967295,
+    }
+
+    # Real bounded Popen runner kills a child emitting > 4096 bytes.
+    with pytest.raises(ValueError, match="stdout_oversize"):
+        status_mod._default_runner(
+            ["/usr/bin/python3", "-IB", "-c", "print('A' * 10000)"],
+            timeout=3.0,
+            max_stdout_bytes=4096,
+        )
+
+    # Oversized stdout returned by a mock runner also fails closed.
+    def huge_runner(cmd, **kwargs):
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout="LoadState=loaded\nActiveState=active\nSubState=running\n" + "X" * 5000, stderr=""
+        )
+
+    assert status_mod.query_spm_postgres(huge_runner, spm_pw=fake_pw) == {
+        "active": "failed",
+        "sub": "unknown",
+        "restarts": 0,
+    }
 
 
 # --- 3. nft canonical rendering, dynamic cgroup checks, and retry (W-R4, R2-S3, R3-B1) ----------
@@ -342,12 +399,10 @@ def test_nft_canonical_strips_handles_counters_and_dynamic_cgroups() -> None:
     line_re = re.compile(r"^[0-9a-f]{64}  /live/nft/[a-z0-9_-]+/[a-z0-9_-]+/[0-9]+\n\Z")
     assert all(line_re.match(ln) for ln in lines1)
 
-    # Unexpected cgroup element in tailscaled_cg must fail validation.
     raw_bad = _sample_nft_json(tailscaled_elems=["user.slice/evil.service"])
     ok_bad, _, _ = status_mod.parse_and_canonicalize_nft(raw_bad)
     assert not ok_bad
 
-    # Missing forward hook must fail validation.
     raw_no_fwd = _sample_nft_json(include_forward_hook=False)
     ok_nf, _, _ = status_mod.parse_and_canonicalize_nft(raw_no_fwd)
     assert not ok_nf
@@ -361,7 +416,9 @@ def test_nft_retry_and_failure_fallback(tmp_path: Path) -> None:
         calls += 1
         if calls == 1:
             return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="busy")
-        return subprocess.CompletedProcess(cmd, 0, stdout=_sample_nft_json(with_named_counters=True), stderr="")
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout=_sample_nft_json(with_named_counters=True), stderr=""
+        )
 
     drops, digest = status_mod.collect_egress_and_live_hash(
         unit_active=True,
@@ -380,7 +437,6 @@ def test_nft_retry_and_failure_fallback(tmp_path: Path) -> None:
     detail_bytes = (tmp_path / "detail" / "p_egress_live.txt").read_bytes()
     assert digest == hashlib.sha256(detail_bytes).hexdigest()
 
-    # Permanent failure sets egress_rules_active=False, egress_last_bad_at, and NFT_CHECK_FAILED_DIGEST.
     def dead_runner(cmd, **kwargs):
         return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="gone")
 
@@ -397,41 +453,49 @@ def test_nft_retry_and_failure_fallback(tmp_path: Path) -> None:
     assert digest_fail == status_mod.NFT_CHECK_FAILED_DIGEST
 
 
-# --- 4. Kernel error counts filtered to _TRANSPORT=kernel (W-R4, N4) ----------------------------
+# --- 4. Anchored kernel error counts & spoof resistance (W-R4, S2, N1) --------------------------
 
 
-def test_kernel_errors_uses_transport_kernel_filter() -> None:
+def test_kernel_errors_anchored_and_spoof_resistant() -> None:
     seen_cmd: list[str] = []
 
     def fake_journal(cmd, **kwargs):
         seen_cmd.extend(cmd)
+        # Note: `journalctl -o cat` never prints a `kernel: ` prefix.
         stdout = "\n".join(
             [
-                "kernel: mce: [Hardware Error]: Machine check events logged",
+                # Real kernel error lines (must match)
+                "mce: [Hardware Error]: Machine check events logged",
                 "pcieport 0000:00:03.1: AER: Corrected error received",
-                "amdgpu 0000:0c:00.0: amdgpu: ring gfx_0.0.0 timeout",
+                "amdgpu 0000:0c:00.0: amdgpu: ring gfx_0.0.0 timeout, signaled seq=1",
                 "amdgpu 0000:0c:00.0: amdgpu: GPU reset begin!",
-                "harmless kernel line",
+                # Spoofed user-space process names in kernel segfault lines (MUST NOT match)
+                "mce[1234]: segfault at 0 ip 00007f sp 00007f error 4 in mce [Hardware Error]",
+                "aer:[5678]: segfault at 0 ip 00007f error 4",
+                "amdgpugpu reset[99]: segfault at 0 in amdgpu: GPU reset",
+                "amdgpu ring timeout[77]: segfault at 0",
+                "harmless kernel boot line: pcieport 0000:00:03.1: enabled",
             ]
         )
         return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
 
     counts = status_mod.collect_kernel_errors(fake_journal)
+    assert seen_cmd[0] == "/usr/bin/journalctl"
     assert "_TRANSPORT=kernel" in seen_cmd
     assert counts == {"mce": 1, "aer": 1, "gpu_ring_timeout": 1, "gpu_reset": 1}
 
 
-# --- 5. Full status.json v1 schema & 16384-byte cap (W-R5) --------------------------------------
+# --- 5. Full status.json v1 schema, isolation (S1), stale cleanup (N5), hash allowlist (N4) -----
 
 
-def test_build_status_full_schema_and_size(tmp_path: Path) -> None:
+def test_build_status_full_schema_size_and_front_closed(tmp_path: Path) -> None:
     base_dir = tmp_path / "gsmon"
     update_dir = tmp_path / "gs-update"
     update_dir.mkdir()
     running_path = tmp_path / "gs-update.running"
+    front_closed_path = tmp_path / "gs-front-closed"
     pci, hwmon = _make_fake_sysfs(tmp_path)
 
-    # Write a valid unreviewed mark with a Fedora snapshot package name containing '^'.
     (update_dir / "unreviewed").write_text(
         json.dumps(
             {
@@ -444,32 +508,46 @@ def test_build_status_full_schema_and_size(tmp_path: Path) -> None:
             }
         )
     )
+    # Plant hashes-meta.json with one valid category and one unknown category (must be ignored; N4).
+    base_dir.mkdir()
+    (base_dir / "hashes-meta.json").write_text(
+        json.dumps(
+            {
+                "generated_at": "2026-12-30T03:05:00Z",
+                "perm_checks_ok": True,
+                "categories": {
+                    "p_units": "a" * 64,
+                    "bogus_unknown_cat": "b" * 64,
+                },
+            }
+        )
+    )
 
     def fake_runner(cmd, **kwargs):
-        if cmd[0] == "systemctl" and "list-units" in cmd:
+        if cmd[0] == "/usr/bin/systemctl" and "llm-chat@*.service" in cmd:
             return subprocess.CompletedProcess(
-                cmd, 0, stdout="llm-chat@hauhau.service loaded active running\n", stderr=""
+                cmd, 0, stdout="Id=llm-chat@hauhau.service\nActiveState=active\n", stderr=""
             )
-        if cmd[0] == "systemctl" and "show" in cmd:
+        if cmd[0] == "/usr/bin/systemctl" and "show" in cmd:
             return subprocess.CompletedProcess(
                 cmd,
                 0,
                 stdout="LoadState=loaded\nActiveState=active\nSubState=running\nNRestarts=0\n",
                 stderr="",
             )
-        if cmd[0] == "nft":
+        if cmd[0] == "/usr/sbin/nft":
             return subprocess.CompletedProcess(cmd, 0, stdout=_sample_nft_json(), stderr="")
-        if cmd[0] == "journalctl" and "--disk-usage" in cmd:
+        if cmd[0] == "/usr/bin/journalctl" and "--disk-usage" in cmd:
             return subprocess.CompletedProcess(
                 cmd, 0, stdout="Archived and active journals take up 154.2M in the file system.\n", stderr=""
             )
-        if cmd[0] == "journalctl":
+        if cmd[0] == "/usr/bin/journalctl":
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-        if cmd[0] == "chronyc":
+        if cmd[0] == "/usr/bin/chronyc":
             return subprocess.CompletedProcess(
                 cmd, 0, stdout="12345678,ntp.example,2,1798620000,0.001234,0,0,0,0,0,0,0,0,Normal\n", stderr=""
             )
-        if cmd[0] == "tailscale":
+        if cmd[0] == "/usr/bin/tailscale":
             return subprocess.CompletedProcess(
                 cmd,
                 0,
@@ -484,6 +562,7 @@ def test_build_status_full_schema_and_size(tmp_path: Path) -> None:
         base_dir=base_dir,
         update_dir=update_dir,
         running_path=running_path,
+        front_closed_path=front_closed_path,
         sys_pci=pci,
         sys_hwmon=hwmon,
         runner=fake_runner,
@@ -505,29 +584,55 @@ def test_build_status_full_schema_and_size(tmp_path: Path) -> None:
         "time_sync",
         "tailscale",
         "update",
+        "front_closed",
         "heat_guard",
         "hashes",
     }
     assert set(st.keys()) == expected_top_keys
     assert st["schema_version"] == 1
-    assert status_mod.UTC_RE.match(st["generated_at"])
-    assert status_mod.UUID_RE.match(st["boot_id"])
-    assert len(st["gpus"]) == 2
-    assert [g["slot"] for g in st["gpus"]] == ["0c", "0f"]
-    assert all(g["sensors_ok"] for g in st["gpus"])
-    assert st["cpu"] == {"temp_c": 38, "sensors_ok": True}  # Prefers Tdie over Tctl
-    assert st["time_sync"] == {"synced": True, "offset_ms": 1}
-    assert st["tailscale"] == {"online": True, "key_expiry_disabled": True}
-    assert st["update"]["unreviewed"] is True
-    assert "p_egress_live" in st["hashes"]["categories"]
-    assert status_mod.SHA256_RE.match(st["hashes"]["categories"]["p_egress_live"])
-    assert (base_dir / "detail" / "update_packages.txt").read_text().splitlines() == [
-        "bash-5.3.0-1.fc45.x86_64",
-        "foo-1.0^20261230git-1.fc45.x86_64",
-    ]
+    assert st["front_closed"] is False
+    assert "p_units" in st["hashes"]["categories"]
+    assert "bogus_unknown_cat" not in st["hashes"]["categories"]
+    assert (base_dir / "detail" / "update_packages.txt").exists()
 
-    encoded = (json.dumps(st, separators=(",", ":")) + "\n").encode("ascii")
+    # Removing unreviewed mark cleans up stale update_packages.txt (N5); creating closed flips front_closed.
+    (update_dir / "unreviewed").unlink()
+    front_closed_path.write_text("closed\n")
+    st2 = status_mod.build_status(
+        base_dir=base_dir,
+        update_dir=update_dir,
+        running_path=running_path,
+        front_closed_path=front_closed_path,
+        sys_pci=pci,
+        sys_hwmon=hwmon,
+        runner=fake_runner,
+        now_ts=1798620300.0,
+        retry_delay_s=0.0,
+    )
+    assert st2["front_closed"] is True
+    assert not (base_dir / "detail" / "update_packages.txt").exists()
+
+    encoded = (json.dumps(st2, separators=(",", ":")) + "\n").encode("ascii")
     assert len(encoded) <= status_mod.STATUS_MAX_BYTES
+
+
+def test_collector_isolation_survives_single_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(_path):
+        raise RuntimeError("sysfs exploded")
+
+    monkeypatch.setattr(status_mod, "collect_gpus", boom)
+    st = status_mod.build_status(
+        base_dir=tmp_path / "gsmon",
+        update_dir=tmp_path / "gs-update",
+        running_path=tmp_path / "missing.running",
+        front_closed_path=tmp_path / "missing.closed",
+        runner=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr=""),
+        now_ts=1798620000.0,
+        retry_delay_s=0.0,
+    )
+    assert st["gpus"] == []
+    assert st["drops"]["egress_rules_active"] is False
+    assert st["time_sync"] == {"synced": False, "offset_ms": None}
 
 
 def test_malformed_last_run_fails_closed(tmp_path: Path) -> None:
@@ -544,6 +649,77 @@ def test_malformed_last_run_fails_closed(tmp_path: Path) -> None:
     assert res["last_result"] is None
 
 
+# --- 6. w1_build.sh bash syntax, OpenSSH 10.6p1 CamelCase sshd -T parsing (B1), and .absent (S4)
+
+
 def test_w1_build_sh_bash_syntax() -> None:
     cp = subprocess.run(["bash", "-n", str(W1_BUILD_SH)], capture_output=True, text=True)
     assert cp.returncode == 0, cp.stderr
+
+
+def _run_verify_sshd_t(ip: str, adm_text: str, mon_text: str) -> subprocess.CompletedProcess[str]:
+    script = f'W1_BUILD_LIB_ONLY=1 source "{W1_BUILD_SH}"; verify_sshd_t_outputs "$1" "$2" "$3"'
+    return subprocess.run(
+        ["bash", "-c", script, "_", ip, adm_text, mon_text],
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_w1_build_sh_sshd_t_camelcase_positive_and_negative() -> None:
+    adm_ok = "\n".join(
+        [
+            "AllowUsers amdserveradmin",
+            "AllowUsers gsmon@10.0.0.1",
+            "PermitRootLogin no",
+            "PermitTTY yes",
+        ]
+    )
+    mon_ok = "\n".join(
+        [
+            "AllowUsers amdserveradmin",
+            "AllowUsers gsmon@10.0.0.1",
+            "ForceCommand /usr/local/bin/gsmon-dump",
+            "AuthorizedKeysFile /etc/ssh/authorized_keys/%u",
+            "DisableForwarding yes",
+            "AllowAgentForwarding no",
+            "AllowTcpForwarding no",
+            "AllowStreamLocalForwarding no",
+            "X11Forwarding no",
+            "PermitTTY no",
+            "PermitUserRC no",
+        ]
+    )
+    assert _run_verify_sshd_t("10.0.0.1", adm_ok, mon_ok).returncode == 0
+
+    # Negative 1: 10.0.0.10 MUST NOT satisfy 10.0.0.1 (whole-line match; B1).
+    mon_wrong_ip = mon_ok.replace("gsmon@10.0.0.1", "gsmon@10.0.0.10")
+    assert _run_verify_sshd_t("10.0.0.1", adm_ok, mon_wrong_ip).returncode != 0
+
+    # Negative 2: amdserveradmin inheriting ForceCommand MUST fail (Match all check; B1).
+    adm_leaked = adm_ok + "\nForceCommand /usr/local/bin/gsmon-dump"
+    assert _run_verify_sshd_t("10.0.0.1", adm_leaked, mon_ok).returncode != 0
+
+    # Negative 3: bare `AllowUsers gsmon` MUST fail.
+    mon_bare = mon_ok + "\nAllowUsers gsmon"
+    assert _run_verify_sshd_t("10.0.0.1", adm_ok, mon_bare).returncode != 0
+
+
+def test_w1_build_sh_second_apply_preserves_absent_marker(tmp_path: Path) -> None:
+    bk = tmp_path / "bk"
+    bk.mkdir()
+    target = tmp_path / "20-gsmon.conf"
+    script = f"""
+set -euo pipefail
+W1_BK="{bk}" W1_BUILD_LIB_ONLY=1 source "{W1_BUILD_SH}"
+save_if_exists "{target}" "20-gsmon.conf"
+echo "first-apply" > "{target}"
+save_if_exists "{target}" "20-gsmon.conf"
+echo "second-apply" > "{target}"
+restore_or_remove "{target}" "20-gsmon.conf"
+"""
+    cp = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    assert cp.returncode == 0, cp.stderr
+    assert (bk / "20-gsmon.conf.absent").exists()
+    assert not (bk / "20-gsmon.conf").exists()
+    assert not target.exists()

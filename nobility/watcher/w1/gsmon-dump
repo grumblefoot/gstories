@@ -3,8 +3,8 @@
 
 Ignores sys.argv completely (OpenSSH invokes `<login_shell> -c "<ForceCommand>"`),
 reads ONLY SSH_ORIGINAL_COMMAND against an exact W1 allowlist (`status` and
-`detail <category>`), suppresses all stderr/tracebacks, and opens files strictly
-with O_RDONLY | O_NOFOLLOW | O_NONBLOCK + S_ISREG.
+`detail <category>`), redirects fd 2 (stderr) to /dev/null, suppresses all
+tracebacks, and opens files strictly with O_RDONLY | O_NOFOLLOW | O_NONBLOCK + S_ISREG.
 """
 
 from __future__ import annotations
@@ -59,6 +59,19 @@ ALLOWED_DETAIL_CATEGORIES = frozenset(
         "update_packages",
     }
 )
+
+
+def _silence_stderr() -> None:
+    """Redirect fd 2 to /dev/null so no runtime warning or traceback can leak (N8)."""
+    try:
+        devnull = os.open("/dev/null", os.O_WRONLY)
+        try:
+            os.dup2(devnull, 2)
+        finally:
+            if devnull != 2:
+                os.close(devnull)
+    except OSError:
+        pass
 
 
 def _open_regular_fd(path: Path) -> tuple[int, os.stat_result]:
@@ -153,7 +166,8 @@ def run_dump(
 
 
 def main() -> int:
-    # Ignore sys.argv completely; suppress all tracebacks and stderr output.
+    # Redirect fd 2 to /dev/null and ignore sys.argv completely.
+    _silence_stderr()
     try:
         orig_cmd = os.environ.get("SSH_ORIGINAL_COMMAND", "")
         return run_dump(orig_cmd)

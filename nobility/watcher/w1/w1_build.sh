@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Plan E step 8 H2 / Watcher W1 build (SPEC.md v0.8 W-R1, W-R2, W-R4–W-R7; ANSWERS.md 2026-12-30).
+# Plan E step 8 H2 / Watcher W1.1 build (SPEC.md v0.9 W-R1, W-R2, W-R4–W-R7; ANSWERS.md 2026-12-30).
 # Run on AMDServer as root (by the royal chat in a Titan window, ONLY after D6 code review and
 # the owner's separate deploy go):
-#   sudo AISERVER_IP=<ip> bash w1_build.sh apply     # 5-min dead-man's switch, then install + sshd reload
+#   sudo AISERVER_IP=<ip> bash w1_build.sh apply     # 10-min dead-man's switch, then install + sshd reload
 #   sudo AISERVER_IP=<ip> bash w1_build.sh check     # verify sshd -T, gsmon confinement, status.json, logs
-#   sudo bash w1_build.sh cancel                     # after check AND a fresh Titan SSH login pass
+#   sudo AISERVER_IP=<ip> bash w1_build.sh cancel    # runs check first; cancel dead-man after fresh Titan login
 #   sudo bash w1_build.sh rollback                   # restore everything (also run by w1-deadman.timer)
 #
 # How AllowUsers combines with 10-e7a-hardening.conf:
@@ -12,20 +12,15 @@
 #   with each instance appending to the list. /etc/ssh/sshd_config.d/10-e7a-hardening.conf sets
 #   `AllowUsers amdserveradmin`. This script writes /etc/ssh/sshd_config.d/20-gsmon.conf with a
 #   global `AllowUsers gsmon@<AISERVER_IP>` ABOVE `Match User gsmon` and ends with `Match all`.
-#   Both directives add up (they do NOT replace each other), and `check` proves via `sshd -T` that
-#   both `amdserveradmin` and `gsmon@<AISERVER_IP>` are present and `amdserveradmin` does not
-#   inherit `gsmon`'s Match block.
+#   Both directives add up (they do NOT replace each other), and `check` normalizes OpenSSH 10.6p1's
+#   CamelCase `sshd -T` keywords (`awk '{ $1 = tolower($1); print }'`) to prove that both
+#   `amdserveradmin` and `gsmon@<AISERVER_IP>` are present (matching the gsmon line whole) and that
+#   `amdserveradmin` does not inherit `gsmon`'s Match block.
 #
 # Holds no IP addresses or secrets. Logs to /root/w1_build.log; backups in /root/w1-backup/.
 set -euo pipefail
-[[ "$(id -u)" -eq 0 ]] || { echo "run as root"; exit 1; }
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
-LOG=/root/w1_build.log
-exec > >(tee -a "${LOG}") 2>&1
-echo "=== $(date -Is) w1_build.sh ${1:-}"
-
-BK=/root/w1-backup
+BK="${W1_BK:-/root/w1-backup}"
 DUMP_BIN=/usr/local/bin/gsmon-dump
 STATUS_BIN=/usr/local/sbin/gsmon-status
 STATUS_SVC=/etc/systemd/system/gsmon-status.service
@@ -47,15 +42,84 @@ validate_ip() {
     done
     return 0
   fi
-  # Allow IPv6 literal (e.g. post-9b tailnet IPv6) with hex digits and colons only.
   [[ "$ip" =~ ^[0-9a-fA-F:]+$ && "$ip" == *:* ]]
 }
 
+normalize_sshd_t() {
+  # OpenSSH 10.6p1 prints CamelCase keywords (AllowUsers, PermitTTY, ForceCommand).
+  # Lowercase column 1 only so paths and usernames keep their exact case (B1).
+  awk '{ $1 = tolower($1); print }'
+}
+
+verify_sshd_t_outputs() {
+  # Pure verification helper (unit-tested offline with captured OpenSSH 10.6p1 CamelCase output).
+  # Args: <aiserver_ip> <amdserveradmin_sshd_t_text> <gsmon_sshd_t_text>
+  local ip="$1"
+  local adm_norm mon_norm
+  adm_norm="$(normalize_sshd_t <<<"$2")"
+  mon_norm="$(normalize_sshd_t <<<"$3")"
+
+  local fail=0
+  _vpass() { echo "[PASS] $*"; }
+  _verr()  { echo "[FAIL] $*" >&2; fail=1; }
+
+  # 1. amdserveradmin still allowed, no gsmon ForceCommand inherited
+  if grep -qE '^allowusers (.* )?amdserveradmin( |$)' <<<"$adm_norm"; then
+    _vpass "amdserveradmin present in AllowUsers"
+  else
+    _verr "amdserveradmin missing from AllowUsers"
+  fi
+  if grep -qxF 'forcecommand /usr/local/bin/gsmon-dump' <<<"$adm_norm"; then
+    _verr "amdserveradmin inherited gsmon ForceCommand (Match all broken)"
+  else
+    _vpass "amdserveradmin does not inherit gsmon ForceCommand"
+  fi
+
+  # 2. gsmon allowed ONLY from aiserver IP (match whole line so 10.0.0.10 cannot match 10.0.0.1)
+  if grep -qxF "allowusers gsmon@${ip}" <<<"$mon_norm" || \
+     grep -qE "^allowusers (.* )?gsmon@${ip//./\\.}( |$)" <<<"$mon_norm"; then
+    _vpass "gsmon@${ip} present in AllowUsers (exact address)"
+  else
+    _verr "gsmon@${ip} missing from AllowUsers"
+  fi
+  if grep -E '^allowusers ' <<<"$mon_norm" | grep -qE '(^| )gsmon( |$)'; then
+    _verr "bare 'gsmon' (without @addr) found in AllowUsers"
+  else
+    _vpass "no bare gsmon entry in AllowUsers"
+  fi
+  for want in \
+    "forcecommand /usr/local/bin/gsmon-dump" \
+    "authorizedkeysfile /etc/ssh/authorized_keys/%u" \
+    "disableforwarding yes" \
+    "allowagentforwarding no" \
+    "allowtcpforwarding no" \
+    "allowstreamlocalforwarding no" \
+    "x11forwarding no" \
+    "permittty no" \
+    "permituserrc no"; do
+    if grep -qxF "$want" <<<"$mon_norm"; then
+      _vpass "sshd -T gsmon: ${want}"
+    else
+      _verr "sshd -T gsmon missing: ${want}"
+    fi
+  done
+
+  return "$fail"
+}
+
 save_if_exists() {
+  # Record original state once using .absent markers so a second `apply` never overwrites
+  # the original pre-W1 state (S4).
   local src="$1" name="$2"
-  if [[ -e "$src" && ! -e "${BK}/${name}" ]]; then
+  if [[ -e "${BK}/${name}" || -e "${BK}/${name}.absent" ]]; then
+    return 0
+  fi
+  if [[ -e "$src" ]]; then
     cp -a "$src" "${BK}/${name}"
     echo "backed up ${src} -> ${BK}/${name}"
+  else
+    : > "${BK}/${name}.absent"
+    echo "recorded absent: ${src} (${BK}/${name}.absent)"
   fi
 }
 
@@ -65,6 +129,9 @@ restore_or_remove() {
     cp -a "${BK}/${name}" "$dst"
     restorecon "$dst" 2>/dev/null || true
     echo "restored ${dst} from ${BK}/${name}"
+  elif [[ -e "${BK}/${name}.absent" || ! -d "${BK}" ]]; then
+    rm -f "$dst"
+    echo "removed ${dst}"
   else
     rm -f "$dst"
     echo "removed ${dst}"
@@ -72,8 +139,10 @@ restore_or_remove() {
 }
 
 do_rollback() {
+  trap - ERR
   echo "rollback: starting"
-  systemctl disable --now gsmon-status.timer gsmon-status.service 2>/dev/null || true
+  systemctl disable --now gsmon-status.timer 2>/dev/null || true
+  systemctl stop gsmon-status.service 2>/dev/null || true
   restore_or_remove "${SSHD_DROPIN}" "20-gsmon.conf"
   if sshd -t; then
     systemctl reload sshd || true
@@ -99,7 +168,8 @@ do_rollback() {
   systemctl daemon-reload
   systemctl restart systemd-journald || true
   systemctl stop w1-deadman.timer 2>/dev/null || true
-  echo "rollback: done"
+  systemctl reset-failed w1-deadman.service w1-deadman.timer 2>/dev/null || true
+  echo "rollback: done (note: /var/lib/gsmon/ runtime files left in place; remove manually if desired)"
 }
 
 do_apply() {
@@ -131,6 +201,9 @@ do_apply() {
   cp -a "${HERE}/w1_build.sh" /root/w1_build.sh
   chmod 0700 /root/w1_build.sh
 
+  # Roll back automatically if any step fails before the dead-man timer is armed (S4).
+  trap 'echo "ERROR: apply failed mid-run; rolling back" >&2; do_rollback; exit 1' ERR
+
   # 1. Directories and empty root-owned authorized_keys/gsmon (key added at W2).
   install -d -o root -g gsmon -m 0750 "${GSMON_DIR}"
   install -d -o root -g gsmon -m 0750 "${GSMON_DIR}/detail"
@@ -151,12 +224,12 @@ do_apply() {
   install -o root -g root -m 0644 "${HERE}/50-gs-caps.conf" "${JOURNALD_DROPIN}"
   install -o root -g root -m 0644 "${HERE}/gs-app-logs.logrotate" "${LOGROTATE_DROPIN}"
 
-  # 3. Configure gsmon account: login shell = gsmon-dump, password hash = '*' (unlocked for key auth).
+  # 3. Configure gsmon account: login shell = gsmon-dump, password hash = '*'.
   usermod --shell "${DUMP_BIN}" -p '*' gsmon
 
   # 4. Write 20-gsmon.conf and validate sshd -t BEFORE touching sshd.
   cat > "${SSHD_DROPIN}" <<EOF
-# Watcher W1 (SPEC.md v0.8 W-R2): allow gsmon from aiserver only; appends to AllowUsers amdserveradmin.
+# Watcher W1.1 (SPEC.md v0.9 W-R2): allow gsmon from aiserver only; appends to AllowUsers amdserveradmin.
 AllowUsers gsmon@${ip}
 
 Match User gsmon
@@ -178,17 +251,15 @@ EOF
     "${JOURNALD_DROPIN}" "${LOGROTATE_DROPIN}" "${SSHD_DROPIN}" \
     "${AUTH_KEYS_DIR}" "${GSMON_DIR}" 2>/dev/null || true
 
-  if ! sshd -t; then
-    echo "ERROR: sshd -t failed; restoring ${SSHD_DROPIN} immediately without reloading sshd" >&2
-    restore_or_remove "${SSHD_DROPIN}" "20-gsmon.conf"
-    exit 1
-  fi
+  sshd -t
   echo "apply: sshd -t passed"
 
-  # 5. Arm 5-minute dead-man's switch BEFORE reloading sshd.
+  # 5. Arm 10-minute dead-man's switch BEFORE reloading sshd (S5).
   systemctl stop w1-deadman.timer 2>/dev/null || true
-  systemd-run --quiet --on-active=5m --unit=w1-deadman /bin/bash /root/w1_build.sh rollback
-  echo "apply: dead-man's switch set (rollback in 5 minutes unless cancelled)"
+  systemctl reset-failed w1-deadman.service w1-deadman.timer 2>/dev/null || true
+  systemd-run --quiet --on-active=10m --unit=w1-deadman /bin/bash /root/w1_build.sh rollback
+  trap - ERR
+  echo "apply: dead-man's switch set (rollback in 10 minutes unless cancelled)"
 
   systemctl reload sshd
   systemctl daemon-reload
@@ -196,66 +267,35 @@ EOF
   systemctl enable --now gsmon-status.timer
   systemctl restart gsmon-status.service
 
-  echo "APPLIED. Run 'sudo AISERVER_IP=${ip} bash /root/w1_build.sh check' AND verify a fresh Titan SSH login, then: sudo bash /root/w1_build.sh cancel"
+  echo "APPLIED. Run 'sudo AISERVER_IP=${ip} bash /root/w1_build.sh check' AND verify a fresh Titan SSH login, then: sudo AISERVER_IP=${ip} bash /root/w1_build.sh cancel"
 }
 
 do_check() {
+  # Run every check to completion without aborting early on the first failure (N2).
+  set +e
   local ip="${AISERVER_IP:-${2:-}}"
   if [[ -z "$ip" && -f "${BK}/aiserver_ip" ]]; then
     ip="$(cat "${BK}/aiserver_ip")"
   fi
-  [[ -n "$ip" ]] || { echo "ERROR: set AISERVER_IP=<aiserver IP>" >&2; exit 1; }
-  validate_ip "$ip" || { echo "ERROR: invalid AISERVER_IP: ${ip}" >&2; exit 1; }
+  if [[ -z "$ip" ]] || ! validate_ip "$ip"; then
+    echo "ERROR: set valid AISERVER_IP=<aiserver IP>" >&2
+    set -e
+    return 1
+  fi
 
   local fail=0
   pass() { echo "[PASS] $*"; }
   err()  { echo "[FAIL] $*" >&2; fail=1; }
 
-  # 1. sshd -T for amdserveradmin (still allowed, no gsmon ForceCommand)
-  local adm_t
-  adm_t="$(sshd -T -C "user=amdserveradmin,addr=${ip}")"
-  if grep -qE '^allowusers .*\bamdserveradmin\b' <<<"$adm_t"; then
-    pass "amdserveradmin present in AllowUsers"
-  else
-    err "amdserveradmin missing from AllowUsers"
-  fi
-  if grep -q '^forcecommand /usr/local/bin/gsmon-dump$' <<<"$adm_t"; then
-    err "amdserveradmin inherited gsmon ForceCommand (Match all broken)"
-  else
-    pass "amdserveradmin does not inherit gsmon ForceCommand"
+  # 1. sshd -T for amdserveradmin and gsmon (CamelCase normalized; B1)
+  local adm_t mon_t
+  adm_t="$(sshd -T -C "user=amdserveradmin,addr=${ip}" 2>/dev/null)"
+  mon_t="$(sshd -T -C "user=gsmon,addr=${ip}" 2>/dev/null)"
+  if ! verify_sshd_t_outputs "$ip" "$adm_t" "$mon_t"; then
+    fail=1
   fi
 
-  # 2. sshd -T for gsmon
-  local mon_t
-  mon_t="$(sshd -T -C "user=gsmon,addr=${ip}")"
-  if grep -qF "gsmon@${ip}" <<<"$(grep '^allowusers ' <<<"$mon_t")"; then
-    pass "gsmon@${ip} present in AllowUsers"
-  else
-    err "gsmon@${ip} missing from AllowUsers"
-  fi
-  if grep '^allowusers ' <<<"$mon_t" | grep -qE '(^| )gsmon( |$)'; then
-    err "bare 'gsmon' (without @addr) found in AllowUsers"
-  else
-    pass "no bare gsmon entry in AllowUsers"
-  fi
-  for want in \
-    "forcecommand /usr/local/bin/gsmon-dump" \
-    "authorizedkeysfile /etc/ssh/authorized_keys/%u" \
-    "disableforwarding yes" \
-    "allowagentforwarding no" \
-    "allowtcpforwarding no" \
-    "allowstreamlocalforwarding no" \
-    "x11forwarding no" \
-    "permitty no" \
-    "permituserrc no"; do
-    if grep -qxF "$want" <<<"$mon_t"; then
-      pass "sshd -T gsmon: ${want}"
-    else
-      err "sshd -T gsmon missing: ${want}"
-    fi
-  done
-
-  # 3. gsmon account properties
+  # 2. gsmon account properties & H1 egress rule (N2)
   local sh pw grps
   sh="$(getent passwd gsmon | cut -d: -f7)"
   [[ "$sh" == "/usr/local/bin/gsmon-dump" ]] && pass "gsmon login shell is gsmon-dump" || err "gsmon shell is ${sh}"
@@ -268,15 +308,34 @@ do_check() {
   else
     err "gsmon has unexpected sudo privileges"
   fi
+  if nft list table inet egress 2>/dev/null | grep -qE 'skuid .*(gsmon|983).*drop'; then
+    pass "H1 egress table drops gsmon outbound/loopback"
+  else
+    err "H1 egress table missing gsmon drop rule"
+  fi
 
-  # 4. File ownership & modes
-  local ak_stat
-  ak_stat="$(stat -c '%U:%G %a %s' "${AUTH_KEYS_FILE}")"
+  # 3. File ownership, modes, and SELinux labels (N2)
+  local sc_stat ad_stat ak_stat
+  sc_stat="$(stat -c '%U:%G %a' "${SSHD_DROPIN}" 2>/dev/null)"
+  [[ "$sc_stat" == "root:root 600" ]] && pass "20-gsmon.conf is root:root 600" || err "20-gsmon.conf: ${sc_stat}"
+  ad_stat="$(stat -c '%U:%G %a' "${AUTH_KEYS_DIR}" 2>/dev/null)"
+  [[ "$ad_stat" == "root:root 755" ]] && pass "/etc/ssh/authorized_keys is root:root 755" || err "/etc/ssh/authorized_keys: ${ad_stat}"
+  ak_stat="$(stat -c '%U:%G %a %s' "${AUTH_KEYS_FILE}" 2>/dev/null)"
   [[ "$ak_stat" == "root:gsmon 640 0" ]] && pass "authorized_keys/gsmon is root:gsmon 640 (empty)" || err "authorized_keys/gsmon: ${ak_stat}"
 
+  for bin in "${DUMP_BIN}" "${STATUS_BIN}"; do
+    local ctx
+    ctx="$(ls -Z "$bin" 2>/dev/null | awk '{print $1}')"
+    if grep -q ':bin_t:' <<<"$ctx"; then
+      pass "SELinux bin_t on ${bin} (${ctx})"
+    else
+      err "SELinux label on ${bin} is ${ctx} (expected bin_t)"
+    fi
+  done
+
   local st_stat st_size
-  st_stat="$(stat -c '%U:%G %a' "${GSMON_DIR}/status.json")"
-  st_size="$(stat -c '%s' "${GSMON_DIR}/status.json")"
+  st_stat="$(stat -c '%U:%G %a' "${GSMON_DIR}/status.json" 2>/dev/null)"
+  st_size="$(stat -c '%s' "${GSMON_DIR}/status.json" 2>/dev/null || echo 0)"
   [[ "$st_stat" == "root:gsmon 640" ]] && pass "status.json mode is root:gsmon 640" || err "status.json mode: ${st_stat}"
   (( st_size > 0 && st_size <= 16384 )) && pass "status.json size is ${st_size} bytes (<= 16384)" || err "status.json bad size: ${st_size}"
 
@@ -286,7 +345,7 @@ do_check() {
     err "detail/p_egress_live.txt missing"
   fi
 
-  # 5. Functional gsmon-dump checks as gsmon
+  # 4. Functional gsmon-dump checks as gsmon
   if sudo -u gsmon SSH_ORIGINAL_COMMAND="status" "${DUMP_BIN}" -c "${DUMP_BIN}" | /usr/bin/python3 -IB -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"]==1'; then
     pass "gsmon-dump status returns valid v1 JSON"
   else
@@ -299,10 +358,11 @@ do_check() {
     [[ -z "$bad_out" ]] && pass "gsmon-dump 'id' returned 0 bytes and non-zero exit" || err "gsmon-dump 'id' produced output"
   fi
 
-  # 6. journald caps and logrotate dry-run
-  if systemd-analyze cat-config systemd/journald.conf | grep -q '^SystemMaxUse=2G$' && \
-     systemd-analyze cat-config systemd/journald.conf | grep -q '^SystemKeepFree=10G$'; then
-    pass "journald caps active (SystemMaxUse=2G, SystemKeepFree=10G)"
+  # 5. Effective journald caps, logrotate dry-run, timer, and AVCs (N2)
+  local jcfg
+  jcfg="$(systemd-analyze cat-config systemd/journald.conf 2>/dev/null)"
+  if grep -q '^SystemMaxUse=2G$' <<<"$jcfg" && grep -q '^SystemKeepFree=10G$' <<<"$jcfg"; then
+    pass "effective journald config has SystemMaxUse=2G and SystemKeepFree=10G"
   else
     err "journald caps not reflected in cat-config"
   fi
@@ -311,19 +371,47 @@ do_check() {
   else
     err "logrotate -d failed on ${LOGROTATE_DROPIN}"
   fi
+  if systemctl is-active --quiet gsmon-status.timer; then
+    pass "gsmon-status.timer is active"
+  else
+    err "gsmon-status.timer is not active"
+  fi
+  if command -v ausearch >/dev/null 2>&1; then
+    local avcs
+    avcs="$(ausearch -m avc -ts recent 2>/dev/null | grep -cE 'gsmon|logrotate' || true)"
+    (( avcs == 0 )) && pass "0 recent SELinux AVCs for gsmon/logrotate" || err "${avcs} recent SELinux AVCs for gsmon/logrotate"
+  fi
 
-  # 7. Timer active
-  systemctl is-active --quiet gsmon-status.timer && pass "gsmon-status.timer is active" || err "gsmon-status.timer is not active"
-
-  (( fail == 0 )) && echo "CHECK: ALL PASS" || { echo "CHECK: FAILED" >&2; exit 1; }
+  set -e
+  if (( fail == 0 )); then
+    echo "CHECK: ALL PASS"
+    return 0
+  else
+    echo "CHECK: FAILED" >&2
+    return 1
+  fi
 }
+
+# Allow offline pytest to source helper functions without executing main.
+if [[ "${W1_BUILD_LIB_ONLY:-0}" == "1" ]]; then
+  return 0 2>/dev/null || exit 0
+fi
+
+[[ "$(id -u)" -eq 0 ]] || { echo "run as root"; exit 1; }
+HERE="$(cd "$(dirname "$0")" && pwd)"
+LOG=/root/w1_build.log
+exec > >(tee -a "${LOG}") 2>&1
+echo "=== $(date -Is) w1_build.sh ${1:-}"
 
 case "${1:-}" in
   apply)    do_apply "$@" ;;
   check)    do_check "$@" ;;
   cancel)
+    # Refuse to cancel the dead-man's switch unless check passes first (S5).
+    do_check "$@" || { echo "ERROR: check failed; dead-man's switch NOT cancelled" >&2; exit 1; }
     systemctl stop w1-deadman.timer 2>/dev/null || true
-    echo "dead-man's switch cancelled; W1 kept"
+    systemctl reset-failed w1-deadman.service w1-deadman.timer 2>/dev/null || true
+    echo "dead-man's switch cancelled; W1.1 kept"
     ;;
   rollback) do_rollback ;;
   *)
