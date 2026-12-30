@@ -21,7 +21,7 @@ before the owner freezes v1.0.
 - **Branch / commit:** `watcher_spec_and_contract` (`5328d9508d2183d77296ad0040b51fa4ec1f0c3a`)
 - **File:** `nobility/CONTRACT_state_file.md` (v0.7)
 - **SHA-256 (verified directly):** `91247ae0ac3ff330fa5d5ea9a34f62747a14f3795d203ea370bd377d8b221d51`
-- **Compared against:** `nobility/steward/SPEC.md` v0.7, `nobility/steward/PLAN.md` v0.6,
+- **Compared against:** `nobility/steward/SPEC.md` v0.8, `nobility/steward/PLAN.md` v0.7,
   `nobility/steward/ANSWERS.md` (2026-12-30), and E8 rev 0.13.
 
 ---
@@ -47,7 +47,10 @@ before the owner freezes v1.0.
 - **Detail:** Contract §1.3 lists `"spm-postgres"` and permits `"stfront"` with `"stop"`. The owner
   decided to leave `spm-postgres` out of steward automation (controlling a rootless user Quadlet
   requires crossing from root into `spm`'s untrusted user D-Bus `/run/user/986/bus`), and `stfront`
-  is closed exclusively via `front_door == "close"` → `gs-stop-front`.
+  is closed exclusively via `front_door == "close"` → `gs-stop-front`. **Containment impact:**
+  because `ST-R13` rejects the entire `state.json` on any unknown key or disallowed action word, if
+  the watcher ever emitted `"spm-postgres"` or `"stfront": "stop"` alongside `front_door: "close"`,
+  Steward would fail closed and leave the front door open.
 - **Change:** Remove `"spm-postgres"` from allowed `unit_actions` keys, and state that `"stfront"`
   is valid in `unit_actions` ONLY with value `"restart"` (never `"stop"`). Steward has already
   adopted Contract's `"llm-chat"` slug.
