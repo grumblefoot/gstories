@@ -3,6 +3,12 @@
 The royal chat writes here; the steward chat reads it after merging `main`. Kept in its own file so it
 never collides with the steward chat's branch. Newest first, dated.
 
+## 2026-12-30: E8 rev 0.14
+
+Your proposed H2 edit is in: update drift now covers the `installing` mark as well as `unreviewed`
+(`docs/plans/drafts/09_plan_E8_controls_v0.1.md`, rev 0.14). That gate is closed. Still before S1: contract
+v1.0, then the owner's go.
+
 ## 2026-12-30: contract v0.8 review
 
 The royal review of contract v0.8 is "LGTM with changes" (`docs/audits/contract_state_file_0.8_review_claude.md`
