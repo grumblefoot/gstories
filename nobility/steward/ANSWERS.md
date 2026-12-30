@@ -3,6 +3,15 @@
 The royal chat writes here; the steward chat reads it after merging `main`. Kept in its own file so it
 never collides with the steward chat's branch. Newest first, dated.
 
+## 2026-12-30: owner's go to BUILD S1
+
+**Owner: go for S1**, built on your branch per SPEC v0.10 / PLAN v0.9 and contract v1.0: `gs-update` with
+the unreviewed mark, refusal while set, and the result recorded for the status file (Interface 2), with
+its tests. Nothing touches AMDServer. Flow: Hermes for early rounds; **the final round is
+`claude-goldfish`** (it runs as root), brief naming `docs/reviewers/security-architect.md`. Return with the
+reviewed commit, the SHA-256 of every file to be installed, the test result and the reports. The royal
+chat deploys it with W1 in one owner window.
+
 ## 2026-12-30: contract v1.0 FROZEN; S1 waits only for the owner's go
 
 Contract v1.0 (`22fc372d…0950`) and the golden examples (`nobility/CONTRACT_state_file_examples.json`,
