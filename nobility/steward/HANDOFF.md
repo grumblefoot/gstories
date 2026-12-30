@@ -17,6 +17,41 @@ No shell, no ntfy token. Results show in the watcher's next status pull.
 
 ## Where things stand
 
+### S1 build complete (2026-12-30, Steward chat — Antigravity/Gemini)
+
+- **Status:** Increment **S1** built on `steward_spec_and_handoff` per `SPEC.md` v0.10, `PLAN.md`
+  v0.9, and frozen `CONTRACT_state_file.md` v1.0. **Nothing has touched AMDServer** (royal chat
+  deploys S1 with W1 in an owner Titan window after inspection and deploy go).
+- **Installable & reviewed files (SHA-256s):**
+  - [`amdserver/e8/h1/gs-update`](../../amdserver/e8/h1/gs-update) — `sha256: 72187d3e1571259bf205c5f63b9c9b34db6f8d252e9e81d0f4e0397b209df7f2`
+  - [`amdserver/e8/s1_gs_update_deploy.sh`](../../amdserver/e8/s1_gs_update_deploy.sh) — `sha256: e195befb427ed143b38c4ac1ca8c8932a03cd24d97edbea4d96cb7dab1a989de`
+  - [`nobility/steward/tests/test_s1.py`](tests/test_s1.py) — `sha256: c4dd2b578521f6cdf434da7132df8935c224b70dc138616bdf1adf989b32a0c3`
+- **Tests:**
+  - Command: `bash -n amdserver/e8/s1_gs_update_deploy.sh && /usr/bin/python3 -B -m unittest -v nobility/steward/tests/test_s1.py`
+  - Result: **26 tests PASS** (`0.141s`), including direct wire-compatibility check against Watcher
+    W1's `gsmon-status.collect_update()`.
+- **Review trail (`docs/audits/`):**
+  - Round 1 (Hermes Goldfish): [`docs/audits/steward_s1_r1_hermes.md`](../../docs/audits/steward_s1_r1_hermes.md) — `LGTM with minor notes` (0 blockers).
+  - Round 2 (Claude Opus D6): [`docs/audits/steward_s1_r2_claude.md`](../../docs/audits/steward_s1_r2_claude.md) — `LGTM with minor notes` (0 blockers; Notes 1–3, 5–10 applied).
+  - Round 3 (Claude Opus D6): [`docs/audits/steward_s1_r3_claude.md`](../../docs/audits/steward_s1_r3_claude.md) — `LGTM with minor notes` (Notes A, B, C, E applied).
+  - Round 4 (Claude Opus D6): [`docs/audits/steward_s1_r4_claude.md`](../../docs/audits/steward_s1_r4_claude.md) — `LGTM with minor notes` (all code notes resolved; docstring, signal tests, and interim clearing warning below added for Round 5).
+  - Round 5 (Claude Opus D6): [`docs/audits/steward_s1_r5_claude.md`](../../docs/audits/steward_s1_r5_claude.md) — final recheck.
+- **Interim owner-only mark-clearing warning (Claude R3 Note D / R4 Note 1; applies until W4 Interface 3 lands):**
+  > Before clearing, confirm no `dnf` or `rpm` process is running. If `/var/lib/gs-update/installing`
+  > exists, with or without `/var/lib/gs-update/unreviewed`, check `dnf history info last` and
+  > `journalctl -t gs-update`, and finish or undo the transaction first.
+- **Notes for Royalty / Owner / Watcher:**
+  1. **Contract §2.2 stricter interrupted-install rule (confirm with owner/Royalty):** On an
+     interrupted offline install (1800 s timeout, signal kill `install_rc < 0`, or failed second
+     `rpm -qa`), S1 writes `unreviewed` and `last-run.json` (`failed_install`) AND **leaves
+     `/var/lib/gs-update/installing` in place** so Interface 3 warns the owner to finish/undo the
+     transaction (Contract §3.2 already checks `installing` regardless of `unreviewed`).
+  2. **Watcher chat heads-up (from Claude R2):** W1's `gsmon-status:520` still falls back to
+     `llm-chat@hauhau.service`, whereas Contract v1.0 §1.3 forbids guessing `hauhau`.
+  3. **S3 note (from Claude R4 Note 4):** Worst-case download (3000 s) + install (1800 s) + grace
+     (300 s) totals 5100 s vs `SPEC.md`'s 3900 s SSH timeout (fails closed to aiserver `unreviewed`);
+     revisit when building S3.
+
 ### SPEC v0.10 & PLAN v0.9 alignment update (2026-12-30, Steward chat — Antigravity/Gemini)
 
 - **Status:** All four Contract v0.9 alignment items folded into `SPEC.md` **v0.10** and `PLAN.md`

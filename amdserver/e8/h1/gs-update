@@ -384,8 +384,9 @@ def diff_rpm_snapshots(
 def run_offline_dnf_install(cfg: Config) -> tuple[int, bool]:
     """Run offline dnf upgrade, streaming output to journal.
 
-    Returns (dnf_exit_code, timed_out). On timeout, sends SIGTERM with a 60 s
-    grace period before falling back to SIGKILL (Claude R2 Note 1).
+    Returns (dnf_exit_code, timed_out). On timeout, sends SIGTERM with a
+    cfg.install_term_grace_sec (default 300 s) grace period before falling back
+    to SIGKILL (Claude R2 Note 1, R3 Note B).
     """
     cmd = [BIN_DNF, "upgrade", "-y", "--cacheonly", *REPO_ARGS]
     dnf_proc = cfg.popen_cmd(

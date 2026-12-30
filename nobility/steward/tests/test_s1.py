@@ -16,6 +16,7 @@ import io
 import json
 import os
 import pty
+import signal
 import stat
 import subprocess
 import sys
@@ -743,6 +744,35 @@ class TestGsUpdateS1(unittest.TestCase):
             self.assertEqual(seen_umask, [0o022])
         finally:
             os.umask(old)
+
+    def test_signal_before_download_does_not_kill_dl_unit(self) -> None:
+        # Simulate SIGTERM arriving before download starts (e.g. while checking egress)
+        orig_run = self.h.run_cmd
+
+        def run_with_sig(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            if Path(cmd[0]).name == "systemctl" and cmd[1:3] == ["is-active", "--quiet"]:
+                os.kill(os.getpid(), signal.SIGTERM)
+                return subprocess.CompletedProcess(cmd, 3, "", "")
+            return orig_run(cmd, **kwargs)
+
+        self.h.run_cmd = run_with_sig  # type: ignore[method-assign]
+        rc = gs_update.run_gs_update(["gs-update"], self.h.make_config())
+        self.assertEqual(rc, 77)
+        self.assertFalse(self.h.dl_killed)
+
+    def test_signal_during_download_kills_dl_unit_and_aborts(self) -> None:
+        def hook(_proc: FakePopen, calls: int, _timeout: float | None) -> str:
+            if calls == 1:
+                os.kill(os.getpid(), signal.SIGTERM)
+                return "timeout"
+            return "done"
+
+        self.h.dl_wait_hook = hook
+        rc = gs_update.run_gs_update(["gs-update"], self.h.make_config())
+        self.assertEqual(rc, 78)
+        self.assertEqual(self.h.stdout_buf.getvalue(), "FAILED_DOWNLOAD\n")
+        self.assertTrue(self.h.dl_killed)
+        self.assertFalse(any(e.startswith("install:") for e in self.h.events))
 
 
 class TestS1DeployScript(unittest.TestCase):
