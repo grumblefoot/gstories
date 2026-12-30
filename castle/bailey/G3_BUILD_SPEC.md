@@ -1,6 +1,6 @@
 # Bailey Step G3 Build Spec: SPM Keys, Basic Users, and Port 8445
 
-DRAFT 0.1, 2026-12-30. Text-only build specification refining `docs/plans/drafts/14_plan_E7b_G3_spm_keys.md` (draft 0.1) against `castle/bailey/BUILD_SPEC.md` (draft 0.6), `castle/bailey/b1/` (merged B1/B1.1), `gatehouse/src/gatehouse/front_server.py`, `gatehouse/src/gatehouse/front_main.py`, and `docs/specs/S12_model_scheduler.md` (v0.2). No scripts built yet; awaits Hermes D6 review, Royal inspection, and owner answers to Q9–Q10.
+DRAFT 0.2, 2026-12-30. Text-only build specification refining `docs/plans/drafts/14_plan_E7b_G3_spm_keys.md` (draft 0.1) against `castle/bailey/BUILD_SPEC.md` (draft 0.6), `castle/bailey/b1/` (merged B1/B1.1), `gatehouse/src/gatehouse/front_server.py`, `gatehouse/src/gatehouse/front_main.py`, and `docs/specs/S12_model_scheduler.md` (v0.2). Addresses all Round 1 Hermes findings (`docs/audits/g3_g4_spec_r1_hermes.md`). No scripts built yet; awaits Round 2 Hermes LGTM, Royal inspection, and owner answers to Q9–Q10.
 
 ---
 
@@ -13,7 +13,7 @@ Every user can chat from an external client using a Gatehouse-issued SPM key on 
 ### Verified against Gatehouse source: **zero `front` code changes required**
 
 Direct inspection of `gatehouse/src/gatehouse/front_server.py` and `gatehouse/src/gatehouse/front_main.py` confirms `front` already supports G3 and `basic` users out of the box:
-1. **Independent upstream maps (`front_server.py:238-249`, `front_main.py:174-175`):** `user_upstreams` (port `8444`) and `spm_upstreams` (port `8445`) are validated and stored independently. A `basic` user can appear in `spm_upstreams` with no entry in `user_upstreams`.
+1. **Independent upstream maps (`front_server.py:238-251`, `front_main.py:174-175`):** `user_upstreams` (port `8444`) and `spm_upstreams` (port `8445`) are validated and stored independently. A `basic` user can appear in `spm_upstreams` with no entry in `user_upstreams`. `FrontConfig.__post_init__` (`front_server.py:249-251`) enforces uniqueness of `(address, port)` across both maps combined, which Bailey's disjoint `18001–18099` (`p_st`) and `19001–19099` (`p_sp`) ranges satisfy by construction.
 2. **Port `8444` refuses `basic` users (`front_server.py:1000-1019`):** `_proxied_port` first checks `self._has_service(exchange.whitelist, user_id)` (returning `no_service` when `sillytavern` is absent from the user's whitelist entry), and if no `user_upstreams` entry exists, returns `unavailable` (`service_down`).
 3. **Port `8445` routes keyed API calls (`front_server.py:127-138, 372-375, 1031-1066`):**
    - Allows only `POST /v1/chat/completions` (`chat_completions`) and `GET /v1/models` (`models`).
@@ -59,22 +59,25 @@ Changes an existing instance's mode in place **without losing Postgres, SPM, or 
 **Preconditions & locking:**
 - Acquires exclusive `/run/bailey-inst.lock` (same timeout and signal guards as `start`/`stop`/`delete`).
 - Refuses unknown `<u_id>`, invalid mode, or rows in `creating`/`deleting` state.
-- If the row is already in the requested mode, logs `set_mode_idempotent` and exits `0` without touching units or `front.json`.
+- If the row is already in the requested mode **and** live state (`bailey-st.container` presence, `bailey.pod` `PublishPort`, `front_ports`, and `front.json`) already matches that mode, logs `set_mode_idempotent` and exits `0` without touching units or `front.json`. If the row's `mode` matches the target but live state drifted (e.g. from a mid-transition crash), `set-mode` is re-entrant and converges the remaining steps to completion.
 
 **Transition A: `privileged -> basic`**
 1. **Sever 8444 route first (fail-closed):**
-   - Update row in memory (`mode = "basic"`, `p_st = None`) and persist `instances.json`.
+   - Record `old_p_st = ST_PORT_BASE + slot`, update row (`mode = "basic"`, `p_st = None`), and persist `instances.json`.
    - Regenerate `front.json` (`user_upstreams` drops `u_id`; `spm_upstreams` keeps `u_id` if `active`) and restart `gatehouse-front.service` (`restore_on_fail=False` so a freed `p_st` is never re-exposed).
-   - **Open SillyTavern session behavior:** restarting `front` immediately terminates any in-flight `8444` connection and clears in-memory sessions; any subsequent `8444` request from that user is refused with `no_service` (once whitelist drops `sillytavern`) or `service_down`.
+   - **Open session impact:** restarting `gatehouse-front.service` clears all users' in-memory sessions and terminates all in-flight `8444`/`8445` connections across the host (acceptable at ≤4-user household scale in a quiet window). Any subsequent `8444` request from the downgraded user is refused with `no_service` (once whitelist drops `sillytavern`) or `service_down`.
 2. **Stop SillyTavern and unpublish `p_st` (preserve `bailey_st_data`):**
    - If `user@<uid>.service` is active: `systemctl --user --machine=bu-<8>@ stop bailey-st.service`.
-   - Remove `~bu-<8>/.config/containers/systemd/bailey-st.container`.
+   - Remove `~bu-<8>/.config/containers/systemd/bailey-st.container` (if present).
    - Re-render `~bu-<8>/.config/containers/systemd/bailey.pod` without `PublishPort=127.0.0.1:<old_p_st>:8001` (keeping `PublishPort=127.0.0.1:<p_sp>:5050`).
    - Run `systemctl --user --machine=bu-<8>@ daemon-reload`. If `state == "active"`, restart `bailey-pod.service` (and confirm `bailey-proxy`/`bailey-relay` are active; ~2–5 s brief interruption on `8445`, zero data loss).
    - **Do NOT delete `bailey_st_data` volume:** existing SillyTavern chats remain untouched on disk if the user is later promoted back to `privileged`.
 3. **Remove `p_st` from firewall:**
    - Remove `<old_p_st>` from live `front_ports` via `_nft_delete_if_present` and rewrite `egress.bailey.nft` via `safe_rewrite_egress_bailey`.
-4. **Update Gatehouse whitelist (operator/Royal chat step):** remove `sillytavern` from the user's entry in `/etc/gatehouse/whitelist.json` so `8444` returns `no_service` and the home page hides the SillyTavern link.
+4. **Failure handling & re-entrancy (fail-closed):**
+   - Steps A1–A3 mirror `stop`/`delete` tolerance: if `front` reload fails in A1, `set-mode` records the error, keeps the reduced `front.json`, and **still** completes A2–A3 (stopping `bailey-st.service`, removing `PublishPort=...:8001`, and removing `old_p_st` from `front_ports`/`egress.bailey.nft`) before exiting non-zero.
+   - If the process crashes mid-transition (e.g. after A1 persists `instances.json` but before A2/A3 finish), re-running `inst set-mode <u_id> basic` is safe and re-entrant, converging `front.json`, Quadlets, and `front_ports` to the `basic` target; `inst check` flags any drift (`front_upstreams_mismatch`, `extra_front_port`, `mode_quadlet_mismatch`) until converged.
+5. **Update Gatehouse whitelist (operator/Royal chat step):** remove `sillytavern` from the user's entry in `/etc/gatehouse/whitelist.json` so `8444` returns `no_service` and the home page hides the SillyTavern link.
 
 **Transition B: `basic -> privileged`**
 1. Compute deterministic `new_p_st = ST_PORT_BASE + slot` (no slot renumbering; verify not in use by another row).
@@ -82,8 +85,9 @@ Changes an existing instance's mode in place **without losing Postgres, SPM, or 
 3. Add `new_p_st` to live `front_ports` and rewrite `egress.bailey.nft`.
 4. Stage `bailey-st.container` and updated `bailey.pod` (with both `PublishPort=...:<new_p_st>:8001` and `PublishPort=...:<p_sp>:5050`).
 5. If `state == "active"`: run `daemon-reload`, restart `bailey-pod.service`, and start `bailey-st.service`.
-6. Update `instances.json` (`mode = "privileged"`, `p_st = new_p_st`) and regenerate `front.json` (`strict=True`, `restore_on_fail=True`).
+6. Update `instances.json` (`mode = "privileged"`, `p_st = new_p_st`) and regenerate `front.json` (`strict=True`, `restore_on_fail=True`; note that restarting `front` clears all users' in-memory sessions as in A1).
 7. **Rollback on failure:** if any step fails before step 6 succeeds, restore `bailey.pod` (without `8001`), remove `bailey-st.container`, remove `new_p_st` from `front_ports`/`egress.bailey.nft`, restore `mode = "basic"` / `p_st = None` in `instances.json`, and exit non-zero.
+8. **Update Gatehouse whitelist (operator/Royal chat step):** add `sillytavern` to the user's entry in `/etc/gatehouse/whitelist.json` so `8444` admits the promoted user and the home page shows the SillyTavern link.
 
 ### 2.4 `inst check` additions
 
@@ -141,3 +145,4 @@ Modeled on `b1_build.sh` (`apply | check | rollback`, run as root on AMDServer b
 3. Remove all `p_sp` entries from live `front_ports` and rewrite `/etc/nftables/egress.bailey.nft` (keeping `bailey_uids` and `privileged` `p_st` intact).
 4. Re-render each instance's `bailey.pod` without `PublishPort=...:5050` and reload active pods.
 5. All instances, Postgres/SPM/ST volumes, and the v0.1 stack on `8000` remain untouched.
+

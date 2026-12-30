@@ -1,6 +1,6 @@
 # Bailey Step G4 Build Spec: Moving the Household and Closing Port 8000
 
-DRAFT 0.1, 2026-12-30. Text-only build specification refining `docs/plans/drafts/15_plan_E7b_G4_move_and_close.md` (draft 0.1) against `castle/bailey/BUILD_SPEC.md` (draft 0.6), `castle/bailey/G3_BUILD_SPEC.md` (draft 0.1), `amdserver/e7/p4_sillytavern_stfront.sh`, `docs/specs/S11_data_privacy.md`, and `docs/specs/S12_model_scheduler.md` (v0.2). No scripts built yet; awaits Hermes D6 review, Royal inspection, and owner answers to Q10–Q12.
+DRAFT 0.2, 2026-12-30. Text-only build specification refining `docs/plans/drafts/15_plan_E7b_G4_move_and_close.md` (draft 0.1) against `castle/bailey/BUILD_SPEC.md` (draft 0.6), `castle/bailey/G3_BUILD_SPEC.md` (draft 0.2), `castle/bailey/b0_st_1.20.2_audit.md`, `amdserver/e7/p4_sillytavern_stfront.sh`, `docs/specs/S11_data_privacy.md`, and `docs/specs/S12_model_scheduler.md` (v0.2). Addresses all Round 1 Hermes findings (`docs/audits/g3_g4_spec_r1_hermes.md`). No scripts built yet; awaits Round 2 Hermes LGTM, Royal inspection, and owner answers to Q10–Q12.
 
 ---
 
@@ -33,10 +33,11 @@ Runs on AMDServer as `root` (installed at `/usr/local/sbin/g4-migrate-user`, `ro
     - `file_count`, `dir_count`, `total_bytes`,
     - `source_manifest_sha256` and `target_manifest_sha256`: the SHA-256 of sorted lines `<sha256(relpath_utf8)> <size_bytes> <sha256(file_bytes)>\n`.
   - Hashing `relpath_utf8` as well as file bytes guarantees that even character or chat names embedded in SillyTavern filenames never appear in stdout, stderr, or logs.
+  - **Exception sanitization (mandatory):** both `g4_migrate_user.py` and `g4_disable_v01_account.py` MUST wrap `main()` in a catch-all exception handler that suppresses Python tracebacks and raw `OSError` messages (which embed full host paths and filenames such as `/var/lib/st/data/<handle>/chats/<name>.jsonl`), emitting **only** a fixed error code, numeric `errno` (if applicable), and aggregate counts to stderr and the JSONL log.
 
 - **Exact source and target paths:**
   - **Source:** `/var/lib/st/data/<v0.1-handle>/` (validated `realpath` strictly under `/var/lib/st/data`; refuses any symlink anywhere inside the copied subtrees, matching `st-lock-content.sh` in `amdserver/e7/p4_sillytavern_stfront.sh`).
-  - **Copied writable subdirectories ONLY (7 paths from SillyTavern 1.20.1/1.20.2 `USER_DIRECTORY_TEMPLATE`):**
+  - **Copied writable subdirectories ONLY (7 paths from SillyTavern 1.20.1/1.20.2 `USER_DIRECTORY_TEMPLATE`, audited in `castle/bailey/b0_st_1.20.2_audit.md`):**
     1. `chats`
     2. `group chats`
     3. `backups`
@@ -45,9 +46,9 @@ Runs on AMDServer as `root` (installed at `/usr/local/sbin/g4-migrate-user`, `ro
     6. `thumbnails/avatar`
     7. `thumbnails/persona`
   - **Explicitly NOT copied:**
-    - None of the 20 read-only curated library folders (`characters`, `worlds`, `backgrounds`, `User Avatars`, `themes`, `groups`, `extensions`, `user`, `NovelAI Settings`, `KoboldAI Settings`, `OpenAI Settings`, `TextGen Settings`, `movingUI`, `instruct`, `context`, `QuickReplies`, `assets`, `vectors`, `sysprompt`, `reasoning`) and never `_uploads`. Those are bind-mounted read-only from `/var/lib/bailey/library` (S11 content lock). Any household card or world not yet in `/var/lib/bailey/library` is added beforehand via B2's hash-verified `st_add_content.sh` on the owner's request.
+    - None of the 20 read-only curated library folders (`characters`, `worlds`, `backgrounds`, `User Avatars`, `themes`, `groups`, `extensions`, `user`, `NovelAI Settings`, `KoboldAI Settings`, `OpenAI Settings`, `TextGen Settings`, `movingUI`, `instruct`, `context`, `QuickReplies`, `assets`, `vectors`, `sysprompt`, `reasoning`) and never `_uploads`. Those are bind-mounted read-only from `/var/lib/bailey/library` (S11 content lock). Any household card, avatar, or world not yet in `/var/lib/bailey/library` is added beforehand via B2's hash-verified `st_add_content.sh` on the owner's request.
     - Never copies `settings.json`: the target instance keeps B1's seeded `default-user/settings.json` (`http://127.0.0.1:5050/v1`, `gstories-chat`).
-  - **Target:** the destination Bailey instance's rootless `bailey_st_data` Podman volume under `/var/lib/st/data/default-user/`.
+  - **Target:** the destination Bailey instance's rootless named Podman volume `bailey_st_data`, mounted at `/var/lib/st/data` **inside the oneshot container**, writing into subdirectory `default-user/` inside that volume (never writing into the host's `/var/lib/st/data`).
 
 - **Ownership and SELinux labels (zero root-owned leftovers in user namespace):**
   1. Target instance `<u_id>` MUST be `stopped` (`inst stop <u_id>`) before copy begins; `g4-migrate-user` refuses if `user@<uid>.service` is active or `instances.json` state is not `stopped` (or if `mode != "privileged"`).
@@ -55,7 +56,7 @@ Runs on AMDServer as `root` (installed at `/usr/local/sbin/g4-migrate-user`, `ro
      - `podman run --rm -i --pull=never --network=none --user=10002:10002 --read-only --read-only-tmpfs=false --cap-drop=ALL --security-opt=no-new-privileges --log-driver=none --pids-limit=64 --memory=256m --memory-swap=256m -v bailey_st_data:/var/lib/st/data:Z localhost/bailey-st:1.20.2 ...`
      - Extracting as container UID `10002:10002` inside the user's namespace automatically maps every file to the instance's subuid (`1000000000 + (slot-1)*65536 + 10002`, matching `bailey-st.container`) and applies the volume's exact per-instance MCS SELinux label (`container_file_t:s0:cX,cY` via `:Z`).
   3. **Post-copy blind verification:** runs a second read-only `--network=none --user=10002:10002` oneshot over `bailey_st_data:/var/lib/st/data:ro,Z` that computes `file_count`, `dir_count`, `total_bytes`, and `target_manifest_sha256` over the exact same 7 subdirectories and verifies bit-for-bit equality with the source. Any mismatch exits non-zero.
-  4. **Idempotency / safety:** refuses to extract into a non-empty `default-user/chats` directory unless `--force-overwrite` is explicitly passed (prevents accidentally clobbering new Bailey chats on a re-run).
+  4. **Idempotency / `--force-overwrite` semantics:** refuses to extract if any of the 7 target writable subdirectories inside `bailey_st_data/default-user/` is non-empty unless `--force-overwrite` is explicitly passed. When `--force-overwrite` is passed, the extraction oneshot **clears those 7 writable subdirectories first** (leaving `default-user/settings.json`, `_errors`, and `_css` untouched) before extracting the tar stream, so the post-copy full-manifest equality check always verifies an exact 1-to-1 match without leftover merged files.
 
 ### 2.2 Disabling (Not Deleting) the v0.1 Account (`castle/bailey/g4/g4_disable_v01_account.py`)
 
@@ -127,7 +128,7 @@ S12-R16 (inner gatehouse, Forebuilding F2) restricts `127.0.0.1:8081` and `127.0
 ## 6. Verification Checks & Rollback
 
 ### Offline tests on `aiserver` (`castle/bailey/tests/test_g4.py`, scratch `BAILEY_TEST_ROOT`, refuses `euid == 0`)
-1. `g4_migrate_user.py`: copies only the 7 writable subdirs, skips all 20 RO library folders and `settings.json`, refuses symlinks and path traversal, refuses active target instance, refuses non-empty target without `--force-overwrite`, verifies exact manifest SHA-256 match, and proves zero file contents or filenames appear in stdout/stderr/logs (canary string in both file content and filename is absent from all output!).
+1. `g4_migrate_user.py`: copies only the 7 writable subdirs, skips all 20 RO library folders and `settings.json`, refuses symlinks and path traversal, refuses active target instance, refuses non-empty target without `--force-overwrite`, clears the 7 target subdirs cleanly when `--force-overwrite` is passed, verifies exact manifest SHA-256 match, and proves zero file contents or filenames appear in stdout/stderr/logs — **both on the success path AND on deliberate error paths** (missing source dir, unreadable file `EACCES`, symlink refusal) with canary strings in both file content and filename!
 2. `g4_disable_v01_account.py`: atomically disables/re-enables a single handle in `users.json` with backup and zero content/handle leakage.
 3. `g4_close_8000.sh apply | check | rollback`: stops/disables all 5 v0.1 units, closes `8000/tcp`, checks stopped state, and cleanly restores on rollback.
 
@@ -138,3 +139,4 @@ S12-R16 (inner gatehouse, Forebuilding F2) restricts `127.0.0.1:8081` and `127.0
   2. Re-enable linger for `spm`, enable and start `spm-postgres.service` (as `spm`), then enable and start `spm-engine`, `spm-proxy`, `sillytavern`, and `stfront`.
   3. Verify v0.1 stack answers on `8000` (all v0.1 SillyTavern folders and Postgres data remain intact on disk).
   4. Note: if Forebuilding F2 (inner gatehouse) has already landed, F2 must also be rolled back (or `spm` wired through F1) before `spm-proxy` can reach `8081`/`8082`.
+
