@@ -134,6 +134,14 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
       timers write what it serves into `/var/lib/gsmon/`. So a root timer copies the output file there.
       Another option: a read-only group for that one file (**owner**, if it bends the decided pattern).
     - Ordering and de-duplication with H2's own alerts in ntfy.
+    - From the Gatehouse security review (`docs/audits/gatehouse_system_review_security.md`, findings
+      5 and 8):
+      - the root timer's copy is atomic (temp file, then rename) and runs at least every 60 s, because
+        the collector alerts after 180 s of silence;
+      - a byte cap per pull: 50,000 lines of up to 4 KiB each would be about 200 MB in memory;
+      - the sequence number is digits only;
+      - the ntfy sink folds more than N single alerts a minute into one "alert flood" message, so a
+        flood can't bury a real alert.
 
 ## Proposed increments (the spec may reorder; each gets one review and the owner's go)
 
