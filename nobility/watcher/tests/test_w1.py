@@ -619,6 +619,113 @@ def test_collect_units_batched_systemctl_show(monkeypatch: pytest.MonkeyPatch) -
     assert units["spm-postgres"] == {"active": "active", "sub": "running", "restarts": 1}
 
 
+def test_discover_llm_chat_unit_contract_v1_0_rules(tmp_path: Path) -> None:
+    """W1.2: Contract v1.0 §1.3 llm-chat@* discovery (B1 wants-dir, S1 fail-closed, S2 edge cases)."""
+    wants_dir = tmp_path / "multi-user.target.wants"
+    wants_dir.mkdir()
+
+    def r_empty_show(cmd, **kwargs):
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    # 1. Multiple running instances: active beats activating; tie-break lexicographically; deactivating accepted.
+    def r_multi_active(cmd, **kwargs):
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout=(
+                "Id=llm-chat@alpha.service\nActiveState=activating\n\n"
+                "Id=llm-chat@zeta.service\nActiveState=active\n"
+            ),
+            stderr="",
+        )
+
+    assert status_mod._discover_llm_chat_unit(r_multi_active, wants_dir=wants_dir) == "llm-chat@zeta.service"
+
+    def r_tie_activating(cmd, **kwargs):
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout=(
+                "Id=llm-chat@beta.service\nActiveState=activating\n\n"
+                "Id=llm-chat@alpha.service\nActiveState=reloading\n"
+            ),
+            stderr="",
+        )
+
+    assert status_mod._discover_llm_chat_unit(r_tie_activating, wants_dir=wants_dir) == "llm-chat@alpha.service"
+
+    def r_deactivating(cmd, **kwargs):
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout="Id=llm-chat@stopping.service\nActiveState=deactivating\n",
+            stderr="",
+        )
+
+    assert status_mod._discover_llm_chat_unit(r_deactivating, wants_dir=wants_dir) == "llm-chat@stopping.service"
+
+    # 2. Failed instance (not in running set) falls through to single enabled symlink in wants_dir.
+    #    Template symlink, non-symlink file, and regex-failing symlink are ignored.
+    (wants_dir / "llm-chat@.service").symlink_to("/etc/systemd/system/llm-chat@.service")
+    (wants_dir / "llm-chat@bad:name.service").symlink_to("/etc/systemd/system/llm-chat@.service")
+    (wants_dir / "llm-chat@regular.service").write_text("not a symlink", encoding="ascii")
+    assert status_mod._discover_llm_chat_unit(r_empty_show, wants_dir=wants_dir) is None
+
+    (wants_dir / "llm-chat@other.service").symlink_to("/etc/systemd/system/llm-chat@.service")
+
+    def r_failed_loaded(cmd, **kwargs):
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout="Id=llm-chat@other.service\nActiveState=failed\n",
+            stderr="",
+        )
+
+    assert status_mod._discover_llm_chat_unit(r_failed_loaded, wants_dir=wants_dir) == "llm-chat@other.service"
+
+    # 3. S1: if the running query fails (non-zero, timeout, or exception), return None even with 1 enabled symlink!
+    def r_show_nonzero(cmd, **kwargs):
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="dbus error")
+
+    def r_show_timeout(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, 5.0)
+
+    def r_show_oserror(cmd, **kwargs):
+        raise OSError("boom")
+
+    assert status_mod._discover_llm_chat_unit(r_show_nonzero, wants_dir=wants_dir) is None
+    assert status_mod._discover_llm_chat_unit(r_show_timeout, wants_dir=wants_dir) is None
+    assert status_mod._discover_llm_chat_unit(r_show_oserror, wants_dir=wants_dir) is None
+
+    # 4. Missing wants_dir -> None (never guesses hauhau).
+    assert status_mod._discover_llm_chat_unit(r_empty_show, wants_dir=tmp_path / "nonexistent") is None
+
+    # 5. collect_units end-to-end with 1 enabled instance that is failed -> reports failed state!
+    def r_collect_enabled_failed(cmd, **kwargs):
+        if "llm-chat@*.service" in cmd:
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="Id=llm-chat@other.service\nActiveState=failed\n", stderr=""
+            )
+        if "llm-chat@other.service" in cmd:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout="LoadState=loaded\nActiveState=failed\nSubState=failed\nNRestarts=3\n",
+                stderr="",
+            )
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    units_failed = status_mod.collect_units(r_collect_enabled_failed, wants_dir=wants_dir)
+    assert units_failed["llm-chat"] == {"active": "failed", "sub": "failed", "restarts": 3}
+
+    # 6. Two enabled symlinks -> ambiguous -> None -> collect_units reports not-found (never guesses hauhau).
+    (wants_dir / "llm-chat@second.service").symlink_to("/etc/systemd/system/llm-chat@.service")
+    assert status_mod._discover_llm_chat_unit(r_empty_show, wants_dir=wants_dir) is None
+
+    units_none = status_mod.collect_units(r_empty_show, wants_dir=wants_dir)
+    assert units_none["llm-chat"] == {"active": "not-found", "sub": "dead", "restarts": 0}
+
+
 # --- 5. Full status.json v1 schema, isolation (S1), stale cleanup (N5), hash allowlist (N4) -----
 
 
