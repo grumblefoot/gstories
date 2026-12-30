@@ -124,6 +124,11 @@ if args[:2] == ["load", "-i"]:
                 f = gr / "overlay-images" / "images.json"
                 f.write_text("[]")
                 os.chmod(f, 0o600)
+                # Simulate overlay/l/ symlinks (mode 0777 on Linux) created by real overlay stores
+                (gr / "overlay" / "l").mkdir(parents=True, exist_ok=True)
+                link = gr / "overlay" / "l" / "SHORTID"
+                if not link.exists() and not link.is_symlink():
+                    link.symlink_to("../layer/diff")
     sys.exit(0)
 if args[:2] == ["image", "exists"]:
     sys.exit(0 if args[2] in db else 1)
@@ -317,6 +322,7 @@ class TestB0SetupHostStores(unittest.TestCase):
                 "--images-manifest", str(partial),
             )
             self.assertNotEqual(res.returncode, 0)
+            self.assertIn("expected", res.stderr)
 
             # 2. Tampered archive is rejected
             orig = (fx["stage"] / "bailey-spm-v0.6.0.oci.tar").read_bytes()
@@ -329,6 +335,7 @@ class TestB0SetupHostStores(unittest.TestCase):
                 "--images-manifest", str(fx["images_manifest"]),
             )
             self.assertNotEqual(res.returncode, 0)
+            self.assertIn("FAILED", res.stdout + res.stderr)
             (fx["stage"] / "bailey-spm-v0.6.0.oci.tar").write_bytes(orig)
 
             # 3. Missing library manifest is rejected
@@ -341,8 +348,9 @@ class TestB0SetupHostStores(unittest.TestCase):
                 "--manifest", str(td_path / "nonexistent.sha256"),
             )
             self.assertNotEqual(res.returncode, 0)
+            self.assertIn("missing library manifest", res.stderr)
 
-            # 4. Happy-path apply
+            # 4. Happy-path apply (includes overlay/l symlink in stub store)
             res = self._run_setup(
                 fx,
                 "apply",
@@ -360,33 +368,49 @@ class TestB0SetupHostStores(unittest.TestCase):
             res = self._run_setup(fx, "check")
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
 
+            # 5b. Genuinely group/world-writable regular file in imagestore fails check
+            os.chmod(img_json, 0o664)
+            res = self._run_setup(fx, "check")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("group/world-writable", res.stderr)
+            os.chmod(img_json, 0o644)
+
             # 6. Extra unlisted file in library fails check AND blocks rollback
             extra = fx["test_root"] / "var/lib/bailey/library/characters/stray.png"
             extra.write_bytes(b"stray")
             os.chmod(extra, 0o644)
-            self.assertNotEqual(self._run_setup(fx, "check").returncode, 0)
-            self.assertNotEqual(self._run_setup(fx, "rollback").returncode, 0)
+            res = self._run_setup(fx, "check")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("extra=1", res.stderr)
+            res = self._run_setup(fx, "rollback")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("extra or altered", res.stderr)
             extra.unlink()
 
-            # 7. Non-empty users dir blocks rollback (and blocks repeat apply)
+            # 7. Non-empty users dir blocks rollback
             (fx["test_root"] / "var/lib/bailey/users/bu-12345678").mkdir()
-            self.assertNotEqual(self._run_setup(fx, "rollback").returncode, 0)
+            res = self._run_setup(fx, "rollback")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("non-empty", res.stderr)
             (fx["test_root"] / "var/lib/bailey/users/bu-12345678").rmdir()
 
             # 8. Non-empty instances.json blocks rollback
             inst_json = fx["test_root"] / "etc/bailey/instances.json"
             inst_json.parent.mkdir(parents=True, exist_ok=True)
             inst_json.write_text('{"instances":[{"user_id":"u_12345678"}]}')
-            self.assertNotEqual(self._run_setup(fx, "rollback").returncode, 0)
+            res = self._run_setup(fx, "rollback")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("instances.json", res.stderr)
             inst_json.unlink()
 
-            # 9. Clean rollback succeeds
+            # 9. Partial library (missing files) still rolls back cleanly
+            (fx["test_root"] / "var/lib/bailey/library/sysprompt/.migrated").unlink()
             res = self._run_setup(fx, "rollback")
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
             self.assertFalse((fx["test_root"] / "var/lib/bailey/imagestore").exists())
             self.assertFalse((fx["test_root"] / "var/lib/bailey/library").exists())
 
-    def test_wrong_image_id_fails_apply(self) -> None:
+    def test_wrong_image_id_fails_apply_and_rolls_back_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             fx = self._prep_fixture(Path(td), wrong_id_for="localhost/bailey-spm:v0.6.0")
             res = self._run_setup(
@@ -398,6 +422,10 @@ class TestB0SetupHostStores(unittest.TestCase):
             )
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("image ID mismatch", res.stderr)
+            # Rollback must recover cleanly even though library is still empty
+            rb = self._run_setup(fx, "rollback")
+            self.assertEqual(rb.returncode, 0, rb.stderr + rb.stdout)
+            self.assertFalse((fx["test_root"] / "var/lib/bailey/imagestore").exists())
 
 
 class TestB0StaticChecks(unittest.TestCase):

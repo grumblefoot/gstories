@@ -6,8 +6,8 @@
 #
 # Usage:
 #   sudo bash b0_setup_host_stores.sh apply    --stage-dir DIR --st-archive FILE
-#   sudo bash b0_setup_host_stores.sh check    [--manifest FILE]
-#   sudo bash b0_setup_host_stores.sh rollback [--manifest FILE]
+#   sudo bash b0_setup_host_stores.sh check
+#   sudo bash b0_setup_host_stores.sh rollback
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -16,8 +16,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # Non-root offline tests may set BAILEY_TEST_ROOT to exercise apply/check/rollback in scratch dirs.
 if [[ "$(id -u)" -eq 0 ]]; then
   ROOT_PREFIX=""
+  TMP_PARENT="/var/tmp"
 else
   ROOT_PREFIX="${BAILEY_TEST_ROOT:-}"
+  TMP_PARENT="${ROOT_PREFIX}/tmp"
 fi
 
 BAILEY_BASE="${ROOT_PREFIX}/var/lib/bailey"
@@ -59,9 +61,17 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "error: --st-archive requires a value" >&2; exit 2; }
       ST_ARCHIVE="$2"; shift 2 ;;
     --manifest)
+      if [[ "$(id -u)" -eq 0 ]]; then
+        echo "error: --manifest override is not allowed when running as root" >&2
+        exit 2
+      fi
       [[ $# -ge 2 ]] || { echo "error: --manifest requires a value" >&2; exit 2; }
       MANIFEST="$2"; shift 2 ;;
     --images-manifest)
+      if [[ "$(id -u)" -eq 0 ]]; then
+        echo "error: --images-manifest override is not allowed when running as root" >&2
+        exit 2
+      fi
       [[ $# -ge 2 ]] || { echo "error: --images-manifest requires a value" >&2; exit 2; }
       IMAGES_MANIFEST="$2"; shift 2 ;;
     *)
@@ -137,23 +147,23 @@ verify_loaded_image_ids() {
 }
 
 verify_imagestore_permissions() {
-  # Nothing group- or world-writable.
+  # Nothing non-symlink may be group- or world-writable (symlinks always report 0777 on Linux).
   local bad_w
-  bad_w="$(find "${IMAGESTORE}" -perm /022 -print -quit)"
+  bad_w="$(find "${IMAGESTORE}" ! -type l -perm /022 -print -quit)"
   if [[ -n "${bad_w}" ]]; then
     echo "FAIL: group/world-writable entry in ${IMAGESTORE}: ${bad_w}" >&2
     return 1
   fi
-  # Every file/dir must be readable by others (and dirs traversable by others).
+  # Every regular file must be world-readable and every directory world-readable & traversable.
   local bad_r
   bad_r="$(find "${IMAGESTORE}" \( -type f ! -perm -o=r \) -o \( -type d ! -perm -o=rx \) -print -quit)"
   if [[ -n "${bad_r}" ]]; then
     echo "FAIL: unreadable entry for unprivileged users in ${IMAGESTORE}: ${bad_r}" >&2
     return 1
   fi
-  # When running as root, verify traversal as unprivileged `nobody`.
+  # When running as root, verify traversal as unprivileged `nobody` from `/` (never from a 0700 CWD).
   if [[ "$(id -u)" -eq 0 ]]; then
-    runuser -u nobody -- find "${IMAGESTORE}" -maxdepth 4 >/dev/null || {
+    ( cd / && runuser -u nobody -- find "${IMAGESTORE}" -maxdepth 4 >/dev/null ) || {
       echo "FAIL: unprivileged user nobody cannot traverse ${IMAGESTORE}" >&2
       return 1
     }
@@ -163,18 +173,22 @@ verify_imagestore_permissions() {
 verify_library_strict() {
   local manifest_file="$1"
   local require_root_owner="${2:-0}"
+  local allow_missing="${3:-0}"
   [[ -f "${manifest_file}" ]] || { echo "FAIL: missing library manifest: ${manifest_file}" >&2; return 1; }
   [[ -d "${LIBRARY}" ]] || { echo "FAIL: missing library dir: ${LIBRARY}" >&2; return 1; }
-  [[ -d "${LIBRARY}/_uploads" ]] || { echo "FAIL: missing ${LIBRARY}/_uploads" >&2; return 1; }
-  [[ -f "${LIBRARY}/sysprompt/.migrated" ]] || { echo "FAIL: missing sysprompt/.migrated" >&2; return 1; }
+  if [[ "${allow_missing}" -eq 0 ]]; then
+    [[ -d "${LIBRARY}/_uploads" ]] || { echo "FAIL: missing ${LIBRARY}/_uploads" >&2; return 1; }
+    [[ -f "${LIBRARY}/sysprompt/.migrated" ]] || { echo "FAIL: missing sysprompt/.migrated" >&2; return 1; }
+  fi
 
-  python3 -I - "${LIBRARY}" "${manifest_file}" "${require_root_owner}" <<'PYEOF'
+  python3 -I - "${LIBRARY}" "${manifest_file}" "${require_root_owner}" "${allow_missing}" <<'PYEOF'
 import hashlib, os, stat, sys
 from pathlib import Path
 
 lib = Path(sys.argv[1])
 manifest_path = Path(sys.argv[2])
 check_root = sys.argv[3] == "1"
+allow_missing = sys.argv[4] == "1"
 
 expected = {}
 for raw in manifest_path.read_text(encoding="utf-8").splitlines():
@@ -215,7 +229,7 @@ missing = sorted(set(expected) - set(found_files))
 extra = sorted(set(found_files) - set(expected))
 mismatched = sorted(k for k in (set(expected) & set(found_files)) if expected[k] != found_files[k])
 
-if missing or extra or mismatched:
+if extra or mismatched or (missing and not allow_missing):
     raise SystemExit(
         f"FAIL: library integrity mismatch: missing={len(missing)} extra={len(extra)} mismatched={len(mismatched)}"
     )
@@ -226,8 +240,45 @@ selinux_type_of() {
   local path="$1"
   local ctx
   ctx="$(stat -c '%C' "${path}")"
-  # Format: user:role:type:level
   echo "${ctx}" | awk -F: '{print $3}'
+}
+
+ensure_fcontext_equiv() {
+  local target="$1"
+  local equiv="$2"
+  local existing
+  existing="$(semanage fcontext -l -C | awk -v t="${target}" '$1 == t && $2 == "=" {print $3; exit}')"
+  if [[ -n "${existing}" ]]; then
+    if [[ "${existing}" != "${equiv}" ]]; then
+      echo "error: SELinux equivalence conflict for ${target}: existing=${existing}, want=${equiv}" >&2
+      exit 1
+    fi
+    return 0
+  fi
+  semanage fcontext -a -e "${equiv}" "${target}"
+}
+
+ensure_fcontext_type() {
+  local pattern="$1"
+  local ftype="$2"
+  local existing
+  existing="$(semanage fcontext -l -C | awk -v p="${pattern}" '$1 == p {print $NF; exit}')"
+  if [[ -n "${existing}" ]]; then
+    if [[ "${existing}" != *":${ftype}:"* ]]; then
+      semanage fcontext -m -t "${ftype}" "${pattern}"
+    fi
+    return 0
+  fi
+  semanage fcontext -a -t "${ftype}" "${pattern}"
+}
+
+delete_fcontext_if_present() {
+  local key="$1"
+  local present
+  present="$(semanage fcontext -l -C | awk -v k="${key}" '$1 == k {print $1; exit}')"
+  if [[ -n "${present}" ]]; then
+    semanage fcontext -d "${key}"
+  fi
 }
 
 apply_selinux_labels() {
@@ -235,23 +286,12 @@ apply_selinux_labels() {
     echo "error: semanage/restorecon not found" >&2
     exit 1
   fi
-  local out rc
-  if ! out="$(semanage fcontext -a -e /var/lib/containers/storage "${IMAGESTORE}" 2>&1)"; then
-    [[ "${out}" == *"already defined"* ]] || { echo "error: semanage imagestore: ${out}" >&2; exit 1; }
-  fi
-  if ! out="$(semanage fcontext -a -t container_ro_file_t "${LIBRARY}(/.*)?" 2>&1)"; then
-    if [[ "${out}" == *"already defined"* ]]; then
-      semanage fcontext -m -t container_ro_file_t "${LIBRARY}(/.*)?"
-    else
-      echo "error: semanage library: ${out}" >&2; exit 1
-    fi
-  fi
-  if ! out="$(semanage fcontext -a -e /home "${USERS_DIR}" 2>&1)"; then
-    [[ "${out}" == *"already defined"* ]] || { echo "error: semanage users: ${out}" >&2; exit 1; }
-  fi
+  ensure_fcontext_equiv "${IMAGESTORE}" "/var/lib/containers/storage"
+  ensure_fcontext_type "${LIBRARY}(/.*)?" "container_ro_file_t"
+  ensure_fcontext_equiv "${USERS_DIR}" "/home"
   # Relabel imagestore and library recursively; relabel USERS_DIR itself ONLY (never recurse into live homes).
   restorecon -RF "${IMAGESTORE}" "${LIBRARY}"
-  restorecon -d "${USERS_DIR}"
+  restorecon -F "${USERS_DIR}"
 }
 
 verify_selinux_labels() {
@@ -259,20 +299,38 @@ verify_selinux_labels() {
   if [[ "$(id -u)" -ne 0 ]]; then
     return 0
   fi
-  local t_lib t_mig t_users t_ovl
+  local t_lib t_mig t_users t_ovl ovl_dir
   t_lib="$(selinux_type_of "${LIBRARY}")"
   t_mig="$(selinux_type_of "${LIBRARY}/sysprompt/.migrated")"
   t_users="$(selinux_type_of "${USERS_DIR}")"
   [[ "${t_lib}" == "container_ro_file_t" ]] || { echo "FAIL: ${LIBRARY} type=${t_lib}, want container_ro_file_t" >&2; return 1; }
   [[ "${t_mig}" == "container_ro_file_t" ]] || { echo "FAIL: sysprompt/.migrated type=${t_mig}, want container_ro_file_t" >&2; return 1; }
   [[ "${t_users}" == "home_root_t" ]] || { echo "FAIL: ${USERS_DIR} type=${t_users}, want home_root_t" >&2; return 1; }
-  local ovl_dir
-  for ovl_dir in "${IMAGESTORE}/overlay" "${IMAGESTORE}/overlay-images"; do
+  for ovl_dir in "${IMAGESTORE}/overlay" "${IMAGESTORE}/overlay-images" "${IMAGESTORE}/overlay-layers"; do
     if [[ -d "${ovl_dir}" ]]; then
       t_ovl="$(selinux_type_of "${ovl_dir}")"
       [[ "${t_ovl}" == "container_ro_file_t" ]] || { echo "FAIL: ${ovl_dir} type=${t_ovl}, want container_ro_file_t" >&2; return 1; }
     fi
   done
+}
+
+unmount_under_path() {
+  local base="$1"
+  [[ -d "${base}" ]] || return 0
+  command -v findmnt >/dev/null 2>&1 || return 0
+  local mounts remaining m
+  mounts="$(findmnt -rn -o TARGET -R "${base}" 2>/dev/null | sort -r || true)"
+  if [[ -n "${mounts}" ]]; then
+    while IFS= read -r m; do
+      [[ -n "${m}" ]] || continue
+      umount "${m}"
+    done <<< "${mounts}"
+  fi
+  remaining="$(findmnt -rn -o TARGET -R "${base}" 2>/dev/null || true)"
+  if [[ -n "${remaining}" ]]; then
+    echo "error: mounts remain under ${base}: ${remaining}" >&2
+    exit 1
+  fi
 }
 
 dir_is_nonempty() {
@@ -303,8 +361,10 @@ case "${MODE}" in
     # Verify the reviewed committed images.sha256 has exactly the 3 expected archive names.
     verify_images_manifest_exact "${IMAGES_MANIFEST}"
 
-    # Copy all staged inputs into a root-only 0700 temp directory before hashing and loading (closes TOCTOU).
-    TMPDIR_ROOT="$(mktemp -d)"
+    # Copy all staged inputs into a root-only 0700 directory under /var/tmp (disk-backed, not tmpfs)
+    # before hashing and loading (closes TOCTOU).
+    mkdir -p "${TMP_PARENT}"
+    TMPDIR_ROOT="$(mktemp -d "${TMP_PARENT}/bailey-b0.XXXXXX")"
     chmod 0700 "${TMPDIR_ROOT}"
     TMPCONF="${TMPDIR_ROOT}/storage.conf"
     trap 'rm -rf "${TMPDIR_ROOT}"' EXIT
@@ -350,7 +410,7 @@ case "${MODE}" in
     fi
 
     echo "[b0] verifying seeded library strictly against ${MANIFEST}..."
-    verify_library_strict "${MANIFEST}" "$( [[ "$(id -u)" -eq 0 ]] && echo 1 || echo 0 )"
+    verify_library_strict "${MANIFEST}" "$( [[ "$(id -u)" -eq 0 ]] && echo 1 || echo 0 )" 0
 
     if [[ "$(id -u)" -eq 0 ]]; then
       echo "[b0] applying and verifying SELinux fcontexts..."
@@ -363,7 +423,8 @@ case "${MODE}" in
   check)
     require_root_or_test
     [[ -f "${MANIFEST}" ]] || { echo "FAIL: missing library manifest: ${MANIFEST}" >&2; exit 1; }
-    TMPDIR_ROOT="$(mktemp -d)"
+    mkdir -p "${TMP_PARENT}"
+    TMPDIR_ROOT="$(mktemp -d "${TMP_PARENT}/bailey-b0-check.XXXXXX")"
     chmod 0700 "${TMPDIR_ROOT}"
     TMPCONF="${TMPDIR_ROOT}/storage.conf"
     trap 'rm -rf "${TMPDIR_ROOT}"' EXIT
@@ -371,7 +432,7 @@ case "${MODE}" in
 
     verify_loaded_image_ids "${TMPCONF}"
     verify_imagestore_permissions
-    verify_library_strict "${MANIFEST}" "$( [[ "$(id -u)" -eq 0 ]] && echo 1 || echo 0 )"
+    verify_library_strict "${MANIFEST}" "$( [[ "$(id -u)" -eq 0 ]] && echo 1 || echo 0 )" 0
     verify_selinux_labels
     echo "PASS: b0 host stores verified"
     ;;
@@ -397,20 +458,25 @@ if rows:
     raise SystemExit("error: refusing rollback while instances.json has active/recorded rows")
 PYEOF
     fi
-    # Refuse rollback if library contains any files outside the B0 manifest (e.g. B2-added cards).
+    # Refuse rollback only on extra or altered library files (allow missing files so a failed apply
+    # or partial seed can always be rolled back cleanly while still protecting B2-added content).
     if [[ -d "${LIBRARY}" ]]; then
       [[ -f "${MANIFEST}" ]] || { echo "error: refusing rollback without ${MANIFEST} to verify no extra library files" >&2; exit 1; }
-      verify_library_strict "${MANIFEST}" 0 || {
-        echo "error: refusing rollback because ${LIBRARY} differs from B0 manifest (may contain B2 content)" >&2
+      verify_library_strict "${MANIFEST}" 0 1 || {
+        echo "error: refusing rollback because ${LIBRARY} has extra or altered files (may contain B2 content)" >&2
         exit 1
       }
     fi
 
+    if [[ "$(id -u)" -eq 0 ]]; then
+      unmount_under_path "${IMAGESTORE}"
+      unmount_under_path "${RUNROOT}"
+    fi
     rm -rf --one-file-system -- "${IMAGESTORE}" "${LIBRARY}" "${RUNROOT}"
     if [[ "$(id -u)" -eq 0 ]] && command -v semanage >/dev/null 2>&1; then
-      semanage fcontext -d "${IMAGESTORE}" 2>/dev/null || true
-      semanage fcontext -d "${LIBRARY}(/.*)?" 2>/dev/null || true
-      semanage fcontext -d "${USERS_DIR}" 2>/dev/null || true
+      delete_fcontext_if_present "${IMAGESTORE}"
+      delete_fcontext_if_present "${LIBRARY}(/.*)?"
+      delete_fcontext_if_present "${USERS_DIR}"
     fi
     echo "[b0] rollback complete"
     ;;

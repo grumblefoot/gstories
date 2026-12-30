@@ -127,12 +127,14 @@ python3 -I "${HERE}/b0_seed_library.py" \
   --dest "${OUT_DIR}/library" \
   --manifest "${OUT_DIR}/library_manifest.sha256"
 
-if [[ -f "${HERE}/library_manifest.sha256" ]]; then
-  cmp -s "${OUT_DIR}/library_manifest.sha256" "${HERE}/library_manifest.sha256" || {
-    echo "error: generated library_manifest.sha256 differs from committed ${HERE}/library_manifest.sha256" >&2
-    exit 1
-  }
-fi
+[[ -f "${HERE}/library_manifest.sha256" ]] || {
+  echo "error: committed ${HERE}/library_manifest.sha256 is missing" >&2
+  exit 1
+}
+cmp -s "${OUT_DIR}/library_manifest.sha256" "${HERE}/library_manifest.sha256" || {
+  echo "error: generated library_manifest.sha256 differs from committed ${HERE}/library_manifest.sha256" >&2
+  exit 1
+}
 
 (
   cd "${OUT_DIR}"

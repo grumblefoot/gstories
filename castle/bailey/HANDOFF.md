@@ -90,7 +90,7 @@ can be written and reviewed before then. Deploying B1 can't start until G1 is li
 
 *(Antigravity: newest first, dated.)*
 
-- **2026-12-30 (B0 Round 2 — ready for Claude D6 re-check):** Built and exported all three pinned Bailey OCI images on `aiserver` (`~/staging/amdserver-bailey-b0/`), seeded the 160-file curated library from the verified SillyTavern `1.20.2` archive, and addressed all 15 findings from B0 Round 1 (`docs/audits/g2_bailey_b0_r1_claude.md`, Not ready — 2 blockers, 7 should-fix, 6 notes):
+- **2026-12-30 (B0 Round 3 — ready for Claude D6 re-check):** Built and exported all three pinned Bailey OCI images on `aiserver` (`~/staging/amdserver-bailey-b0/`), seeded the 160-file curated library from the verified SillyTavern `1.20.2` archive, and addressed all findings from B0 Round 1 (`docs/audits/g2_bailey_b0_r1_claude.md`) and Round 2 (`docs/audits/g2_bailey_b0_r2_claude.md`: `! -type l` write-perm check, rollback allows missing library files while blocking extra/altered files, `semanage fcontext -l -C` rule inspection + clean delete, `cd /` before `runuser -u nobody`, `findmnt`/`umount` before `rm`, `/var/tmp` staging dir, root-disallowed manifest overrides, `overlay-layers` SELinux check, `restorecon -F`, strict error assertions in `test_b0.py`):
   - **Base & source pins (E-D8, Q1, Q6):**
     - `SillyTavern-1.20.2-built-node26.tar.gz`: SHA-256 `b0dbb9594e549987bd5fbdb8f4b78dc36a0f150a20770f77f657e727f5ded3c0`
     - `SovereignPersistanceMesh` tag `v0.6.0`: commit `6586fa94735f3649463eb731d346b53d6728919e` (`dev` stays out)
@@ -101,9 +101,16 @@ can be written and reviewed before then. Deploying B1 can't start until G1 is li
     - `localhost/bailey-pgvector:pg16`: ID `5fa1d4c74299c466a1a051ed66ce7a44b69cf27b66444a202f7e5592963ed596`, `bailey-pgvector-pg16.oci.tar` SHA-256 `b0224f69e6d477085fa4a7fec211bd2b402922a30104cfc9fdb1f573b9f9b615`
     - `localhost/bailey-spm:v0.6.0`: ID `7af3ab9d3fe9cf9318e578ed05188dc3c4bd012493bfb8946134f22ad5d0b640`, `bailey-spm-v0.6.0.oci.tar` SHA-256 `0e177e1afad289a8c88ecc300d3baed9691270338a2b564a41056e1f12f0712e`
     - `localhost/bailey-st:1.20.2`: ID `40705ad485787aa8862fcee44e09b0eb42f0b00f17b9d150846255f32c214841`, `bailey-st-1.20.2.oci.tar` SHA-256 `16c95b1e2669df6a67b7f163bf642fbfaca8c1cb9e02d099ad33eacf22616283`
-  - **Curated library manifest:** `castle/bailey/b0/library_manifest.sha256` (160 files: stock non-card defaults + `default_Seraphina.png` + `sysprompt/.migrated`; empty `_uploads/`, `worlds/`, `extensions/`).
-  - **Finding 2 `additionalimagestores` rehearsal on `aiserver`:** Confirmed `podman load` with `force_mask = "shared"` creates `overlay-images` (`0700`) and `overlay-images/images.json` (`0600`); after `chmod -R a+rX,go-w` (`0755`/`0644`), a separate rootless Podman store configured with `additionalimagestores` listed `localhost/bailey-st:1.20.2` (`40705ad485...`) and ran `id -u` (`10002`) and `node --version` (`v26.15.1`) with `--pull=never --network=none`.
-  - **Tests:** `python3 -I castle/bailey/tests/test_b0.py -v` — **10/10 PASS** (scratch paths + stub `podman` only; zero host mutations).
+  - **SHA-256 of B0 scripts, manifests, and tests (for owner check):**
+    - `castle/bailey/b0/Containerfile.st`: `c8e733544a933435d5d00fcfc14980376c36bad828cb1dfd529405ae253db6db`
+    - `castle/bailey/b0/b0_build_images.sh`: `46016fedc5bd22bdd36ac69ccb1b60a99724d3a92ac84df2f2a126625d97d8d6`
+    - `castle/bailey/b0/b0_seed_library.py`: `e3729b871100c7efb463b0e4a20cc57084f140d0fdc8ca2e79c68c057f63b9c6`
+    - `castle/bailey/b0/b0_setup_host_stores.sh`: `3cc6c05d5c6728d414f644693664ebe24f6aa78dbc311eb4506d1a7b3e4dc62`
+    - `castle/bailey/b0/images.sha256`: `045e41abfa7368364419ed33e29cd5ca5e38857af8d3d05cf5712fa63da4743d`
+    - `castle/bailey/b0/library_manifest.sha256` (160 files): `0e789d45cfaa50c6660ea740e4f0bbb05c8349e697883d24d617eeff919de1fc`
+    - `castle/bailey/tests/test_b0.py`: `53e968b066a34640a99dcb59d814e22460a8b3cdf1c300b0591f5ec8c7cd0f12`
+  - **Rehearsal & verification note:** Confirmed on `aiserver` that `podman load` with `force_mask = "shared"` creates `overlay-images` (`0700`) / `images.json` (`0600`), and after `chmod -R a+rX,go-w` (`0755`/`0644`), a second rootless Podman store using `additionalimagestores` listed `localhost/bailey-st:1.20.2` (`40705ad485...`) and ran `id -u` (`10002`) + `node --version` (`v26.15.1`) with `--pull=never --network=none`. Root + SELinux-enforcing rehearsal (`apply`/`check`/`rollback` as root with real `semanage`/`restorecon`/`runuser`) is not run from this unprivileged build chat (no root/VM on `aiserver`) and stays a pre-deploy check for Royalty's deploy window.
+  - **Tests:** `python3 -I castle/bailey/tests/test_b0.py -v` — **10/10 PASS** (scratch paths + stub `podman` with `overlay/l` symlinks; zero host mutations).
 
 - **2026-12-30 (rev 0.6 — Round 5 cap reached, returning to Royalty):** Completed 5 Claude Opus D6 review rounds on `BUILD_SPEC.md` (draft 0.6, reviewed commit **`8cea71b`**). Round 5 verdict: **`LGTM with changes`** (**zero blockers**; 3 small §5 wording should-fix items + 4 notes for B1 script review; stopping at the 5-round cap per `AGENTS.md` "Build-chat flow").
   - **Reviewed commit:** `8cea71b` (`BUILD_SPEC.md` 0.6 unchanged since `8cea71b`; tip commit adds only `docs/audits/g2_bailey_build_spec_r5_claude.md` and this `HANDOFF.md` summary).
