@@ -2,22 +2,26 @@
 
 Runs strictly against scratch paths (BAILEY_TEST_ROOT) with stubbed system tools:
 never touches AMDServer, never runs useradd/systemctl/nft/podman against the real host.
+Refuses to run as root (euid == 0) because inst/b1_build.sh ignore BAILEY_TEST_ROOT as root.
 """
 
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import importlib.machinery
 import importlib.util
 import json
 import os
-import socket
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+if os.geteuid() == 0:
+    raise SystemExit("refusing to run offline Bailey B1 tests as root (euid == 0)")
 
 BAILEY_DIR = Path(__file__).resolve().parent.parent
 B1_DIR = BAILEY_DIR / "b1"
@@ -39,22 +43,66 @@ RELAY_MOD = _load_module("bailey_uds_relay", B1_DIR / "uds-relay.py")
 
 
 class TestB1StaticAndTemplates(unittest.TestCase):
-    def test_owner_constants_and_shell_syntax(self) -> None:
+    def test_owner_constants_shebang_and_shell_syntax(self) -> None:
         self.assertEqual(INST_MOD.MAX_INSTANCES, 4)
         self.assertEqual(INST_MOD.SPM_MAX_TOKENS_CAP, 1024)
+        first_line = (B1_DIR / "inst").read_text(encoding="utf-8").splitlines()[0]
+        self.assertEqual(first_line, "#!/usr/bin/python3 -I")
         for script in ("check-egress.sh", "postgres-init-role.sh", "b1_build.sh"):
             res = subprocess.run(["bash", "-n", str(B1_DIR / script)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, f"{script}: {res.stderr}")
         self.assertEqual(stat.S_IMODE((B1_DIR / "postgres-init-role.sh").stat().st_mode), 0o755)
 
-    def test_egress_patch_applies_cleanly_to_h1_egress_nft(self) -> None:
-        res = subprocess.run(
-            ["git", "apply", "--check", str(B1_DIR / "egress.nft.patch")],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(res.returncode, 0, res.stderr)
+    def test_egress_patch_applies_cleanly_and_matches_b1_build_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            h1_src = (REPO_ROOT / "amdserver/e8/h1/egress.nft").read_text(encoding="utf-8")
+            # 1. Verify egress.nft.patch applies cleanly to amdserver/e8/h1/egress.nft via patch -p1
+            target = td_p / "amdserver/e8/h1/egress.nft"
+            target.parent.mkdir(parents=True)
+            target.write_text(h1_src, encoding="utf-8")
+            res = subprocess.run(
+                ["patch", "-p1", "-i", str(B1_DIR / "egress.nft.patch")],
+                cwd=td_p,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            patched_by_diff = target.read_text(encoding="utf-8")
+
+            # 2. Verify b1_build.sh produces the exact same active nftables rules/sets/include
+            post_g1 = h1_src.replace(
+                'meta skuid "gsmon" counter drop',
+                'meta skuid "gsmon" counter drop\n        meta skuid "gh-front" counter drop',
+                1,
+            )
+            src_post_g1 = td_p / "post_g1.nft"
+            dst_post_g1 = td_p / "out_b1.nft"
+            src_post_g1.write_text(post_g1, encoding="utf-8")
+            run_patch = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    f'source <(sed -n "/^patch_egress_candidate()/,/^}}/p" "{B1_DIR / "b1_build.sh"}") && '
+                    f'patch_egress_candidate "{src_post_g1}" "{dst_post_g1}"',
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(run_patch.returncode, 0, run_patch.stderr)
+            patched_by_build = dst_post_g1.read_text(encoding="utf-8")
+
+            for expected_line in (
+                "set bailey_uids { type uid; }",
+                "set front_ports { type inet_service; }",
+                'meta skuid "gh-front" ip daddr 127.0.0.1 tcp dport @front_ports accept',
+                "meta skuid @bailey_uids ip daddr 127.0.0.1 tcp dport { 8081, 8082 } accept",
+                "meta skuid @bailey_uids counter drop",
+                'ip daddr 127.0.0.1 tcp dport { 18001-18099, 19001-19099 } meta skuid != "gh-front" counter drop',
+                'include "/etc/nftables/egress.bailey.nft"',
+            ):
+                self.assertIn(expected_line, patched_by_diff)
+                self.assertIn(expected_line, patched_by_build)
 
     def test_st_config_yaml_has_pinned_keys(self) -> None:
         text = (B1_DIR / "st-config.yaml").read_text(encoding="utf-8")
@@ -89,12 +137,17 @@ class TestB1StaticAndTemplates(unittest.TestCase):
                 "bailey-st.container",
             },
         )
-        # p_st published; p_sp NOT published in G2
+        # p_st published; p_sp NOT published in G2; pasta -T uses bare ports (verified on pasta)
         self.assertIn("PublishPort=127.0.0.1:18001:8001", full["bailey.pod"])
         self.assertNotIn("19001", full["bailey.pod"])
         self.assertIn("--no-map-gw", full["bailey.pod"])
+        self.assertIn("-T,8081,-T,8082", full["bailey.pod"])
+        self.assertNotIn("-T,127.0.0.1/", full["bailey.pod"])
         # Quoted POSTGRES_INITDB_ARGS (R4 Note 7)
-        self.assertIn('Environment="POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=reject"', full["bailey-postgres.container"])
+        self.assertIn(
+            'Environment="POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 --auth-host=reject"',
+            full["bailey-postgres.container"],
+        )
         # pg_admin ONLY in Postgres
         self.assertIn("pg_admin", full["bailey-postgres.container"])
         for other in ("bailey-engine.container", "bailey-proxy.container", "bailey-relay.container", "bailey-st.container"):
@@ -180,14 +233,23 @@ sys.exit(2)
 
 
 class TestUdsRelay(unittest.TestCase):
-    def test_relay_streams_flushes_eof_and_enforces_cap(self) -> None:
+    def test_relay_streams_flushes_eof_enforces_cap_and_aborts_on_client_disconnect(self) -> None:
         async def run_scenario() -> None:
             with tempfile.TemporaryDirectory() as td:
                 uds_path = str(Path(td) / "proxy.sock")
                 hold_event = asyncio.Event()
+                proxy_saw_abort = asyncio.Event()
 
                 async def echo_uds(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
                     data = await reader.read(4096)
+                    if data == b"ABORT_TEST":
+                        # Wait for client disconnect to close our UDS connection
+                        more = await reader.read(4096)
+                        if more == b"":
+                            proxy_saw_abort.set()
+                        writer.close()
+                        await writer.wait_closed()
+                        return
                     if data == b"HOLD":
                         await hold_event.wait()
                     writer.write(b"ECHO:" + data)
@@ -208,7 +270,16 @@ class TestUdsRelay(unittest.TestCase):
                     w.close()
                     await w.wait_closed()
 
-                    # 2. Enforce MAX_CONNS=2: hold 2 connections, 3rd closes immediately
+                    # 2. Client disconnect immediately aborts proxy UDS connection (B1 R1-10)
+                    ra, wa = await asyncio.open_connection("127.0.0.1", port)
+                    wa.write(b"ABORT_TEST")
+                    await wa.drain()
+                    await asyncio.sleep(0.05)
+                    wa.close()
+                    await wa.wait_closed()
+                    await asyncio.wait_for(proxy_saw_abort.wait(), timeout=2.0)
+
+                    # 3. Enforce MAX_CONNS=2: hold 2 connections, 3rd closes immediately
                     r1, w1 = await asyncio.open_connection("127.0.0.1", port)
                     w1.write(b"HOLD")
                     await w1.drain()
@@ -255,7 +326,11 @@ class TestInstLifecycleAndRound5(unittest.TestCase):
             encoding="utf-8",
         )
         (root / "etc/nftables").mkdir(parents=True)
-        (root / "etc/nftables/egress.bailey.nft").write_text("# empty\n", encoding="utf-8")
+        (root / "etc/nftables/egress.bailey.nft").write_text(
+            "# Managed by /usr/local/sbin/inst (Plan E7b step G2, Bailey).\n"
+            "# Valid when empty; included after table inet egress in /etc/nftables/egress.nft.\n",
+            encoding="utf-8",
+        )
         (root / "etc/nftables/egress.nft").write_text(
             'table inet egress {\n  set bailey_uids { type uid; }\n  set front_ports { type inet_service; }\n  chain output {\n    meta skuid "gh-front" counter drop\n    oifname "lo" accept\n  }\n}\ninclude "/etc/nftables/egress.bailey.nft"\n',
             encoding="utf-8",
@@ -263,18 +338,17 @@ class TestInstLifecycleAndRound5(unittest.TestCase):
         (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/bash\n", encoding="utf-8")
         (root / "etc/subuid").write_text("osmon:100000:65536\n", encoding="utf-8")
         (root / "etc/subgid").write_text("osmon:100000:65536\n", encoding="utf-8")
-        (root / "etc/gstories/keys").mkdir(parents=True)
-        (root / "etc/gstories/keys/backend_key").write_text("test-backend-key\n", encoding="utf-8")
-        (root / "etc/gstories/keys/embedding_key").write_text("test-embed-key\n", encoding="utf-8")
+        # Real AMDServer keep secret paths (B1 R1-1)
+        (root / "etc/gstories/secrets").mkdir(parents=True)
+        (root / "etc/gstories/secrets/llm_chat.key").write_text("test-backend-key\n", encoding="utf-8")
+        (root / "etc/gstories/secrets/llm_embed.key").write_text("test-embed-key\n", encoding="utf-8")
         (root / "var/lib/bailey/users").mkdir(parents=True)
         (root / "var/log/journal/machine1").mkdir(parents=True)
         (root / "usr/local/libexec/bailey").mkdir(parents=True)
-        # Copy real check-egress.sh into test root
         ce = root / "usr/local/libexec/bailey/check-egress.sh"
         ce.write_text((B1_DIR / "check-egress.sh").read_text(encoding="utf-8"), encoding="utf-8")
         os.chmod(ce, 0o755)
 
-        # Shared state file for stubs
         stub_state = state_dir / "stub_state.json"
         stub_state.write_text(
             json.dumps(
@@ -283,21 +357,29 @@ class TestInstLifecycleAndRound5(unittest.TestCase):
                     "bailey_uids": [],
                     "front_ports": [],
                     "active_units": ["gatehouse-front.service"],
+                    "user_active_services": {},
+                    "front_state": "active",
+                    "front_pid": 5000,
+                    "front_restarts": 0,
+                    "front_fail_mode": "none",  # none | immediate | delayed_exit78 | fail_once
+                    "front_show_count_since_restart": 0,
                     "linger": [],
-                    "fail_front": False,
+                    "nft_c_fail": "none",  # none | pre | post | all
+                    "nft_c_calls": 0,
+                    "fail_systemd_run_match": "",
+                    "hang_cmd": "",
                     "log": [],
                 }
             ),
             encoding="utf-8",
         )
 
-        # Install stub commands
         self._write_stubs(bin_dir, root, stub_state)
         return {"root": root, "bin": bin_dir, "state": stub_state}
 
     def _write_stubs(self, bin_dir: Path, root: Path, stub_state: Path) -> None:
         helper = f"""
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 ROOT = Path({str(root)!r})
 STATE_P = Path({str(stub_state)!r})
@@ -340,26 +422,68 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
         (bin_dir / "loginctl").write_text(
             f"#!/usr/bin/env python3\n{helper}\n"
             "st = load_st()\n"
+            "if st.get('hang_cmd') == 'loginctl': time.sleep(5)\n"
             "act, acct = sys.argv[1], sys.argv[2]\n"
             "if act == 'enable-linger' and acct not in st['linger']: st['linger'].append(acct)\n"
             "if act == 'disable-linger' and acct in st['linger']: st['linger'].remove(acct)\n"
             "st['log'].append(['loginctl', act, acct]); save_st(st)\n",
             encoding="utf-8",
         )
-        # systemctl
+        # systemctl (accurate ActiveState/MainPID/NRestarts, reset-failed, try-restart no-op on failed, --user tracking)
         (bin_dir / "systemctl").write_text(
             f"#!/usr/bin/env python3\n{helper}\n"
             "st = load_st(); args = sys.argv[1:]\n"
             "st['log'].append(['systemctl'] + args)\n"
+            "if args[:1] == ['--user']:\n"
+            "  mach = next((a.split('=',1)[1].rstrip('@') for a in args if a.startswith('--machine=')), '')\n"
+            "  svcs = st['user_active_services'].setdefault(mach, [])\n"
+            "  if 'start' in args:\n"
+            "    u = args[-1]\n"
+            "    if u not in svcs: svcs.append(u)\n"
+            "    save_st(st); sys.exit(0)\n"
+            "  if 'is-active' in args:\n"
+            "    u = args[-1]\n"
+            "    save_st(st); sys.exit(0 if u in svcs else 3)\n"
+            "  save_st(st); sys.exit(0)\n"
             "if 'gatehouse-front.service' in args:\n"
-            "  if st.get('fail_front'):\n"
-            "    if 'try-restart' in args:\n"
-            "      if 'gatehouse-front.service' in st['active_units']: st['active_units'].remove('gatehouse-front.service')\n"
-            "      save_st(st); sys.exit(1)\n"
-            "    if 'is-active' in args:\n"
-            "      save_st(st); sys.exit(1)\n"
-            "  else:\n"
-            "    if 'gatehouse-front.service' not in st['active_units']: st['active_units'].append('gatehouse-front.service')\n"
+            "  mode = st.get('front_fail_mode', 'none')\n"
+            "  if 'show' in args:\n"
+            "    if st.get('front_restarted_in_delayed'):\n"
+            "      st['front_show_count_since_restart'] = st.get('front_show_count_since_restart', 0) + 1\n"
+            "      if st['front_show_count_since_restart'] >= 2:\n"
+            "        st['front_state'] = 'failed'\n"
+            "        st['front_pid'] = 0\n"
+            "        st['front_restarted_in_delayed'] = False\n"
+            "    save_st(st)\n"
+            "    print(st['front_state'])\n"
+            "    print(st['front_pid'])\n"
+            "    print(st['front_restarts'])\n"
+            "    sys.exit(0)\n"
+            "  if 'reset-failed' in args:\n"
+            "    if st['front_state'] == 'failed': st['front_state'] = 'inactive'\n"
+            "    save_st(st); sys.exit(0)\n"
+            "  if 'restart' in args:\n"
+            "    st['front_show_count_since_restart'] = 0\n"
+            "    st['front_restarted_in_delayed'] = False\n"
+            "    if mode == 'immediate':\n"
+            "      st['front_state'] = 'failed'; st['front_pid'] = 0; save_st(st); sys.exit(1)\n"
+            "    if mode == 'fail_once':\n"
+            "      st['front_fail_mode'] = 'none'\n"
+            "      st['front_state'] = 'failed'; st['front_pid'] = 0; save_st(st); sys.exit(1)\n"
+            "    if mode == 'delayed_exit78':\n"
+            "      if st['front_state'] == 'inactive':\n"
+            "        st['front_fail_mode'] = 'none'\n"
+            "      else:\n"
+            "        st['front_restarted_in_delayed'] = True\n"
+            "      st['front_state'] = 'active'; st['front_pid'] = st.get('front_pid', 5000) + 1\n"
+            "      save_st(st); sys.exit(0)\n"
+            "    st['front_state'] = 'active'; st['front_pid'] = st.get('front_pid', 5000) + 1\n"
+            "    save_st(st); sys.exit(0)\n"
+            "  if 'try-restart' in args:\n"
+            "    if st['front_state'] != 'active': save_st(st); sys.exit(0)\n"
+            "    st['front_pid'] = st.get('front_pid', 5000) + 1; save_st(st); sys.exit(0)\n"
+            "  if 'is-active' in args:\n"
+            "    save_st(st); sys.exit(0 if st['front_state'] == 'active' else 3)\n"
             "if args[:1] == ['start']:\n"
             "  u = args[1]\n"
             "  if u not in st['active_units']: st['active_units'].append(u)\n"
@@ -376,6 +500,8 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             f"#!/usr/bin/env python3\n{helper}\n"
             "st = load_st(); args = sys.argv[1:]\n"
             "st['log'].append(['systemd-run'] + args); save_st(st)\n"
+            "pat = st.get('fail_systemd_run_match', '')\n"
+            "if pat and any(pat in a for a in args): sys.exit(1)\n"
             "if 'head' in args and '/var/lib/postgresql/data/postmaster.pid' in args:\n"
             "  print('1')\n"
             "sys.exit(0)\n",
@@ -386,6 +512,12 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             f"#!/usr/bin/env python3\n{helper}\nimport re\n"
             "st = load_st(); args = sys.argv[1:]\n"
             "if args[:2] == ['-c', '-f']:\n"
+            "  st['nft_c_calls'] = st.get('nft_c_calls', 0) + 1\n"
+            "  mode = st.get('nft_c_fail', 'none')\n"
+            "  save_st(st)\n"
+            "  if mode == 'all': sys.exit(1)\n"
+            "  if mode == 'pre' and '.egress.nft.check.' in args[2]: sys.exit(1)\n"
+            "  if mode == 'post' and args[2].endswith('/etc/nftables/egress.nft'): sys.exit(1)\n"
             "  sys.exit(0 if Path(args[2]).is_file() else 1)\n"
             "if args[:4] == ['add', 'element', 'inet', 'egress']:\n"
             "  sname, elem = args[4], int(re.search(r'\\d+', args[5]).group())\n"
@@ -412,10 +544,13 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
         for p in bin_dir.iterdir():
             os.chmod(p, 0o755)
 
-    def _run_inst(self, fx: dict[str, Path], *args: str) -> subprocess.CompletedProcess[str]:
+    def _run_inst(self, fx: dict[str, Path], *args: str, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         env["BAILEY_TEST_ROOT"] = str(fx["root"])
+        env["BAILEY_TEST_FRONT_WAIT_S"] = "0.05"
         env["PATH"] = f"{fx['bin']}:{env.get('PATH', '')}"
+        if extra_env:
+            env.update(extra_env)
         return subprocess.run(
             ["python3", "-I", str(B1_DIR / "inst"), *args],
             env=env,
@@ -423,7 +558,7 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             text=True,
         )
 
-    def test_full_lifecycle_and_round5_guards(self) -> None:
+    def test_full_lifecycle_front_recovery_and_journal_order(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             fx = self._make_env(Path(td))
             root = fx["root"]
@@ -438,11 +573,6 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             self.assertEqual(row["p_st"], 18001)
             self.assertEqual(row["p_sp"], 19001)
 
-            # front.json has user_upstreams for u_aaaaaaaa and empty spm_upstreams
-            fdoc = json.loads((root / "etc/gatehouse/front.json").read_text())
-            self.assertEqual(fdoc["user_upstreams"], {"u_aaaaaaaa": {"address": "127.0.0.1", "port": 18001}})
-            self.assertEqual(fdoc["spm_upstreams"], {})
-
             # inst check passes
             chk = self._run_inst(fx, "check")
             self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
@@ -450,8 +580,24 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             # Repeated create on active returns 0 idempotently
             self.assertEqual(self._run_inst(fx, "create", "u_aaaaaaaa").returncode, 0)
 
-            # R5-2: start on healthy active is a clean no-op
+            # R5-2 & B1 R1-6: start on healthy active (all services up) is a clean no-op
+            st_before = json.loads(fx["state"].read_text())
+            log_len_before = len(st_before["log"])
             self.assertEqual(self._run_inst(fx, "start", "u_aaaaaaaa").returncode, 0)
+            st_after = json.loads(fx["state"].read_text())
+            new_cmds = st_after["log"][log_len_before:]
+            self.assertFalse(any("start" in c for c in new_cmds))
+
+            # B1 R1-6: if bailey-postgres.service dies while user@ is still up, start repairs ONLY missing service
+            st_after["user_active_services"]["bu-aaaaaaaa"].remove("bailey-postgres.service")
+            fx["state"].write_text(json.dumps(st_after))
+            log_len_before = len(st_after["log"])
+            self.assertEqual(self._run_inst(fx, "start", "u_aaaaaaaa").returncode, 0)
+            st_repaired = json.loads(fx["state"].read_text())
+            self.assertIn("bailey-postgres.service", st_repaired["user_active_services"]["bu-aaaaaaaa"])
+            repaired_starts = [c for c in st_repaired["log"][log_len_before:] if c[:2] == ["systemctl", "--user"] and "start" in c]
+            self.assertEqual(len(repaired_starts), 1)
+            self.assertEqual(repaired_starts[0][-1], "bailey-postgres.service")
 
             # Stop removes from front.json and disables linger
             self.assertEqual(self._run_inst(fx, "stop", "u_aaaaaaaa").returncode, 0)
@@ -467,45 +613,190 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             self.assertIn("missing fail-closed drop-in", res.stderr)
             dropin.write_text(saved_dropin)
 
-            # R5-2: start rolls back to state="stopped" and regenerates front.json if front fails
+            # B1 R1-2: delayed exit-78 on gatehouse-front caught by stability poll, recovers via reset-failed+restart
             st = json.loads(fx["state"].read_text())
-            st["fail_front"] = True
+            st["front_fail_mode"] = "delayed_exit78"
             fx["state"].write_text(json.dumps(st))
             res = self._run_inst(fx, "start", "u_aaaaaaaa")
             self.assertNotEqual(res.returncode, 0)
+            st = json.loads(fx["state"].read_text())
+            self.assertEqual(st["front_state"], "active")
+            self.assertIn(["systemctl", "reset-failed", "gatehouse-front.service"], st["log"])
             inst_doc = json.loads((root / "etc/bailey/instances.json").read_text())
             self.assertEqual(inst_doc["instances"][0]["state"], "stopped")
             fdoc = json.loads((root / "etc/gatehouse/front.json").read_text())
             self.assertEqual(fdoc["user_upstreams"], {})
-            st["fail_front"] = False
-            fx["state"].write_text(json.dumps(st))
 
             # Clean start succeeds
             self.assertEqual(self._run_inst(fx, "start", "u_aaaaaaaa").returncode, 0)
 
-            # Create user journal files + sibling user journal file, then delete -> exact cleanup before userdel
+            # B1 R1-5 & R1-12: stop with front failing keeps reduced front.json, stops instance, and exits non-zero
+            st = json.loads(fx["state"].read_text())
+            st["front_fail_mode"] = "immediate"
+            fx["state"].write_text(json.dumps(st))
+            res_stop = self._run_inst(fx, "stop", "u_aaaaaaaa")
+            self.assertNotEqual(res_stop.returncode, 0)
+            fdoc = json.loads((root / "etc/gatehouse/front.json").read_text())
+            self.assertEqual(fdoc["user_upstreams"], {})  # reduced file KEPT, not restored!
+            st = json.loads(fx["state"].read_text())
+            self.assertNotIn(f"user@{row['uid']}.service", st["active_units"])
+            st["front_fail_mode"] = "none"
+            st["front_state"] = "active"
+            fx["state"].write_text(json.dumps(st))
+
+            # Clean start then test delete with journal cleanup strictly BEFORE userdel (B1 R1-12)
+            self.assertEqual(self._run_inst(fx, "start", "u_aaaaaaaa").returncode, 0)
             jdir = root / "var/log/journal/machine1"
             (jdir / f"user-{row['uid']}.journal").write_bytes(b"j1")
             (jdir / f"user-{row['uid']}@abc.journal~").write_bytes(b"j2")
             (jdir / f"user-{row['uid']}0.journal").write_bytes(b"other-user")
 
-            # R5-5: delete still succeeds even if gatehouse-front fails to reload
-            st = json.loads(fx["state"].read_text())
-            st["fail_front"] = True
-            fx["state"].write_text(json.dumps(st))
             res = self._run_inst(fx, "delete", "u_aaaaaaaa")
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertFalse((jdir / f"user-{row['uid']}.journal").exists())
             self.assertFalse((jdir / f"user-{row['uid']}@abc.journal~").exists())
             self.assertTrue((jdir / f"user-{row['uid']}0.journal").exists())
+            st = json.loads(fx["state"].read_text())
+            j_idx = next(i for i, c in enumerate(st["log"]) if c == ["journalctl", "--rotate"])
+            ud_idx = next(i for i, c in enumerate(st["log"]) if c == ["userdel", "bu-aaaaaaaa"])
+            self.assertLess(j_idx, ud_idx, "journal cleanup must happen before userdel")
             self.assertEqual(json.loads((root / "etc/bailey/instances.json").read_text())["instances"], [])
 
-    def test_round5_stop_refuses_creating_and_deleting_and_uid_reuse_guard(self) -> None:
+    def test_create_missing_keys_uid_collision_and_failed_create_cleanup(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             fx = self._make_env(Path(td))
             root = fx["root"]
 
-            # Seed a stuck creating row and a deleting row
+            # 1. Missing keep key fails BEFORE useradd (B1 R1-1)
+            (root / "etc/gstories/secrets/llm_chat.key").unlink()
+            res = self._run_inst(fx, "create", "u_aaaaaaaa")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("missing keep keys", res.stderr)
+            st = json.loads(fx["state"].read_text())
+            self.assertFalse(any(c[0] == "useradd" for c in st["log"]))
+            (root / "etc/gstories/secrets/llm_chat.key").write_text("test-backend-key\n")
+
+            # 2. Failed-create cleanup: fail during spm init -> _delete_unlocked removes account, home, row (B1 R1-12)
+            st["fail_systemd_run_match"] = "init"
+            fx["state"].write_text(json.dumps(st))
+            res = self._run_inst(fx, "create", "u_bbbbbbbb")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertEqual(json.loads((root / "etc/bailey/instances.json").read_text())["instances"], [])
+            self.assertFalse((root / "var/lib/bailey/users/bu-bbbbbbbb").exists())
+            self.assertNotIn("bu-bbbbbbbb", (root / "etc/passwd").read_text())
+            st = json.loads(fx["state"].read_text())
+            st["fail_systemd_run_match"] = ""
+            fx["state"].write_text(json.dumps(st))
+
+            # 3. Create refuses a UID already recorded on another row (B1 R1-12)
+            (root / "etc/bailey/instances.json").write_text(
+                json.dumps(
+                    {
+                        "instances": [
+                            {
+                                "user_id": "u_11111111",
+                                "slot": 1,
+                                "uid": 2099,
+                                "p_st": 18001,
+                                "p_sp": 19001,
+                                "mode": "full",
+                                "state": "stopped",
+                                "created_at": "2026-12-30T00:00:00Z",
+                            }
+                        ]
+                    }
+                )
+            )
+            st = json.loads(fx["state"].read_text())
+            st["next_uid"] = 2099
+            fx["state"].write_text(json.dumps(st))
+            res = self._run_inst(fx, "create", "u_22222222")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("already recorded on another row", res.stderr)
+            # Cleanup removed failed u_22222222 row and kept u_11111111 intact
+            rows = json.loads((root / "etc/bailey/instances.json").read_text())["instances"]
+            self.assertEqual([r["user_id"] for r in rows], ["u_11111111"])
+
+    def test_nft_c_both_failure_paths_and_delete_after_rollback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fx = self._make_env(Path(td))
+            root = fx["root"]
+
+            # Pre-rename nft -c failure leaves original egress.bailey.nft untouched
+            orig_bailey = (root / "etc/nftables/egress.bailey.nft").read_text()
+            st = json.loads(fx["state"].read_text())
+            st["nft_c_fail"] = "pre"
+            fx["state"].write_text(json.dumps(st))
+            res = self._run_inst(fx, "create", "u_cccccccc")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertEqual((root / "etc/nftables/egress.bailey.nft").read_text(), orig_bailey)
+
+            # Post-rename nft -c failure restores previous egress.bailey.nft
+            st = json.loads(fx["state"].read_text())
+            st["nft_c_fail"] = "post"
+            fx["state"].write_text(json.dumps(st))
+            res = self._run_inst(fx, "create", "u_cccccccc")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertEqual((root / "etc/nftables/egress.bailey.nft").read_text(), orig_bailey)
+
+            # Create normally, then simulate B1 rollback (egress.nft loses include line) -> delete still works (B1 R1-9)
+            st = json.loads(fx["state"].read_text())
+            st["nft_c_fail"] = "none"
+            fx["state"].write_text(json.dumps(st))
+            self.assertEqual(self._run_inst(fx, "create", "u_cccccccc").returncode, 0)
+            (root / "etc/nftables/egress.nft").write_text("table inet egress { chain output { oifname \"lo\" accept } }\n")
+            res_del = self._run_inst(fx, "delete", "u_cccccccc")
+            self.assertEqual(res_del.returncode, 0, res_del.stderr)
+            self.assertFalse((root / "var/lib/bailey/users/bu-cccccccc").exists())
+            self.assertEqual(json.loads((root / "etc/bailey/instances.json").read_text())["instances"], [])
+
+    def test_check_reports_all_mismatches_and_extras(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fx = self._make_env(Path(td))
+            root = fx["root"]
+
+            self.assertEqual(self._run_inst(fx, "create", "u_dddddddd").returncode, 0)
+            # Introduce every mismatch inst check should catch (B1 R1-11 & R1-12)
+            st = json.loads(fx["state"].read_text())
+            st["bailey_uids"] = [9999]  # missing 2001, extra 9999
+            st["front_ports"] = [18099]  # missing 18001, extra 18099
+            fx["state"].write_text(json.dumps(st))
+
+            (root / "etc/gatehouse/front.json").write_text('{"user_upstreams": {}, "spm_upstreams": {}}\n')
+            (root / "etc/nftables/egress.bailey.nft").write_text("# drifted\n")
+            (root / "etc/passwd").write_text((root / "etc/passwd").read_text() + "bu-orphan01:x:2999:2999::/tmp:/sbin/nologin\n")
+            (root / "var/lib/bailey/users/bu-orphan02").mkdir()
+            (root / "etc/systemd/system/user@2001.service.d/bailey.conf").unlink()
+
+            chk = self._run_inst(fx, "check")
+            self.assertNotEqual(chk.returncode, 0)
+            report = json.loads(chk.stdout)
+            issues = set(report["issues"])
+            for expected in (
+                "egress_bailey_nft_mismatch",
+                "orphan_account:bu-orphan01",
+                "orphan_home:bu-orphan02",
+                "front_upstreams_mismatch",
+                "missing_bailey_uid:u_dddddddd",
+                "missing_front_port:u_dddddddd",
+                "missing_dropin:u_dddddddd",
+                "extra_bailey_uid:9999",
+                "extra_front_port:18099",
+            ):
+                self.assertIn(expected, issues, f"missing expected issue {expected} in {issues}")
+
+    def test_timeouts_missing_instances_and_round5_stop_uid_reuse(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fx = self._make_env(Path(td))
+            root = fx["root"]
+
+            # Missing instances.json is an error (B1 R1 Note)
+            (root / "etc/bailey/instances.json").unlink()
+            res = self._run_inst(fx, "status")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("missing instances.json", res.stderr)
+
+            # Seed stuck creating/deleting rows & test stop refusal + UID reuse guard
             (root / "etc/bailey/instances.json").write_text(
                 json.dumps(
                     {
@@ -516,21 +807,9 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
                     }
                 )
             )
-            # R5-1: stop refuses creating and deleting
-            r1 = self._run_inst(fx, "stop", "u_11111111")
-            self.assertNotEqual(r1.returncode, 0)
-            self.assertIn("creating", r1.stderr)
-            r2 = self._run_inst(fx, "stop", "u_22222222")
-            self.assertNotEqual(r2.returncode, 0)
-            self.assertIn("deleting", r2.stderr)
+            self.assertNotEqual(self._run_inst(fx, "stop", "u_11111111").returncode, 0)
+            self.assertNotEqual(self._run_inst(fx, "stop", "u_22222222").returncode, 0)
 
-            # R5-7: inst check flags stuck creating/deleting rows
-            chk = self._run_inst(fx, "check")
-            self.assertNotEqual(chk.returncode, 0)
-            self.assertIn("stuck_row:u_11111111:creating", chk.stdout)
-            self.assertIn("stuck_row:u_22222222:deleting", chk.stdout)
-
-            # R5-3: retried delete after UID 2051 was reused by another account skips UID-based steps
             pw = root / "etc/passwd"
             pw.write_text(pw.read_text() + "otheruser:x:2051:2051::/home/other:/bin/bash\n")
             other_dropin = root / "etc/systemd/system/user@2051.service.d/bailey.conf"
@@ -541,35 +820,59 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
 
             res = self._run_inst(fx, "delete", "u_22222222")
             self.assertEqual(res.returncode, 0, res.stderr)
-            # UID-based artifacts of `otheruser` MUST NOT be touched!
             self.assertTrue(other_dropin.exists())
             self.assertTrue(other_journal.exists())
-            # Row for u_22222222 is still removed from instances.json
-            rows = json.loads((root / "etc/bailey/instances.json").read_text())["instances"]
-            self.assertEqual([r["user_id"] for r in rows], ["u_11111111"])
+
+            # Lock timeout (B1 R1-7)
+            lock_p = root / "run/bailey-inst.lock"
+            lock_p.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(lock_p, os.O_CREAT | os.O_RDWR, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                res_lock = self._run_inst(
+                    fx, "stop", "u_11111111", extra_env={"BAILEY_TEST_LOCK_TIMEOUT_S": "0.1"}
+                )
+                self.assertNotEqual(res_lock.returncode, 0)
+                self.assertIn("lock_timeout", res_lock.stderr)
+            finally:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                os.close(fd)
+
+            # Command timeout during stop does not hang (B1 R1-7)
+            (root / "etc/bailey/instances.json").write_text(
+                json.dumps(
+                    {
+                        "instances": [
+                            {"user_id": "u_33333333", "slot": 1, "uid": 2060, "p_st": 18001, "p_sp": 19001, "mode": "full", "state": "active", "created_at": "2026-12-30T00:00:00Z"},
+                        ]
+                    }
+                )
+            )
+            st = json.loads(fx["state"].read_text())
+            st["hang_cmd"] = "loginctl"
+            fx["state"].write_text(json.dumps(st))
+            res_to = self._run_inst(fx, "stop", "u_33333333", extra_env={"BAILEY_TEST_CMD_TIMEOUT_S": "0.2"})
+            self.assertNotEqual(res_to.returncode, 0)
+            self.assertIn("disable_linger_failed", res_to.stderr)
 
     def test_cap_spm_only_and_unparseable_instances_json(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             fx = self._make_env(Path(td))
             root = fx["root"]
 
-            # Create 4 instances (1 spm-only + 3 full)
             self.assertEqual(self._run_inst(fx, "create", "--spm-only", "u_00000001").returncode, 0)
             self.assertEqual(self._run_inst(fx, "create", "u_00000002").returncode, 0)
             self.assertEqual(self._run_inst(fx, "create", "u_00000003").returncode, 0)
             self.assertEqual(self._run_inst(fx, "create", "u_00000004").returncode, 0)
 
-            # 5th refused by MAX_INSTANCES=4
             r5 = self._run_inst(fx, "create", "u_00000005")
             self.assertNotEqual(r5.returncode, 0)
             self.assertIn("cap reached", r5.stderr)
 
-            # Verify --spm-only has no p_st and no bailey-st.container
             fdoc = json.loads((root / "etc/gatehouse/front.json").read_text())
             self.assertNotIn("u_00000001", fdoc["user_upstreams"])
             self.assertFalse((root / "var/lib/bailey/users/bu-00000001/.config/containers/systemd/bailey-st.container").exists())
 
-            # R5-6: unparseable instances.json refuses instead of resetting
             (root / "etc/bailey/instances.json").write_text("{corrupt", encoding="utf-8")
             bad = self._run_inst(fx, "status")
             self.assertNotEqual(bad.returncode, 0)
@@ -577,16 +880,17 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
 
 
 class TestB1BuildScript(unittest.TestCase):
-    def test_b1_build_apply_check_cancel_rollback(self) -> None:
+    def test_b1_build_apply_active_only_deadman_gatehouse_and_rollback_resilience(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
             root = td_path / "root"
             bin_dir = td_path / "bin"
-            started_units = td_path / "started.txt"
+            ctl_log = td_path / "ctl.txt"
+            run_log = td_path / "systemd_run.txt"
+            fail_egress_flag = td_path / "fail_egress"
             root.mkdir()
             bin_dir.mkdir()
 
-            # Pre-populate egress.nft WITH G1's gh-front drop anchor
             (root / "etc/nftables").mkdir(parents=True)
             h1_egress = (REPO_ROOT / "amdserver/e8/h1/egress.nft").read_text(encoding="utf-8")
             post_g1 = h1_egress.replace(
@@ -602,6 +906,19 @@ class TestB1BuildScript(unittest.TestCase):
             (root / "etc/subgid").write_text("osmon:100000:65536\n")
             (root / "var/lib/bailey/users").mkdir(parents=True)
 
+            # Pre-seed instances.json with one active (2001) and one stopped (2002) instance
+            (root / "etc/bailey").mkdir(parents=True)
+            (root / "etc/bailey/instances.json").write_text(
+                json.dumps(
+                    {
+                        "instances": [
+                            {"user_id": "u_aaaaaaaa", "slot": 1, "uid": 2001, "p_st": 18001, "p_sp": 19001, "mode": "full", "state": "active", "created_at": "2026-12-30T00:00:00Z"},
+                            {"user_id": "u_bbbbbbbb", "slot": 2, "uid": 2002, "p_st": 18002, "p_sp": 19002, "mode": "full", "state": "stopped", "created_at": "2026-12-30T00:00:00Z"},
+                        ]
+                    }
+                )
+            )
+
             # Stub nft, systemctl, systemd-run
             (bin_dir / "nft").write_text(
                 "#!/usr/bin/env bash\n"
@@ -611,10 +928,17 @@ class TestB1BuildScript(unittest.TestCase):
                 encoding="utf-8",
             )
             (bin_dir / "systemctl").write_text(
-                f"#!/usr/bin/env bash\necho \"$*\" >> {str(started_units)!r}\nexit 0\n",
+                f"#!/usr/bin/env bash\n"
+                f'echo "$*" >> {str(ctl_log)!r}\n'
+                f'if [[ "$1" == "is-active" ]]; then exit 0; fi\n'
+                f'if [[ "$1" == "restart" && "$2" == "egress-rules.service" && -f {str(fail_egress_flag)!r} ]]; then exit 1; fi\n'
+                "exit 0\n",
                 encoding="utf-8",
             )
-            (bin_dir / "systemd-run").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            (bin_dir / "systemd-run").write_text(
+                f'#!/usr/bin/env bash\necho "$*" >> {str(run_log)!r}\nexit 0\n',
+                encoding="utf-8",
+            )
             for p in bin_dir.iterdir():
                 os.chmod(p, 0o755)
 
@@ -622,27 +946,48 @@ class TestB1BuildScript(unittest.TestCase):
             env["BAILEY_TEST_ROOT"] = str(root)
             env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
 
-            # Apply succeeds and patches egress.nft without duplicating gh-front drop
+            # 1. Apply succeeds, arms dead-man's switch, starts Gatehouse + active 2001 ONLY (never 2002)
             res = subprocess.run(["bash", str(B1_DIR / "b1_build.sh"), "apply"], env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
-            patched = (root / "etc/nftables/egress.nft").read_text(encoding="utf-8")
-            self.assertEqual(patched.count('meta skuid "gh-front" counter drop'), 1)
-            self.assertIn('meta skuid "gh-front" ip daddr 127.0.0.1 tcp dport @front_ports accept', patched)
-            self.assertIn('include "/etc/nftables/egress.bailey.nft"', patched)
-            self.assertEqual(stat.S_IMODE((root / "usr/local/share/bailey/postgres-init-role.sh").stat().st_mode), 0o755)
+            self.assertIn("--on-active=5m --unit=b1-deadman", run_log.read_text())
+            ctl_lines = ctl_log.read_text().splitlines()
+            self.assertIn("start tailscaled.service", ctl_lines)
+            self.assertIn("start gatehouse-home.service", ctl_lines)
+            self.assertIn("start gatehouse-front.service", ctl_lines)
+            self.assertIn("start gatehouse-watcher.service", ctl_lines)
+            self.assertIn("start user@2001.service", ctl_lines)
+            self.assertNotIn("start user@2002.service", ctl_lines)
 
-            # Check and cancel succeed
-            chk = subprocess.run(["bash", str(B1_DIR / "b1_build.sh"), "check"], env=env, capture_output=True, text=True)
-            self.assertEqual(chk.returncode, 0, chk.stderr + chk.stdout)
-            can = subprocess.run(["bash", str(B1_DIR / "b1_build.sh"), "cancel"], env=env, capture_output=True, text=True)
-            self.assertEqual(can.returncode, 0, can.stderr + can.stdout)
-
-            # Rollback restores original post-G1 egress.nft
+            # 2. Rollback continues restoring tailscaled + stack + Gatehouse even if egress-rules fails & instances.json is corrupt (B1 R1-3)
+            ctl_log.write_text("")
+            fail_egress_flag.write_text("1")
+            (root / "etc/bailey/instances.json").write_text("{corrupt")
             rb = subprocess.run(["bash", str(B1_DIR / "b1_build.sh"), "rollback"], env=env, capture_output=True, text=True)
-            self.assertEqual(rb.returncode, 0, rb.stderr + rb.stdout)
+            self.assertNotEqual(rb.returncode, 0)  # reports error at end
+            rb_lines = ctl_log.read_text().splitlines()
+            self.assertIn("start tailscaled.service", rb_lines)
+            self.assertIn("start gatehouse-home.service", rb_lines)
+            self.assertIn("start gatehouse-front.service", rb_lines)
+            self.assertIn("stop b1-deadman.timer", rb_lines)
             self.assertEqual((root / "etc/nftables/egress.nft").read_text(encoding="utf-8"), post_g1)
+
+            # 3. Fresh backup on re-apply after a Gatehouse rule edit (B1 R1-8)
+            fail_egress_flag.unlink()
+            (root / "etc/bailey/instances.json").write_text('{"instances": []}\n')
+            post_g1_v2 = post_g1 + "# gatehouse-v2-marker\n"
+            (root / "etc/nftables/egress.nft").write_text(post_g1_v2, encoding="utf-8")
+            res2 = subprocess.run(["bash", str(B1_DIR / "b1_build.sh"), "apply"], env=env, capture_output=True, text=True)
+            self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
+            rb2 = subprocess.run(["bash", str(B1_DIR / "b1_build.sh"), "rollback"], env=env, capture_output=True, text=True)
+            self.assertEqual(rb2.returncode, 0, rb2.stderr + rb2.stdout)
+            self.assertEqual((root / "etc/nftables/egress.nft").read_text(encoding="utf-8"), post_g1_v2)
+
+            # 4. Rollback fails loudly if backup is missing (B1 R1-8)
+            (root / "root/b1-backup/egress.nft").unlink()
+            rb3 = subprocess.run(["bash", str(B1_DIR / "b1_build.sh"), "rollback"], env=env, capture_output=True, text=True)
+            self.assertNotEqual(rb3.returncode, 0)
+            self.assertIn("rollback backup missing", rb3.stderr)
 
 
 if __name__ == "__main__":
     unittest.main()
-

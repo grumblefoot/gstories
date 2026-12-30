@@ -100,10 +100,9 @@ class UdsRelay:
             )
 
             # If proxy closed normally (EOF after flushing), finish/close cleanly;
-            # if client disconnected or either side errored, abort peer immediately.
-            abort_peer = False
+            # if client disconnected (EOF or error) or proxy errored, cancel pending
+            # and abort both transports immediately so a cancelled chat stops GPU work.
             if u2c in done and u2c.result() == "eof":
-                # Proxy finished response and flushed to client; cancel client reader cleanly.
                 for task in pending:
                     task.cancel()
                 await asyncio.gather(*pending, return_exceptions=True)
@@ -111,16 +110,7 @@ class UdsRelay:
                 await self._close_writer(uds_writer, abort=False)
                 return
 
-            if c2u in done and c2u.result() == "eof":
-                # Client half-closed request (or disconnected). Wait briefly for proxy response
-                # unless client actually closed read side; if proxy finishes, flush to client.
-                u2c_res = await u2c
-                abort_peer = u2c_res != "eof"
-                await self._close_writer(client_writer, abort=abort_peer)
-                await self._close_writer(uds_writer, abort=abort_peer)
-                return
-
-            # Error on either side: cancel pending and abort both transports immediately.
+            # Client disconnect (c2u EOF) or error on either side: abort peer immediately.
             for task in pending:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)

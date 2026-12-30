@@ -1,20 +1,24 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """Bailey per-user container lifecycle CLI (Plan E7b step G2, B1).
 
 Installed at /usr/local/sbin/inst (root:root 0755).
-Implements castle/bailey/BUILD_SPEC.md (draft 0.6) and all Round 5 findings
-recorded in castle/bailey/ANSWERS.md:
+Implements castle/bailey/BUILD_SPEC.md (draft 0.6), all Round 5 findings
+recorded in castle/bailey/ANSWERS.md, and B1 Round 1 D6 findings:
   - Single constants: MAX_INSTANCES = 4, SPM_MAX_TOKENS_CAP = 1024
-  - Exclusive root lock /run/bailey-inst.lock on create/start/stop/delete
-  - Atomic instances.json writes; refuses unparseable JSON
+  - Exclusive root lock /run/bailey-inst.lock with timeout on create/start/stop/delete
+  - Per-command subprocess timeouts (never hangs emergency stop/delete)
+  - Atomic instances.json writes; refuses missing or unparseable JSON
   - Safe egress.bailey.nft rewrite with nft -c -f pre- and post-rename checks
+    (delete tolerates missing include after B1 rollback)
   - Fail-closed user@<uid>.service.d/bailey.conf + check-egress.sh
   - 5-container topology keeping SPM v0.6.0 strictly unmodified
-  - Round 5 fixes: stop refuses creating/deleting; start checks drop-in, no-ops
-    on healthy active, rolls back state+front.json on failure; retried delete
-    guards against UID reuse and cleans journals before userdel; front.json
-    rollback on gatehouse-front failure without blocking stop/delete; check
-    compares active rows against front.json and live nft sets.
+  - Keep keys read directly from /etc/gstories/secrets/llm_{chat,embed}.key
+    (verified before useradd; never copied)
+  - Gatehouse front reload verified with stability poll (ActiveState/MainPID/NRestarts)
+    and reset-failed+restart recovery; stop/delete keep reduced front.json so freed
+    ports are never re-exposed
+  - Full-disk resilient stop/delete that always stop the instance and exit non-zero on error
+  - inst check compares front.json, egress.bailey.nft, and both live nft sets (missing & extra)
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ import os
 import re
 import secrets
 import shutil
-import stat
+import signal
 import subprocess
 import sys
 import tempfile
@@ -43,6 +47,11 @@ SUBID_COUNT = 65536
 ST_PORT_BASE = 18000
 SPM_PORT_BASE = 19000
 POSTGRES_READY_TIMEOUT_S = 60
+DEFAULT_CMD_TIMEOUT_S = 30.0
+ONESHOT_CMD_TIMEOUT_S = 60.0
+LOCK_TIMEOUT_S = 30.0
+FRONT_SETTLE_S = 3.0
+FRONT_POLL_INTERVAL_S = 0.5
 
 USER_ID_RE = re.compile(r"^u_[a-z0-9]{8}$")
 VALID_STATES = frozenset({"creating", "active", "stopped", "deleting"})
@@ -163,12 +172,33 @@ class Paths:
         return self.p("/run/user")
 
     @property
-    def keys_dir(self) -> Path:
-        return self.p("/etc/gstories/keys")
+    def secrets_dir(self) -> Path:
+        return self.p("/etc/gstories/secrets")
 
     @property
     def journal_dirs(self) -> tuple[Path, Path]:
         return (self.p("/var/log/journal"), self.p("/run/log/journal"))
+
+    def front_settle_s(self) -> float:
+        if not self.is_root:
+            raw = os.environ.get("BAILEY_TEST_FRONT_WAIT_S", "").strip()
+            if raw:
+                return max(0.0, float(raw))
+        return FRONT_SETTLE_S
+
+    def lock_timeout_s(self) -> float:
+        if not self.is_root:
+            raw = os.environ.get("BAILEY_TEST_LOCK_TIMEOUT_S", "").strip()
+            if raw:
+                return max(0.05, float(raw))
+        return LOCK_TIMEOUT_S
+
+    def cmd_timeout_s(self, default: float = DEFAULT_CMD_TIMEOUT_S) -> float:
+        if not self.is_root:
+            raw = os.environ.get("BAILEY_TEST_CMD_TIMEOUT_S", "").strip()
+            if raw:
+                return max(0.1, float(raw))
+        return default
 
 
 def account_name(u_id: str) -> str:
@@ -197,8 +227,11 @@ def atomic_write_text(path: Path, content: str, mode: int = 0o644) -> None:
         raise
 
 
-def log_event(paths: Paths, event: str, **fields: Any) -> None:
-    """Append a fixed-word/numbers-only JSONL record to /var/log/bailey/inst.jsonl (0600)."""
+def log_event(paths: Paths, event: str, **fields: Any) -> bool:
+    """Append a fixed-word/numbers-only JSONL record to /var/log/bailey/inst.jsonl (0600).
+
+    Best-effort on OSError so a full /var/log cannot block emergency stop/delete.
+    """
     record: dict[str, Any] = {
         "ts": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "event": event,
@@ -207,15 +240,18 @@ def log_event(paths: Paths, event: str, **fields: Any) -> None:
         if isinstance(v, (int, float, bool)) or v is None:
             record[k] = v
         elif isinstance(v, str):
-            # Restrict logged strings to safe identifiers / fixed words only.
             record[k] = re.sub(r"[^A-Za-z0-9_.:-]", "_", v)[:64]
-    paths.log_file.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(paths.log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
-        os.fchmod(fd, 0o600)
-        os.write(fd, (json.dumps(record, sort_keys=True) + "\n").encode("utf-8"))
-    finally:
-        os.close(fd)
+        paths.log_file.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(paths.log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            os.write(fd, (json.dumps(record, sort_keys=True) + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
+        return True
+    except OSError:
+        return False
 
 
 def run_cmd(
@@ -223,18 +259,25 @@ def run_cmd(
     *,
     input_bytes: bytes | None = None,
     check: bool = True,
+    timeout: float = DEFAULT_CMD_TIMEOUT_S,
 ) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
-        argv,
-        input=input_bytes,
-        capture_output=True,
-        check=check,
-    )
+    try:
+        return subprocess.run(
+            argv,
+            input=input_bytes,
+            capture_output=True,
+            check=check,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        if check:
+            raise InstError(f"command timed out ({argv[0]} after {timeout}s)") from exc
+        return subprocess.CompletedProcess(argv, 124, b"", b"timeout")
 
 
 def load_instances(paths: Paths) -> list[dict[str, Any]]:
     if not paths.instances_json.exists():
-        return []
+        raise InstError(f"missing instances.json ({paths.instances_json})")
     try:
         raw = json.loads(paths.instances_json.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -330,10 +373,33 @@ def render_egress_bailey(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def safe_rewrite_egress_bailey(paths: Paths, rows: list[dict[str, Any]]) -> None:
-    """Validate candidate egress.bailey.nft with `nft -c -f` before and after atomic rename."""
+def safe_rewrite_egress_bailey(
+    paths: Paths,
+    rows: list[dict[str, Any]],
+    *,
+    allow_missing_include: bool = False,
+) -> None:
+    """Validate candidate egress.bailey.nft with `nft -c -f` before and after atomic rename.
+
+    When allow_missing_include=True (used by `delete` after a B1 rollback where egress.nft
+    no longer carries the include line), writes the reduced file atomically without failing.
+    """
     content = render_egress_bailey(rows)
     paths.egress_bailey_nft.parent.mkdir(parents=True, exist_ok=True)
+    include_target = 'include "/etc/nftables/egress.bailey.nft"'
+
+    if not paths.egress_nft.exists():
+        if allow_missing_include:
+            atomic_write_text(paths.egress_bailey_nft, content, mode=0o644)
+            return
+        raise InstError(f"missing {paths.egress_nft}")
+
+    egress_text = paths.egress_nft.read_text(encoding="utf-8")
+    if include_target not in egress_text:
+        if allow_missing_include:
+            atomic_write_text(paths.egress_bailey_nft, content, mode=0o644)
+            return
+        raise InstError("egress.nft missing bailey include line")
 
     # 1. Backup existing file to root-only 0600 prev file.
     had_prev = paths.egress_bailey_nft.exists()
@@ -344,6 +410,7 @@ def safe_rewrite_egress_bailey(paths: Paths, rows: list[dict[str, Any]]) -> None
     # 2. Write candidate + temporary copy of egress.nft pointing to candidate, validate with nft -c -f.
     cand_fd, cand_name = tempfile.mkstemp(prefix=".egress.bailey.cand.", dir=paths.egress_bailey_nft.parent)
     tmp_egress_fd, tmp_egress_name = tempfile.mkstemp(prefix=".egress.nft.check.", dir=paths.egress_bailey_nft.parent)
+    cmd_to = paths.cmd_timeout_s()
     try:
         with os.fdopen(cand_fd, "w", encoding="utf-8") as f:
             f.write(content)
@@ -351,18 +418,12 @@ def safe_rewrite_egress_bailey(paths: Paths, rows: list[dict[str, Any]]) -> None
             os.fsync(f.fileno())
         os.chmod(cand_name, 0o600)
 
-        if not paths.egress_nft.exists():
-            raise InstError(f"missing {paths.egress_nft}")
-        egress_text = paths.egress_nft.read_text(encoding="utf-8")
-        include_target = 'include "/etc/nftables/egress.bailey.nft"'
-        if include_target not in egress_text:
-            raise InstError("egress.nft missing bailey include line")
         check_text = egress_text.replace(include_target, f'include "{cand_name}"')
         with os.fdopen(tmp_egress_fd, "w", encoding="utf-8") as f:
             f.write(check_text)
         os.chmod(tmp_egress_name, 0o600)
 
-        res = run_cmd(["nft", "-c", "-f", tmp_egress_name], check=False)
+        res = run_cmd(["nft", "-c", "-f", tmp_egress_name], check=False, timeout=cmd_to)
         if res.returncode != 0:
             raise InstError(f"candidate nft -c -f failed: {res.stderr.decode(errors='replace').strip()}")
 
@@ -372,7 +433,7 @@ def safe_rewrite_egress_bailey(paths: Paths, rows: list[dict[str, Any]]) -> None
         cand_name = ""
 
         # 4. Post-rename validation of live egress.nft; restore backup on failure.
-        res2 = run_cmd(["nft", "-c", "-f", str(paths.egress_nft)], check=False)
+        res2 = run_cmd(["nft", "-c", "-f", str(paths.egress_nft)], check=False, timeout=cmd_to)
         if res2.returncode != 0:
             if had_prev and paths.egress_bailey_prev.exists():
                 atomic_write_text(
@@ -388,12 +449,69 @@ def safe_rewrite_egress_bailey(paths: Paths, rows: list[dict[str, Any]]) -> None
             os.unlink(tmp_egress_name)
 
 
-def update_front_upstreams(paths: Paths, rows: list[dict[str, Any]], *, strict: bool) -> bool:
-    """Regenerate user_upstreams (active rows with p_st only; spm_upstreams={}) and restart front.
+def _get_front_status(paths: Paths) -> tuple[str, int, int] | None:
+    """Return (ActiveState, MainPID, NRestarts) for gatehouse-front.service, or None on error."""
+    res = run_cmd(
+        [
+            "systemctl", "show", "gatehouse-front.service",
+            "--property=ActiveState,MainPID,NRestarts", "--value",
+        ],
+        check=False,
+        timeout=paths.cmd_timeout_s(),
+    )
+    if res.returncode != 0:
+        return None
+    lines = [ln.strip() for ln in res.stdout.decode(errors="replace").splitlines() if ln.strip()]
+    if len(lines) < 3:
+        return None
+    try:
+        return (lines[0], int(lines[1]), int(lines[2]))
+    except ValueError:
+        return None
 
-    R5-4: verifies `systemctl is-active --quiet gatehouse-front.service` after try-restart;
-          on failure, restores prior front.json and tries restarting front again.
-    R5-5: when strict=False (stop/delete), logs failure and returns False without raising.
+
+def _wait_front_stable(paths: Paths) -> bool:
+    """Poll gatehouse-front.service for settle window; require ActiveState=active, stable MainPID & NRestarts."""
+    settle_s = paths.front_settle_s()
+    poll_s = min(FRONT_POLL_INTERVAL_S, settle_s / 2.0) if settle_s > 0 else 0.0
+    deadline = time.monotonic() + settle_s
+
+    first = _get_front_status(paths)
+    if first is None or first[0] != "active" or first[1] <= 0:
+        return False
+    base_pid, base_restarts = first[1], first[2]
+
+    checks = 1
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 and checks >= 2:
+            return True
+        if poll_s > 0 and remaining > 0:
+            time.sleep(min(poll_s, remaining))
+        cur = _get_front_status(paths)
+        checks += 1
+        if cur is None or cur[0] != "active" or cur[1] != base_pid or cur[2] != base_restarts:
+            return False
+        if time.monotonic() >= deadline and checks >= 2:
+            return True
+
+
+def update_front_upstreams(
+    paths: Paths,
+    rows: list[dict[str, Any]],
+    *,
+    strict: bool,
+    restore_on_fail: bool,
+) -> bool:
+    """Regenerate user_upstreams (active rows with p_st only; spm_upstreams={}) and reload front.
+
+    - Records whether gatehouse-front.service was active beforehand.
+    - Polls ActiveState/MainPID/NRestarts for FRONT_SETTLE_S to catch Type=exec exit-78 failures.
+    - On failure:
+      * restore_on_fail=True (create/start): restores prior front.json, runs reset-failed + restart,
+        and re-verifies stability so Gatehouse stays up for all other users.
+      * restore_on_fail=False (stop/delete): keeps the reduced front.json (never re-exposes a freed
+        port!), runs reset-failed + restart, and re-verifies stability.
     """
     if not paths.front_json.exists():
         if strict:
@@ -401,14 +519,17 @@ def update_front_upstreams(paths: Paths, rows: list[dict[str, Any]], *, strict: 
         log_event(paths, "front_json_missing")
         return False
 
-    prior_text = paths.front_json.read_text(encoding="utf-8")
     try:
+        prior_text = paths.front_json.read_text(encoding="utf-8")
         doc = json.loads(prior_text)
-    except json.JSONDecodeError as exc:
+    except (OSError, json.JSONDecodeError) as exc:
         if strict:
             raise InstError(f"unparseable front.json: {exc}") from exc
         log_event(paths, "front_json_unparseable")
         return False
+
+    before = _get_front_status(paths)
+    was_active = before is not None and before[0] == "active"
 
     user_upstreams: dict[str, dict[str, Any]] = {}
     for r in rows:
@@ -418,26 +539,58 @@ def update_front_upstreams(paths: Paths, rows: list[dict[str, Any]], *, strict: 
     # Q4: spm_upstreams stays {} in G2 until G3.
     doc["spm_upstreams"] = {}
 
-    atomic_write_text(paths.front_json, json.dumps(doc, indent=2, sort_keys=True) + "\n", mode=0o644)
-    if paths.is_root:
-        run_cmd(["restorecon", str(paths.front_json)], check=False)
-
-    res_restart = run_cmd(["systemctl", "try-restart", "gatehouse-front.service"], check=False)
-    res_active = run_cmd(["systemctl", "is-active", "--quiet", "gatehouse-front.service"], check=False)
-    if res_restart.returncode != 0 or res_active.returncode != 0:
-        # Restore prior front.json and attempt recovery.
-        atomic_write_text(paths.front_json, prior_text, mode=0o644)
-        if paths.is_root:
-            run_cmd(["restorecon", str(paths.front_json)], check=False)
-        run_cmd(["systemctl", "try-restart", "gatehouse-front.service"], check=False)
-        log_event(paths, "front_reload_failed_restored")
+    cmd_to = paths.cmd_timeout_s()
+    try:
+        atomic_write_text(paths.front_json, json.dumps(doc, indent=2, sort_keys=True) + "\n", mode=0o644)
+    except OSError as exc:
+        log_event(paths, "front_json_write_failed")
         if strict:
-            raise InstError("gatehouse-front.service failed to stay active after reload; restored prior front.json")
+            raise InstError(f"failed writing front.json: {exc}") from exc
         return False
-    return True
+
+    if paths.is_root:
+        run_cmd(["restorecon", str(paths.front_json)], check=False, timeout=cmd_to)
+
+    if not was_active:
+        return True
+
+    res_restart = run_cmd(["systemctl", "restart", "gatehouse-front.service"], check=False, timeout=cmd_to)
+    if res_restart.returncode == 0 and _wait_front_stable(paths):
+        return True
+
+    # Reload failed: recover using reset-failed + restart.
+    if restore_on_fail:
+        try:
+            atomic_write_text(paths.front_json, prior_text, mode=0o644)
+            if paths.is_root:
+                run_cmd(["restorecon", str(paths.front_json)], check=False, timeout=cmd_to)
+        except OSError:
+            log_event(paths, "front_restore_write_failed")
+        run_cmd(["systemctl", "reset-failed", "gatehouse-front.service"], check=False, timeout=cmd_to)
+        rec_res = run_cmd(["systemctl", "restart", "gatehouse-front.service"], check=False, timeout=cmd_to)
+        recovered = rec_res.returncode == 0 and _wait_front_stable(paths)
+        log_event(paths, "front_reload_failed_restored" if recovered else "front_recovery_failed")
+        if strict:
+            raise InstError(
+                "gatehouse-front.service failed after reload; "
+                + ("restored prior front.json" if recovered else "recovery also failed")
+            )
+        return False
+
+    # stop/delete: keep reduced front.json (never restore a freed port) and retry front once.
+    run_cmd(["systemctl", "reset-failed", "gatehouse-front.service"], check=False, timeout=cmd_to)
+    rec_res = run_cmd(["systemctl", "restart", "gatehouse-front.service"], check=False, timeout=cmd_to)
+    recovered = rec_res.returncode == 0 and _wait_front_stable(paths)
+    if recovered:
+        log_event(paths, "front_reload_retried_ok")
+        return True
+    log_event(paths, "front_reload_failed_kept_reduced")
+    if strict:
+        raise InstError("gatehouse-front.service failed after reload (kept reduced front.json)")
+    return False
 
 
-def render_storage_conf(paths: Paths) -> str:
+def render_storage_conf() -> str:
     return (
         "[storage]\n"
         'driver = "overlay"\n'
@@ -468,6 +621,18 @@ def render_user_dropin() -> str:
     )
 
 
+def expected_services(row: dict[str, Any]) -> list[str]:
+    services = [
+        "bailey-postgres.service",
+        "bailey-engine.service",
+        "bailey-proxy.service",
+        "bailey-relay.service",
+    ]
+    if row.get("mode") != "spm-only":
+        services.append("bailey-st.service")
+    return services
+
+
 def render_quadlets(p_st: int | None, spm_only: bool, event_hash_salt: str) -> dict[str, str]:
     """Render all Quadlet units per BUILD_SPEC.md §3 (5-container topology; 4 for --spm-only)."""
     pod_lines = [
@@ -475,7 +640,7 @@ def render_quadlets(p_st: int | None, spm_only: bool, event_hash_salt: str) -> d
         "Description=Bailey Per-User Pod (proxy + relay + SillyTavern)",
         "",
         "[Pod]",
-        "Network=pasta:--ipv4-only,--no-map-gw,--host-lo-to-ns-lo,--map-guest-addr,none,-T,127.0.0.1/8081,-T,127.0.0.1/8082",
+        "Network=pasta:--ipv4-only,--no-map-gw,--host-lo-to-ns-lo,--map-guest-addr,none,-T,8081,-T,8082",
         "DNS=none",
         "PodmanArgs=--no-hosts",
     ]
@@ -742,17 +907,30 @@ WantedBy=default.target
     return units
 
 
-def systemd_run_user(acct: str, cmd: list[str], *, input_bytes: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+def systemd_run_user(
+    paths: Paths,
+    acct: str,
+    cmd: list[str],
+    *,
+    input_bytes: bytes | None = None,
+    timeout: float | None = None,
+) -> subprocess.CompletedProcess[bytes]:
+    effective_to = paths.cmd_timeout_s(ONESHOT_CMD_TIMEOUT_S if timeout is None else timeout)
     return run_cmd(
         ["systemd-run", "--user", f"--machine={acct}@", "--wait", "--pipe", "--", *cmd],
         input_bytes=input_bytes,
         check=True,
+        timeout=effective_to,
     )
 
 
-def wait_for_postgres_ready(acct: str, timeout_s: int = POSTGRES_READY_TIMEOUT_S) -> None:
+def wait_for_postgres_ready(paths: Paths, acct: str, timeout_s: int = POSTGRES_READY_TIMEOUT_S) -> None:
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        per_call_to = max(0.5, min(10.0, remaining))
         p1 = run_cmd(
             [
                 "systemd-run", "--user", f"--machine={acct}@", "--wait", "--pipe", "--",
@@ -760,8 +938,12 @@ def wait_for_postgres_ready(acct: str, timeout_s: int = POSTGRES_READY_TIMEOUT_S
                 "head", "-n1", "/var/lib/postgresql/data/postmaster.pid",
             ],
             check=False,
+            timeout=per_call_to,
         )
         if p1.returncode == 0 and p1.stdout.decode(errors="replace").strip() == "1":
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
             p2 = run_cmd(
                 [
                     "systemd-run", "--user", f"--machine={acct}@", "--wait", "--pipe", "--",
@@ -769,16 +951,19 @@ def wait_for_postgres_ready(acct: str, timeout_s: int = POSTGRES_READY_TIMEOUT_S
                     "pg_isready", "-h", "/var/run/postgresql", "-U", "postgres",
                 ],
                 check=False,
+                timeout=max(0.5, min(10.0, remaining)),
             )
             if p2.returncode == 0:
                 return
-        time.sleep(1.0)
+        if deadline - time.monotonic() <= 0:
+            break
+        time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
     raise InstError("postgres_ready_timeout")
 
 
 def clean_user_journals(paths: Paths, uid: int) -> None:
     """Rotate journal and remove only exact user-<uid>.journal / user-<uid>@*.journal* files."""
-    run_cmd(["journalctl", "--rotate"], check=False)
+    run_cmd(["journalctl", "--rotate"], check=False, timeout=paths.cmd_timeout_s())
     exact_name = f"user-{uid}.journal"
     prefix = f"user-{uid}@"
     for base in paths.journal_dirs:
@@ -795,18 +980,46 @@ def clean_user_journals(paths: Paths, uid: int) -> None:
                             pass
 
 
-def _delete_unlocked(paths: Paths, u_id: str) -> None:
-    """Idempotent delete helper; caller MUST already hold /run/bailey-inst.lock."""
+def _nft_delete_if_present(paths: Paths, set_name: str, elem: int) -> bool:
+    """Remove elem from live nft set if present; returns False only if present and delete failed."""
+    cmd_to = paths.cmd_timeout_s()
+    chk = run_cmd(
+        ["nft", "get", "element", "inet", "egress", set_name, f"{{ {elem} }}"],
+        check=False,
+        timeout=cmd_to,
+    )
+    if chk.returncode != 0:
+        return True
+    rm = run_cmd(
+        ["nft", "delete", "element", "inet", "egress", set_name, f"{{ {elem} }}"],
+        check=False,
+        timeout=cmd_to,
+    )
+    return rm.returncode == 0
+
+
+def _delete_unlocked(paths: Paths, u_id: str) -> list[str]:
+    """Idempotent delete helper; caller MUST already hold /run/bailey-inst.lock.
+
+    Tolerant of disk/front/nft errors so instance shutdown and secret/home removal always run;
+    returns list of error tags (empty on complete success).
+    """
     acct = account_name(u_id)
     rows = load_instances(paths)
     row = next((r for r in rows if r["user_id"] == u_id), None)
     passwd_map = parse_passwd(paths)
+    cmd_to = paths.cmd_timeout_s()
+    errors: list[str] = []
 
-    # 1. Mark row state="deleting" first and regenerate front.json (non-blocking on front error; R5-5).
+    # 1. Mark row state="deleting" first and regenerate front.json (never re-exposes port; R5-5).
     if row is not None:
         row["state"] = "deleting"
-        save_instances(paths, rows)
-        update_front_upstreams(paths, rows, strict=False)
+        try:
+            save_instances(paths, rows)
+        except OSError:
+            errors.append("save_deleting_state_failed")
+        if not update_front_upstreams(paths, rows, strict=False, restore_on_fail=False):
+            errors.append("front_reload_failed")
 
     # Determine UID and apply R5-3 UID-reuse guard before any UID-based step.
     uid: int | None = None
@@ -823,9 +1036,11 @@ def _delete_unlocked(paths: Paths, u_id: str) -> None:
 
     # 2. Stop linger/user manager/slice & remove /run/user/<uid> (only if uid_safe).
     if uid_safe and uid is not None:
-        run_cmd(["loginctl", "disable-linger", acct], check=False)
-        run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False)
-        run_cmd(["systemctl", "kill", "--kill-who=all", f"user-{uid}.slice"], check=False)
+        if run_cmd(["loginctl", "disable-linger", acct], check=False, timeout=cmd_to).returncode != 0:
+            errors.append("disable_linger_failed")
+        if run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False, timeout=cmd_to).returncode != 0:
+            errors.append("stop_user_service_failed")
+        run_cmd(["systemctl", "kill", "--kill-who=all", f"user-{uid}.slice"], check=False, timeout=cmd_to)
         run_user_path = paths.run_user_dir / str(uid)
         if run_user_path.exists() and not run_user_path.is_symlink():
             shutil.rmtree(run_user_path, ignore_errors=True)
@@ -834,10 +1049,11 @@ def _delete_unlocked(paths: Paths, u_id: str) -> None:
         dropin_dir = paths.systemd_dir / f"user@{uid}.service.d"
         if dropin_dir.exists() and not dropin_dir.is_symlink():
             shutil.rmtree(dropin_dir)
-        run_cmd(["systemctl", "daemon-reload"], check=False)
+        run_cmd(["systemctl", "daemon-reload"], check=False, timeout=cmd_to)
 
         # 4a. Remove uid from live bailey_uids set.
-        run_cmd(["nft", "delete", "element", "inet", "egress", "bailey_uids", f"{{ {uid} }}"], check=False)
+        if not _nft_delete_if_present(paths, "bailey_uids", uid):
+            errors.append("nft_delete_uid_failed")
 
         # R5-3: Clean user journals BEFORE userdel.
         clean_user_journals(paths, uid)
@@ -845,24 +1061,42 @@ def _delete_unlocked(paths: Paths, u_id: str) -> None:
     # 4b. Remove p_st from live front_ports set (if allocated) and rewrite egress.bailey.nft.
     p_st = row.get("p_st") if row is not None else None
     if p_st is not None:
-        run_cmd(["nft", "delete", "element", "inet", "egress", "front_ports", f"{{ {int(p_st)} }}"], check=False)
+        if not _nft_delete_if_present(paths, "front_ports", int(p_st)):
+            errors.append("nft_delete_port_failed")
     remaining_rows = [r for r in rows if r["user_id"] != u_id]
-    if paths.egress_nft.exists():
-        safe_rewrite_egress_bailey(paths, remaining_rows)
+    try:
+        safe_rewrite_egress_bailey(paths, remaining_rows, allow_missing_include=True)
+    except (InstError, OSError):
+        errors.append("rewrite_egress_bailey_failed")
 
     # 5. Remove home directory BEFORE userdel (R4-2), then userdel, then purge subuid/subgid.
     home_dir = paths.users_dir / acct
     if home_dir.exists() and not home_dir.is_symlink():
-        shutil.rmtree(home_dir)
+        try:
+            shutil.rmtree(home_dir)
+        except OSError:
+            errors.append("remove_home_failed")
     if acct in passwd_map:
-        run_cmd(["userdel", acct], check=True)
-    purge_subid(paths.subuid_file, acct)
-    purge_subid(paths.subgid_file, acct)
+        if run_cmd(["userdel", acct], check=False, timeout=cmd_to).returncode != 0:
+            errors.append("userdel_failed")
+    try:
+        purge_subid(paths.subuid_file, acct)
+        purge_subid(paths.subgid_file, acct)
+    except OSError:
+        errors.append("purge_subid_failed")
 
     # 6. Drop row from instances.json LAST (R4-2).
     if row is not None:
-        save_instances(paths, remaining_rows)
-    log_event(paths, "delete_ok", user_id=u_id)
+        try:
+            save_instances(paths, remaining_rows)
+        except OSError:
+            errors.append("save_remaining_instances_failed")
+
+    if errors:
+        log_event(paths, "delete_partial_error", user_id=u_id, error_count=len(errors))
+    else:
+        log_event(paths, "delete_ok", user_id=u_id)
+    return errors
 
 
 def cmd_create(paths: Paths, u_id: str, spm_only: bool) -> int:
@@ -871,6 +1105,7 @@ def cmd_create(paths: Paths, u_id: str, spm_only: bool) -> int:
     rows = load_instances(paths)
     passwd_map = parse_passwd(paths)
     home_dir = paths.users_dir / acct
+    cmd_to = paths.cmd_timeout_s()
 
     # R4-1 guard: exit BEFORE changing anything if row/account/home already exists.
     existing = next((r for r in rows if r["user_id"] == u_id), None)
@@ -887,6 +1122,16 @@ def cmd_create(paths: Paths, u_id: str, spm_only: bool) -> int:
     if len(rows) >= MAX_INSTANCES:
         log_event(paths, "create_refused_cap", user_id=u_id, count=len(rows), cap=MAX_INSTANCES)
         raise InstError(f"instance cap reached ({MAX_INSTANCES})")
+
+    # Verify keep's real secret files exist and are non-empty BEFORE useradd (B1 R1-1).
+    backend_key_path = paths.secrets_dir / "llm_chat.key"
+    embedding_key_path = paths.secrets_dir / "llm_embed.key"
+    if not backend_key_path.is_file() or not embedding_key_path.is_file():
+        raise InstError("missing keep keys under /etc/gstories/secrets/ (llm_chat.key, llm_embed.key)")
+    backend_key_bytes = backend_key_path.read_bytes().strip()
+    embedding_key_bytes = embedding_key_path.read_bytes().strip()
+    if not backend_key_bytes or not embedding_key_bytes:
+        raise InstError("empty keep key under /etc/gstories/secrets/")
 
     used_slots = {int(r["slot"]) for r in rows}
     slot = next((n for n in range(1, MAX_INSTANCES + 1) if n not in used_slots), None)
@@ -927,9 +1172,10 @@ def cmd_create(paths: Paths, u_id: str, spm_only: bool) -> int:
                 "--home-dir", str(home_dir),
                 "--shell", "/sbin/nologin",
                 acct,
-            ]
+            ],
+            timeout=cmd_to,
         )
-        run_cmd(["passwd", "-l", acct])
+        run_cmd(["passwd", "-l", acct], timeout=cmd_to)
         os.chmod(home_dir, 0o700)
 
         passwd_map = parse_passwd(paths)
@@ -948,10 +1194,10 @@ def cmd_create(paths: Paths, u_id: str, spm_only: bool) -> int:
         append_subid(paths.subuid_file, acct, subid_start, SUBID_COUNT)
         append_subid(paths.subgid_file, acct, subid_start, SUBID_COUNT)
         if paths.is_root:
-            run_cmd(["restorecon", "-R", str(home_dir)])
+            run_cmd(["restorecon", "-R", str(home_dir)], timeout=cmd_to)
 
         storage_conf = home_dir / ".config/containers/storage.conf"
-        atomic_write_text(storage_conf, render_storage_conf(paths), mode=0o644)
+        atomic_write_text(storage_conf, render_storage_conf(), mode=0o644)
         if paths.is_root:
             os.chown(home_dir / ".config", uid, uid)
             os.chown(home_dir / ".config/containers", uid, uid)
@@ -960,37 +1206,33 @@ def cmd_create(paths: Paths, u_id: str, spm_only: bool) -> int:
         # Step 3: install user@<uid>.service.d/bailey.conf + daemon-reload.
         dropin = paths.systemd_dir / f"user@{uid}.service.d/bailey.conf"
         atomic_write_text(dropin, render_user_dropin(), mode=0o644)
-        run_cmd(["systemctl", "daemon-reload"])
+        run_cmd(["systemctl", "daemon-reload"], timeout=cmd_to)
 
         # Step 4: add nft elements (p_sp omitted in G2; Q4) + safe-rewrite egress.bailey.nft.
-        run_cmd(["nft", "add", "element", "inet", "egress", "bailey_uids", f"{{ {uid} }}"])
+        run_cmd(["nft", "add", "element", "inet", "egress", "bailey_uids", f"{{ {uid} }}"], timeout=cmd_to)
         if p_st is not None:
-            run_cmd(["nft", "add", "element", "inet", "egress", "front_ports", f"{{ {p_st} }}"])
+            run_cmd(["nft", "add", "element", "inet", "egress", "front_ports", f"{{ {p_st} }}"], timeout=cmd_to)
         safe_rewrite_egress_bailey(paths, rows)
 
         # Step 5: enable linger and wait for user@<uid>.service with zero Quadlets staged yet.
-        run_cmd(["loginctl", "enable-linger", acct])
-        run_cmd(["systemctl", "start", f"user@{uid}.service"])
-        run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"])
+        run_cmd(["loginctl", "enable-linger", acct], timeout=cmd_to)
+        run_cmd(["systemctl", "start", f"user@{uid}.service"], timeout=cmd_to)
+        run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"], timeout=cmd_to)
 
         # Step 6: create Podman secrets over stdin + pre-seed events.jsonl & settings.json.
-        backend_key_path = paths.keys_dir / "backend_key"
-        embedding_key_path = paths.keys_dir / "embedding_key"
-        if not backend_key_path.is_file() or not embedding_key_path.is_file():
-            raise InstError("missing keep keys under /etc/gstories/keys/")
-
         secret_payloads = {
             "pg_admin": secrets.token_urlsafe(32).encode("ascii"),
             "pg_spm": secrets.token_urlsafe(32).encode("ascii"),
             "admin_pw": secrets.token_urlsafe(32).encode("ascii"),
-            "backend_key": backend_key_path.read_bytes().strip(),
-            "embedding_key": embedding_key_path.read_bytes().strip(),
+            "backend_key": backend_key_bytes,
+            "embedding_key": embedding_key_bytes,
         }
         for sname, sbytes in secret_payloads.items():
-            systemd_run_user(acct, ["podman", "secret", "create", sname, "-"], input_bytes=sbytes)
+            systemd_run_user(paths, acct, ["podman", "secret", "create", sname, "-"], input_bytes=sbytes)
 
         # Oneshot 1: pre-create /app/logs/events.jsonl (10001:10001, 0600)
         systemd_run_user(
+            paths,
             acct,
             [
                 "podman", "run", "--rm", "--pull=never", "--network=none",
@@ -1020,6 +1262,7 @@ def cmd_create(paths: Paths, u_id: str, spm_only: bool) -> int:
                 "fs.chmodSync('/var/lib/st/data/default-user/settings.json',0o600);"
             )
             systemd_run_user(
+                paths,
                 acct,
                 [
                     "podman", "run", "--rm", "--pull=never", "--network=none",
@@ -1046,12 +1289,13 @@ def cmd_create(paths: Paths, u_id: str, spm_only: bool) -> int:
         if paths.is_root:
             os.chown(quadlet_dir, uid, uid)
 
-        run_cmd(["systemctl", "--user", f"--machine={acct}@", "daemon-reload"])
-        run_cmd(["systemctl", "--user", f"--machine={acct}@", "start", "bailey-postgres.service"])
-        wait_for_postgres_ready(acct)
+        run_cmd(["systemctl", "--user", f"--machine={acct}@", "daemon-reload"], timeout=cmd_to)
+        run_cmd(["systemctl", "--user", f"--machine={acct}@", "start", "bailey-postgres.service"], timeout=cmd_to)
+        wait_for_postgres_ready(paths, acct)
 
         # Oneshot 3: spm init (pg_spm ONLY, never pg_admin)
         systemd_run_user(
+            paths,
             acct,
             [
                 "podman", "run", "--rm", "--pull=never", "--network=none",
@@ -1082,15 +1326,15 @@ def cmd_create(paths: Paths, u_id: str, spm_only: bool) -> int:
         if not spm_only:
             services.append("bailey-st.service")
         for svc in services:
-            run_cmd(["systemctl", "--user", f"--machine={acct}@", "start", svc])
+            run_cmd(["systemctl", "--user", f"--machine={acct}@", "start", svc], timeout=cmd_to)
 
-        # Step 8: mark active and update front.json strictly.
+        # Step 8: mark active and update front.json strictly (restoring prior front.json on fail).
         new_row["state"] = "active"
         save_instances(paths, rows)
-        update_front_upstreams(paths, rows, strict=True)
+        update_front_upstreams(paths, rows, strict=True, restore_on_fail=True)
         log_event(paths, "create_ok", user_id=u_id, slot=slot, uid=uid, spm_only=spm_only)
         return 0
-    except Exception:
+    except BaseException:
         log_event(paths, "create_failed_cleanup", user_id=u_id)
         try:
             _delete_unlocked(paths, u_id)
@@ -1113,13 +1357,31 @@ def cmd_stop(paths: Paths, u_id: str) -> int:
         raise InstError(f"refusing stop on instance in state {row['state']}")
 
     uid = int(row["uid"])
-    row["state"] = "stopped"
-    save_instances(paths, rows)
+    cmd_to = paths.cmd_timeout_s()
+    errors: list[str] = []
 
-    # R5-5: front failure must not prevent stopping the instance.
-    update_front_upstreams(paths, rows, strict=False)
-    run_cmd(["loginctl", "disable-linger", acct], check=False)
-    run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False)
+    row["state"] = "stopped"
+    try:
+        save_instances(paths, rows)
+    except OSError:
+        errors.append("save_instances_failed")
+
+    # R5-5 & B1 R1-5: front failure must not prevent stopping the instance, and keeps reduced front.json.
+    if not update_front_upstreams(paths, rows, strict=False, restore_on_fail=False):
+        errors.append("front_reload_failed")
+
+    # B1 R1-4: always attempt disable-linger + stop and confirm unit is inactive.
+    if run_cmd(["loginctl", "disable-linger", acct], check=False, timeout=cmd_to).returncode != 0:
+        errors.append("disable_linger_failed")
+    if run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False, timeout=cmd_to).returncode != 0:
+        errors.append("stop_user_service_failed")
+    if run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"], check=False, timeout=cmd_to).returncode == 0:
+        errors.append("user_service_still_active")
+
+    if errors:
+        log_event(paths, "stop_failed", user_id=u_id, uid=uid, error_count=len(errors))
+        raise InstError(f"stop failed: {', '.join(errors)}")
+
     log_event(paths, "stop_ok", user_id=u_id, uid=uid)
     return 0
 
@@ -1138,50 +1400,67 @@ def cmd_start(paths: Paths, u_id: str) -> int:
         raise InstError(f"refusing start on instance in state {row['state']}")
 
     uid = int(row["uid"])
+    cmd_to = paths.cmd_timeout_s()
     dropin = paths.systemd_dir / f"user@{uid}.service.d/bailey.conf"
     if not dropin.is_file():
         log_event(paths, "start_refused_missing_dropin", user_id=u_id, uid=uid)
         raise InstError(f"missing fail-closed drop-in: {dropin}")
 
     # Always verify egress membership + rule order before starting.
-    check_res = run_cmd([str(paths.check_egress_sh), str(uid)], check=False)
+    check_res = run_cmd([str(paths.check_egress_sh), str(uid)], check=False, timeout=cmd_to)
     if check_res.returncode != 0:
         log_event(paths, "start_refused_egress", user_id=u_id, uid=uid)
         raise InstError(f"check-egress.sh refused uid {uid}")
 
-    # R5-2: start on an already-healthy active instance changes nothing.
-    if row["state"] == "active":
-        is_up = run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"], check=False)
-        if is_up.returncode == 0:
+    services = expected_services(row)
+    user_up = run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"], check=False, timeout=cmd_to).returncode == 0
+
+    # R5-2 & B1 R1-6: check every expected service; true no-op only if all are active.
+    missing_services: list[str] = []
+    if user_up:
+        for svc in services:
+            svc_res = run_cmd(
+                ["systemctl", "--user", f"--machine={acct}@", "is-active", "--quiet", svc],
+                check=False,
+                timeout=cmd_to,
+            )
+            if svc_res.returncode != 0:
+                missing_services.append(svc)
+        if row["state"] == "active" and not missing_services:
             log_event(paths, "start_idempotent", user_id=u_id, uid=uid)
             return 0
+    else:
+        missing_services = list(services)
 
-    linger_enabled = False
+    started_anything = False
     try:
-        run_cmd(["loginctl", "enable-linger", acct])
-        linger_enabled = True
-        run_cmd(["systemctl", "start", f"user@{uid}.service"])
-        run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"])
+        if not user_up:
+            run_cmd(["loginctl", "enable-linger", acct], timeout=cmd_to)
+            started_anything = True
+            run_cmd(["systemctl", "start", f"user@{uid}.service"], timeout=cmd_to)
+            run_cmd(["systemctl", "is-active", "--quiet", f"user@{uid}.service"], timeout=cmd_to)
+        else:
+            started_anything = True
 
-        services = ["bailey-postgres.service", "bailey-engine.service", "bailey-proxy.service", "bailey-relay.service"]
-        if row.get("mode") != "spm-only":
-            services.append("bailey-st.service")
-        for svc in services:
-            run_cmd(["systemctl", "--user", f"--machine={acct}@", "start", svc])
+        for svc in missing_services:
+            run_cmd(["systemctl", "--user", f"--machine={acct}@", "start", svc], timeout=cmd_to)
 
         row["state"] = "active"
         save_instances(paths, rows)
-        update_front_upstreams(paths, rows, strict=True)
+        update_front_upstreams(paths, rows, strict=True, restore_on_fail=True)
         log_event(paths, "start_ok", user_id=u_id, uid=uid)
         return 0
     except Exception:
         # R5-2: rollback resets state="stopped", regenerates front.json, disables linger & stops user@.
-        if linger_enabled:
+        if started_anything:
             row["state"] = "stopped"
-            save_instances(paths, rows)
-            update_front_upstreams(paths, rows, strict=False)
-            run_cmd(["loginctl", "disable-linger", acct], check=False)
-            run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False)
+            try:
+                save_instances(paths, rows)
+            except OSError:
+                pass
+            update_front_upstreams(paths, rows, strict=False, restore_on_fail=False)
+            run_cmd(["loginctl", "disable-linger", acct], check=False, timeout=cmd_to)
+            run_cmd(["systemctl", "stop", f"user@{uid}.service"], check=False, timeout=cmd_to)
         log_event(paths, "start_failed_rollback", user_id=u_id, uid=uid)
         raise
 
@@ -1220,8 +1499,12 @@ def cmd_status(paths: Paths) -> int:
     return 0
 
 
-def parse_nft_set_ints(set_name: str) -> set[int]:
-    res = run_cmd(["nft", "-nn", "list", "set", "inet", "egress", set_name], check=False)
+def parse_nft_set_ints(paths: Paths, set_name: str) -> set[int]:
+    res = run_cmd(
+        ["nft", "-nn", "list", "set", "inet", "egress", set_name],
+        check=False,
+        timeout=paths.cmd_timeout_s(),
+    )
     if res.returncode != 0:
         raise InstError(f"failed to list nft set {set_name}")
     text = res.stdout.decode(errors="replace")
@@ -1239,14 +1522,23 @@ def cmd_check(paths: Paths, target_u_id: str | None) -> int:
     rows = load_instances(paths)
     passwd_map = parse_passwd(paths)
     known_accts = {account_name(r["user_id"]) for r in rows}
+    cmd_to = paths.cmd_timeout_s()
 
-    # 1. Check nft -c -f /etc/nftables/egress.nft
+    # 1. Check nft -c -f /etc/nftables/egress.nft and exact egress.bailey.nft match.
     if paths.egress_nft.exists():
-        res = run_cmd(["nft", "-c", "-f", str(paths.egress_nft)], check=False)
+        res = run_cmd(["nft", "-c", "-f", str(paths.egress_nft)], check=False, timeout=cmd_to)
         if res.returncode != 0:
             issues.append("nft_check_failed")
     else:
         issues.append("missing_egress_nft")
+
+    expected_bailey_nft = render_egress_bailey(rows)
+    if not paths.egress_bailey_nft.exists():
+        issues.append("missing_egress_bailey_nft")
+    else:
+        actual_bailey_nft = paths.egress_bailey_nft.read_text(encoding="utf-8")
+        if actual_bailey_nft != expected_bailey_nft:
+            issues.append("egress_bailey_nft_mismatch")
 
     # 2. Check /etc/subuid and /etc/subgid for zero overlaps and single range per bu-*
     for sfile in (paths.subuid_file, paths.subgid_file):
@@ -1277,14 +1569,15 @@ def cmd_check(paths: Paths, target_u_id: str | None) -> int:
         if r["state"] in ("creating", "deleting"):
             issues.append(f"stuck_row:{r['user_id']}:{r['state']}")
 
-    # 4. R5-7: compare active rows against front.json user_upstreams and live nft sets
+    # 4. R5-7 & B1 R1-11: compare active rows against front.json and live nft sets (missing & extra)
     active_rows = [r for r in rows if r["state"] == "active"]
+    non_deleting_rows = [r for r in rows if r["state"] != "deleting"]
     if target_u_id is not None:
-        check_rows = [r for r in active_rows if r["user_id"] == target_u_id]
+        check_rows = [r for r in non_deleting_rows if r["user_id"] == target_u_id]
         if not any(r["user_id"] == target_u_id for r in rows):
             issues.append(f"unknown_instance:{target_u_id}")
     else:
-        check_rows = active_rows
+        check_rows = non_deleting_rows
 
     if paths.front_json.exists():
         try:
@@ -1303,16 +1596,25 @@ def cmd_check(paths: Paths, target_u_id: str | None) -> int:
         issues.append("missing_front_json")
 
     try:
-        live_uids = parse_nft_set_ints("bailey_uids")
-        live_ports = parse_nft_set_ints("front_ports")
+        live_uids = parse_nft_set_ints(paths, "bailey_uids")
+        live_ports = parse_nft_set_ints(paths, "front_ports")
+        expected_uids = {int(r["uid"]) for r in non_deleting_rows if r.get("uid") is not None}
+        expected_ports = {int(r["p_st"]) for r in non_deleting_rows if r.get("p_st") is not None}
+
         for r in check_rows:
             if r.get("uid") is None or int(r["uid"]) not in live_uids:
                 issues.append(f"missing_bailey_uid:{r['user_id']}")
             if r.get("p_st") is not None and int(r["p_st"]) not in live_ports:
                 issues.append(f"missing_front_port:{r['user_id']}")
-            dropin = paths.systemd_dir / f"user@{r['uid']}.service.d/bailey.conf"
-            if not dropin.is_file():
-                issues.append(f"missing_dropin:{r['user_id']}")
+            if r.get("uid") is not None:
+                dropin = paths.systemd_dir / f"user@{r['uid']}.service.d/bailey.conf"
+                if not dropin.is_file():
+                    issues.append(f"missing_dropin:{r['user_id']}")
+
+        for extra_uid in sorted(live_uids - expected_uids):
+            issues.append(f"extra_bailey_uid:{extra_uid}")
+        for extra_port in sorted(live_ports - expected_ports):
+            issues.append(f"extra_front_port:{extra_port}")
     except InstError:
         issues.append("nft_set_list_failed")
 
@@ -1331,18 +1633,34 @@ def cmd_check(paths: Paths, target_u_id: str | None) -> int:
 def with_lock(paths: Paths, fn: Any) -> int:
     paths.lock_file.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(paths.lock_file, os.O_CREAT | os.O_RDWR, 0o600)
+    locked = False
     try:
         os.fchmod(fd, 0o600)
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        deadline = time.monotonic() + paths.lock_timeout_s()
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise InstError("lock_timeout")
+                time.sleep(0.05)
         return fn()
     finally:
         try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            if locked:
+                fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
             os.close(fd)
 
 
+def _handle_sigterm(signum: int, _frame: Any) -> None:
+    raise SystemExit(128 + signum)
+
+
 def main(argv: list[str] | None = None) -> int:
+    signal.signal(signal.SIGTERM, _handle_sigterm)
     args = sys.argv[1:] if argv is None else argv
     paths = Paths()
 
@@ -1381,7 +1699,14 @@ def main(argv: list[str] | None = None) -> int:
                 log_event(paths, "invalid_args", cmd="delete")
                 raise InstError("usage: inst delete <u_id>")
             u_id = validate_user_id(args[1])
-            return with_lock(paths, lambda: (_delete_unlocked(paths, u_id) or 0))
+
+            def _do_delete() -> int:
+                errs = _delete_unlocked(paths, u_id)
+                if errs:
+                    raise InstError(f"delete finished with errors: {', '.join(errs)}")
+                return 0
+
+            return with_lock(paths, _do_delete)
 
         if cmd == "status":
             if len(args) != 1:
@@ -1395,7 +1720,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise InstError("usage: inst check [<u_id>]")
             return cmd_check(paths, args[1] if len(args) == 2 else None)
 
-        log_event(paths, "unknown_command", cmd=cmd)
+        log_event(paths, "unknown_command")
         print(f"inst: unknown command: {cmd}", file=sys.stderr)
         return 2
     except InstError as exc:
@@ -1408,4 +1733,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-

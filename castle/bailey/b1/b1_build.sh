@@ -29,6 +29,7 @@ CHECK_EGRESS="${ROOT_PREFIX}/usr/local/libexec/bailey/check-egress.sh"
 SHARE_DIR="${ROOT_PREFIX}/usr/local/share/bailey"
 INSTANCES_JSON="${ROOT_PREFIX}/etc/bailey/instances.json"
 LOG_FILE="${ROOT_PREFIX}/var/log/bailey/inst.jsonl"
+ACTIVE_GH_LIST="${BK}/active_gatehouse.list"
 
 STACK=(
   llm-chat@hauhau.service
@@ -37,6 +38,12 @@ STACK=(
   spm-proxy.service
   sillytavern.service
   stfront.service
+)
+
+GATEHOUSE_UNITS=(
+  gatehouse-home.service
+  gatehouse-front.service
+  gatehouse-watcher.service
 )
 
 MODE="${1:-}"
@@ -49,18 +56,64 @@ require_root_or_test() {
   fi
 }
 
+ensure_dir_if_missing() {
+  local mode="$1"
+  shift
+  local d
+  for d in "$@"; do
+    [[ -d "${d}" ]] || install -d -m "${mode}" "${d}"
+  done
+}
+
+record_active_gatehouse_units() {
+  local u
+  : > "${ACTIVE_GH_LIST}"
+  chmod 0600 "${ACTIVE_GH_LIST}"
+  for u in "${GATEHOUSE_UNITS[@]}"; do
+    if systemctl is-active --quiet "${u}" 2>/dev/null; then
+      printf '%s\n' "${u}" >> "${ACTIVE_GH_LIST}"
+    fi
+  done
+}
+
 restart_active_bailey_and_stack() {
-  systemctl restart egress-rules.service
-  systemctl start tailscaled.service "${STACK[@]}" || true
+  local rc=0
+
+  # Tolerant throughout (like h1_build.sh) so rollback never aborts before restoring access;
+  # returns non-zero at the end if any step failed.
+  systemctl restart egress-rules.service || { echo "warn: egress-rules.service restart failed" >&2; rc=1; }
+  systemctl start tailscaled.service || { echo "warn: tailscaled.service start failed" >&2; rc=1; }
+
+  local unit
+  for unit in "${STACK[@]}"; do
+    systemctl start "${unit}" || { echo "warn: ${unit} start failed" >&2; rc=1; }
+  done
+
   if [[ "$(id -u)" -eq 0 ]] && getent passwd spm >/dev/null 2>&1; then
     local spm_uid
     spm_uid="$(id -u spm)"
-    sudo -u spm XDG_RUNTIME_DIR="/run/user/${spm_uid}" systemctl --user start spm-postgres.service || true
+    sudo -u spm XDG_RUNTIME_DIR="/run/user/${spm_uid}" systemctl --user start spm-postgres.service \
+      || { echo "warn: spm-postgres.service start failed" >&2; rc=1; }
   fi
+
+  # Start Gatehouse units that were active before reload (or enabled if no snapshot exists).
+  if [[ -f "${ACTIVE_GH_LIST}" ]]; then
+    while IFS= read -r unit; do
+      [[ -n "${unit}" ]] || continue
+      systemctl start "${unit}" || { echo "warn: ${unit} start failed" >&2; rc=1; }
+    done < "${ACTIVE_GH_LIST}"
+  else
+    for unit in "${GATEHOUSE_UNITS[@]}"; do
+      if systemctl is-enabled --quiet "${unit}" 2>/dev/null; then
+        systemctl start "${unit}" || { echo "warn: ${unit} start failed" >&2; rc=1; }
+      fi
+    done
+  fi
+
   # Start ONLY active Bailey instances (never revive state=="stopped" rows; R3 Note 3).
   if [[ -f "${INSTANCES_JSON}" ]]; then
-    local active_uids uid
-    active_uids="$(python3 -I - "${INSTANCES_JSON}" <<'PYEOF'
+    local active_uids="" uid
+    if active_uids="$(python3 -I - "${INSTANCES_JSON}" <<'PYEOF'
 import json, sys
 from pathlib import Path
 doc = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
@@ -68,13 +121,18 @@ for r in doc.get("instances", []):
     if r.get("state") == "active" and r.get("uid") is not None:
         print(int(r["uid"]))
 PYEOF
-)"
-    while IFS= read -r uid; do
-      [[ -n "${uid}" ]] || continue
-      systemctl start "user@${uid}.service" || true
-    done <<< "${active_uids}"
+)"; then
+      while IFS= read -r uid; do
+        [[ -n "${uid}" ]] || continue
+        systemctl start "user@${uid}.service" || { echo "warn: user@${uid}.service start failed" >&2; rc=1; }
+      done <<< "${active_uids}"
+    else
+      echo "warn: failed to parse ${INSTANCES_JSON}; skipping Bailey user@ restarts" >&2
+      rc=1
+    fi
   fi
-  systemctl try-restart gatehouse-front.service || true
+
+  return "${rc}"
 }
 
 patch_egress_candidate() {
@@ -108,6 +166,7 @@ if set_anchor not in src:
 out = src.replace(
     set_anchor,
     set_anchor
+    + "\n    # Filled dynamically by /usr/local/sbin/inst and persisted in /etc/nftables/egress.bailey.nft."
     + "\n    set bailey_uids { type uid; }"
     + "\n    set front_ports { type inet_service; }",
     1,
@@ -133,7 +192,7 @@ out = out.replace(lo_accept, bailey_block + lo_accept, 1)
 # 4. Append include after the closing brace of table inet egress.
 include_line = 'include "/etc/nftables/egress.bailey.nft"'
 if include_line not in out:
-    out = out.rstrip() + "\n\n" + include_line + "\n"
+    out = out.rstrip() + "\n\n# Persisted Bailey set elements (file must exist before table load; valid when empty).\n" + include_line + "\n"
 
 dst.write_text(out, encoding="utf-8")
 PYEOF
@@ -152,21 +211,28 @@ case "${MODE}" in
     fi
     [[ -f "${NFT}" ]] || { echo "error: missing ${NFT}" >&2; exit 1; }
 
-    install -d -m 0700 "${BK}"
-    [[ -f "${BK}/egress.nft" ]] || cp -a "${NFT}" "${BK}/egress.nft"
+    # Validate patchability BEFORE overwriting backup (apply refuses an already-patched file).
+    TMP_CAND="$(mktemp)"
+    trap 'rm -f "${TMP_CAND}"' EXIT
+    patch_egress_candidate "${NFT}" "${TMP_CAND}"
+
+    # Take a fresh backup on every apply so rollback never restores a stale pre-G1/pre-change file.
+    ensure_dir_if_missing 0700 "${BK}"
+    cp -a "${NFT}" "${BK}/egress.nft"
+    record_active_gatehouse_units
     if [[ "$(id -u)" -eq 0 ]]; then
       cp -a "${HERE}/b1_build.sh" "${ROOT_PREFIX}/root/b1_build.sh"
       chmod 0700 "${ROOT_PREFIX}/root/b1_build.sh"
     fi
 
-    # Install B1 binaries, shared templates/helpers, and initial empty state files.
-    install -d -m 0755 \
+    # Create missing directories only (do not alter mode of existing system dirs like /etc/nftables).
+    ensure_dir_if_missing 0755 \
       "$(dirname "${INST_BIN}")" \
       "$(dirname "${CHECK_EGRESS}")" \
       "${SHARE_DIR}" \
       "$(dirname "${INSTANCES_JSON}")" \
       "$(dirname "${NFT_BAILEY}")"
-    install -d -m 0700 "$(dirname "${LOG_FILE}")"
+    ensure_dir_if_missing 0700 "$(dirname "${LOG_FILE}")"
 
     install -m 0755 "${HERE}/inst" "${INST_BIN}"
     install -m 0755 "${HERE}/check-egress.sh" "${CHECK_EGRESS}"
@@ -200,13 +266,10 @@ case "${MODE}" in
       fi
     fi
 
-    # Build and validate patched egress.nft candidate with nft -c -f before replacing live file.
-    TMP_CAND="$(mktemp)"
-    trap 'rm -f "${TMP_CAND}"' EXIT
-    patch_egress_candidate "${NFT}" "${TMP_CAND}"
+    # Validate patched egress.nft candidate with nft -c -f before replacing live file.
     nft -c -f "${TMP_CAND}"
 
-    # Arm 5-minute dead-man's switch (identical to h1_build.sh) before replacing live egress.nft.
+    # Arm 5-minute dead-man's switch before replacing live egress.nft.
     if [[ "$(id -u)" -eq 0 ]]; then
       systemd-run --quiet --on-active=5m --unit=b1-deadman /bin/bash /root/b1_build.sh rollback
     else
@@ -241,11 +304,18 @@ case "${MODE}" in
 
   rollback)
     require_root_or_test
-    if [[ -f "${BK}/egress.nft" ]]; then
-      cp -a "${BK}/egress.nft" "${NFT}"
+    if [[ ! -f "${BK}/egress.nft" ]]; then
+      echo "error: rollback backup missing (${BK}/egress.nft)" >&2
+      exit 1
     fi
-    restart_active_bailey_and_stack
+    rb_rc=0
+    cp -a "${BK}/egress.nft" "${NFT}" || rb_rc=1
+    restart_active_bailey_and_stack || rb_rc=1
     systemctl stop b1-deadman.timer 2>/dev/null || true
+    if [[ "${rb_rc}" -ne 0 ]]; then
+      echo "b1 rollback finished with errors" >&2
+      exit "${rb_rc}"
+    fi
     echo "b1 rollback complete"
     ;;
 
@@ -254,4 +324,3 @@ case "${MODE}" in
     exit 2
     ;;
 esac
-
