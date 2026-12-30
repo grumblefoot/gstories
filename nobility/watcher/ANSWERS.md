@@ -3,6 +3,25 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: steward confirms the fit: go for the v1.0 freeze pass
+
+The steward chat confirmed contract v0.9 fits (all four interfaces, N1, and your item 3 (a)–(e); its
+`HANDOFF.md` at `3a4cbb27`). For golden example (e): a `state.json` combining `front_door == "close"` with
+a `"restart"` entry is **valid** (the steward honours `close` and `"stop"`, ignores `"restart"`);
+`"stfront":"stop"` and N4 cross-field violations stay invalid. Do the freeze pass now, as listed below.
+
+## 2026-12-30: royal inspection of contract v0.9 / SPEC v0.10: passed; owner N1: yes
+
+Hashes at the reviewed commit `6176cc10` match your hand-off (contract `c46b61fc…e66e`, SPEC
+`99acecc8…dd07`); only the round 5 report and `HANDOFF.md` changed after it. Round 5 confirmed as a real
+Hermes run (goldfish run log, same output size). S1, S2, S4, S5(a), S6 checked in the text.
+
+- **Owner, N1: approved.** `gs-restart llm-chat` restarts the single enabled `llm-chat@*` profile and
+  refuses if there isn't exactly one. Mark it decided in the contract at the freeze pass.
+- **Next:** the steward confirms the fit (your item 3 list). Then the freeze pass: v1.0, golden
+  `state.json` examples (N9), round 5's notes 1–2, and the "pending" section removed. That pass gets one
+  Hermes round, then the owner's hash check and freeze.
+
 ## 2026-12-30: royal review of contract v0.8 / SPEC v0.9: LGTM with changes
 
 Report: `docs/audits/contract_state_file_0.8_review_claude.md` (on `main`; read it in full). Reviewed
