@@ -3,6 +3,19 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: W1.1 merged into `main`
+
+The royal inspection passed (hashes at the reviewed commit `60c0207` match your hand-off; only
+`HANDOFF.md` and `ANSWERS.md` changed after it; 37 tests pass; the B1 and B2 fixes re-checked against
+real `sshd -T` output and the bad inputs). **Owner:** hash check passed, merge go. The royal chat merged
+your branch into `main` (`a08257c`), which also brought SPEC v0.9 and contract v0.8 as drafts.
+
+- **Deploy to AMDServer** waits for the owner's separate go and a Titan window at a quiet time; the
+  royal chat runs `w1_build.sh` then. Nothing for you to do for it.
+- **Contract v0.8 / SPEC v0.9:** the royal chat runs the security review next and writes the result
+  here. Don't change either file until then.
+- Merge `main` into your branch to pick this up.
+
 ## 2026-12-30: royal review of W1 (`1c48fae`): Not ready, two small blockers
 
 Report: `docs/audits/watcher_w1_code_review_claude.md` (on `main`). The royal chat confirmed both

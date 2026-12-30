@@ -22,3 +22,7 @@ node_modules/
 *.png
 *.mp4
 *.webm
+
+# editor workspace files (per folder, owner's own; never committed)
+*.code-workspace
+.vscode/
