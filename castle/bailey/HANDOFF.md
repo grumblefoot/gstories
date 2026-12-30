@@ -90,6 +90,27 @@ can be written and reviewed before then. Deploying B1 can't start until G1 is li
 
 *(Antigravity: newest first, dated.)*
 
+- **2026-12-30 (rev 0.6 — Round 5 cap reached, returning to Royalty):** Completed 5 Claude Opus D6 review rounds on `BUILD_SPEC.md` (draft 0.6, reviewed commit **`8cea71b`**). Round 5 verdict: **`LGTM with changes`** (**zero blockers**; 3 small §5 wording should-fix items + 4 notes for B1 script review; stopping at the 5-round cap per `AGENTS.md` "Build-chat flow").
+  - **Reviewed commit:** `8cea71b` (`BUILD_SPEC.md` 0.6 unchanged since `8cea71b`; tip commit adds only `docs/audits/g2_bailey_build_spec_r5_claude.md` and this `HANDOFF.md` summary).
+  - **SHA-256 of reviewed files:**
+    - `castle/bailey/BUILD_SPEC.md` (draft 0.6): `ed64888aa138f7d1ff6cf223bd6fc5994e69f88245e3591fbc150797980ccfbb`
+    - `castle/bailey/allowlist_8444.json`: `ac2a3c95f519066261f89f7d97dda7575be2a68332644353c4fefaafee78fd15`
+    - `castle/bailey/b0_st_1.20.2_audit.md`: `582a0c78291cf1035e44446d7a5855000cf460cf34ce40524509ae25173ce3be`
+  - **Test command & result:** Programmatic diff of `castle/bailey/allowlist_8444.json` against `amdserver/e7/stfront_allowlist.json` (`python3 -I` JSON comparison): **PASS** (`non_get_exact` 53→50 removing `POST /api/users/{list,login,logout}`, `get_exact` 18→16 removing `/login` and `/login.html`, `get_prefixes` 13→13, 0 added). Also verified `v0.6.0:proxy/main.py` lines 231–240 (`SPM_UNIX_SOCKET` + `SPM_EVENT_LOG_NO_CREATE=1` startup gate) and `SillyTavern-1.20.2` `default/config.yaml` keys.
+  - **Review reports (all 5 rounds committed):**
+    - R1 (0.2, LGTM with changes): `docs/audits/g2_bailey_build_spec_0.2_review_claude.md` (`6887b4c21259be2ee7cdfdecb5acd1747babe591dc984200093fd465d205167c`)
+    - R2 (0.3, Not ready): `docs/audits/g2_bailey_build_spec_r2_claude.md` (`3cf2bafe0b0082c26f75ff0feb10be22adb8cffe6ba44d434c0d8f895cb19dce`)
+    - R3 (0.4, LGTM with changes): `docs/audits/g2_bailey_build_spec_r3_claude.md` (`d5d887bdefd73e25c3a22ce79922c4ad3d05a0f74c9e9275e1689afcd4dac90f`)
+    - R4 (0.5, LGTM with changes): `docs/audits/g2_bailey_build_spec_r4_claude.md` (`a842f04e9631085aab5e451be17ae3e575476efa96fee4a090a7b73687434173`)
+    - R5 (0.6, LGTM with changes, 0 blockers): `docs/audits/g2_bailey_build_spec_r5_claude.md` (`cfe3e4bb8eb99571c53f6d29f8feff3363a0dd282912ec438b1b9a1ad66aa328`)
+  - **Open Round 5 findings (0 blockers; 3 small §5 wording should-fix items + 4 B1 notes):**
+    1. `stop` should accept only `active` and `stopped` rows (refusing `creating`/`deleting`), and `start` should also verify the `user@<uid>.service.d/bailey.conf` drop-in exists.
+    2. `start` rollback on failure should also reset `state: "stopped"` and regenerate `front.json`; `start` on a healthy `active` instance should change nothing.
+    3. Retried `delete` UID-reuse guard: before any step using `uid`, verify `uid` belongs to `bu-<8>` or no account (else skip); `create` refuses a `uid` already in another row; do journal cleanup before `userdel`.
+    - Notes 4–7 for B1 `inst` implementation: verify `gatehouse-front` `is-active` after `try-restart` and restore prior `front.json` on failure; don't let a `front` failure block `stop`/`delete` from stopping the instance; write `instances.json` atomically and refuse unparseable JSON; `inst check` compares `active` rows against `front.json` and both nft sets.
+  - **Flag for Royal chat (Plan & Answers updates):** `docs/plans/drafts/13_plan_E7b_G2_bailey.md` §3 (5-container topology with `bailey-relay`) and §4 line 179 (`IPAddressAllow=localhost` + `IPAddressDeny=any`), plus noting that `TasksMax=1152` and `CPUQuota=200%` supersede `TasksMax=1024` and `CPUWeight=20` in `ANSWERS.md`.
+  - **Next:** Waiting for Royalty's inspection of `BUILD_SPEC.md` 0.6 and the 3 open Round 5 §5 wording items (and confirmation whether to fold those 3 into 0.7 or straight into B1's `inst` implementation). B0 is cleared to run on `aiserver` on user go.
+
 - **2026-12-30 (rev 0.6 — Round 5 Claude D6 verification):** Addressed all 8 items from Round 4 (`docs/audits/g2_bailey_build_spec_r4_claude.md`, LGTM with changes — 0 blockers, 2 should-fix & 6 notes) in `BUILD_SPEC.md` **draft 0.6**:
   - `create` guard exits before modifying anything if any row/account/home already exists; automatic cleanup runs only if this invocation wrote `creating`; stuck `creating` rows are cleared only by explicit `inst delete`.
   - `delete` sets `state: "deleting"` first (removing from `front.json`), removes `/var/lib/bailey/users/bu-<8>` **before** `userdel`, and removes the `instances.json` row **last**; `inst check [<u_id>]` scans whole host for orphan `bu-*` accounts/homes and stuck `creating`/`deleting` rows.
