@@ -15,6 +15,10 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 
 ## Where things stand
 
+- **Spec & Contract (2026-12-30 — D6 LGTM, ready for owner final inspection; no code built yet):**
+  - `cells/watcher/SPEC.md` (**v0.8**, SHA-256 `ac99b09a4d416209f28d31361bc0399a2f7d6bd27c72aa4ed79f1b340003a261`) and `cells/CONTRACT_state_file.md` (**v0.7**, SHA-256 `8a5bfad9beb2428a7b1c44c7a9507db489c5833016418c98b6a46f70f3e48ffd`) passed an initial Carbon (High) pre-review plus **6 rounds of Claude Opus D6 security review** (`docs/audits/watcher_spec_review_claude_r1.md`–`r6.md`), reaching a clean **LGTM** (0 blocking, 0 should-fix) at commit `39d0818925096db9dba345c8c005b560ebe153e0` on branch `watcher_spec_and_contract`.
+  - All 6 owner decisions from 2026-12-29 are locked in `SPEC.md` §8 (GPU `mem` > 100 °C / 60 s stop & CPU > 90 °C / 60 s alert, tunable after load logs; ntfy `2586/tcp` tailnet-only + phone grant; W9 diagnostics deferred; `08:00` heartbeat; WG simpler `gh-watcher` read-only group for `output.jsonl` with revisit note; `04:00` aiserver self-watch + extra paths).
+  - **Remaining gates before implementation:** (1) owner final inspection and direct `sha256sum` verification (since `claude-goldfish` runs without a shell); (2) steward chat review of `cells/CONTRACT_state_file.md` v0.7 and owner freeze as **v1.0** before W7/S4 code is written (`W1`–`W3` and `W5` do not block on the contract freeze); (3) owner's go to start building **W1**.
 - **AMDServer:** the `gsmon` account exists (E8 H1) and has no outbound access. Nothing else of H2
   exists yet: no status writer, no `gsmon-dump`, no `Match User gsmon` block, no heat guard, no drop
   counter split, no journald caps.
