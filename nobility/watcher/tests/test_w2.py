@@ -313,6 +313,19 @@ def test_schema_rejects_booleans_as_ints_and_bad_fields() -> None:
     s["hashes"]["categories"]["p_units"] = "a" * 64  # extra cat before W4
     bad_cases.append(("hashes_unexpected_pre_w4_category", s))
 
+    # N1: bounded integers reject huge values
+    s = _sample_status()
+    s["uptime_s"] = 10**20
+    bad_cases.append(("uptime_s", s))
+
+    s = _sample_status()
+    s["cpu"]["temp_c"] = 999999
+    bad_cases.append(("cpu_fields", s))
+
+    s = _sample_status()
+    s["drops"]["forward"] = 1 << 64
+    bad_cases.append(("drops_counter_val", s))
+
     for expected_reason, payload in bad_cases:
         with pytest.raises(schema_mod.ValidationError) as exc:
             schema_mod.validate_status_bytes(_to_bytes(payload))
@@ -574,4 +587,142 @@ def test_w2_install_script_bash_syntax() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
+
+
+def test_pull_spawn_oserror_and_future_skew_and_tmp_prune(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """S5 (spawn OSError), N2 (future pull_state skew), N6 (stale .tmp pruning)."""
+    cfg_path = _write_config(tmp_path)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    now = datetime.datetime(2026, 12, 30, 12, 0, 0, tzinfo=datetime.UTC)
+
+    # S5: missing ssh binary maps OSError -> ssh_failed reason=spawn_error and updates pull_state.json
+    rc = pull_mod.run_pull_cycle(
+        config_path=cfg_path,
+        data_dir=data_dir,
+        ssh_bin=str(tmp_path / "nonexistent_ssh"),
+        now=now,
+        require_root_config=False,
+    )
+    assert rc == 1
+    assert "ALERT: ssh_failed reason=spawn_error" in capsys.readouterr().err
+    state = json.loads((data_dir / "pull_state.json").read_text(encoding="ascii"))
+    assert state["last_result"] == "ssh_failed"
+    assert state["last_reason"] == "spawn_error"
+
+    # N2: reference timestamp > 60s in future alerts pull_state_future_skew in liveness
+    (data_dir / "pull_state.json").write_text(
+        json.dumps({"last_accepted_pull_at": "2026-12-30T12:05:00Z"}),
+        encoding="ascii",
+    )
+    rc_skew = liveness_mod.run_liveness_check(
+        config_path=cfg_path, data_dir=data_dir, now=now, require_root_config=False
+    )
+    assert rc_skew == 1
+    assert "ALERT: pull_state_future_skew" in capsys.readouterr().err
+
+    # N6: prune_stale_tmps removes old random-suffix .tmp files only
+    old_tmp = data_dir / ".pull_state.json.0123456789abcdef.tmp"
+    fresh_tmp = data_dir / ".pull_state.json.fedcba9876543210.tmp"
+    old_tmp.write_text("x", encoding="ascii")
+    fresh_tmp.write_text("x", encoding="ascii")
+    old_mtime = now.timestamp() - 7200
+    os.utime(old_tmp, (old_mtime, old_mtime))
+    os.utime(fresh_tmp, (now.timestamp(), now.timestamp()))
+    assert pull_mod.prune_stale_tmps(data_dir, now_ts=now.timestamp()) == 1
+    assert not old_tmp.exists()
+    assert fresh_tmp.exists()
+
+
+def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_path: Path) -> None:
+    """B1 (planted symlinks), S2 (hostkey pre-check & per-run rollback), S3 (preserve config)."""
+    state_root = tmp_path / "var_lib_gs_watch"
+    ssh_dir = state_root / "ssh"
+    data_dir = state_root / "data"
+    etc_dir = tmp_path / "etc_gs_watch"
+    lib_dir = tmp_path / "lib_gs_watch"
+    unit_dir = tmp_path / "systemd"
+    backup_root = tmp_path / "backup"
+    for d in (ssh_dir, data_dir, etc_dir, lib_dir, unit_dir):
+        d.mkdir(parents=True)
+
+    env = dict(os.environ)
+    env.update(
+        {
+            "W2_TEST_LIB": "1",
+            "W2_STATE_ROOT": str(state_root),
+            "W2_ETC_DIR": str(etc_dir),
+            "W2_LIB_DIR": str(lib_dir),
+            "W2_UNIT_DIR": str(unit_dir),
+            "W2_BACKUP_ROOT": str(backup_root),
+        }
+    )
+
+    def run_fn(cmd: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", "-c", f'source "{W2_DIR}/w2_install.sh"; {cmd}'],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    # B1: planted symlink at data/history is rejected
+    (data_dir / "history").symlink_to("/etc")
+    r1 = run_fn("check_no_symlinks")
+    assert r1.returncode != 0
+    assert "symlink detected" in r1.stderr
+    (data_dir / "history").unlink()
+
+    # B1: planted symlink at ssh/id_ed25519.pub is rejected
+    (ssh_dir / "id_ed25519.pub").symlink_to("/etc/shadow")
+    r2 = run_fn("check_no_symlinks")
+    assert r2.returncode != 0
+    assert "symlink detected" in r2.stderr
+    (ssh_dir / "id_ed25519.pub").unlink()
+
+    assert run_fn("check_no_symlinks").returncode == 0
+
+    # S2: invalid hostkey file rejected before any mutation
+    bad_hk = tmp_path / "bad_hk.pub"
+    bad_hk.write_text("192.0.2.99 ssh-ed25519 AAAA\n", encoding="ascii")
+    assert run_fn(f'validate_hostkey_file 192.0.2.10 "{bad_hk}"').returncode != 0
+
+    good_hk = tmp_path / "good_hk.pub"
+    good_hk.write_text("192.0.2.10 ssh-ed25519 " + ("A" * 64) + "\n", encoding="ascii")
+    assert run_fn(f'validate_hostkey_file 192.0.2.10 "{good_hk}"').returncode == 0
+
+    # S3: write_config_file preserves existing w4_enabled=true and custom required_units on re-apply
+    cfg_file = etc_dir / "config.json"
+    cfg_file.write_text(
+        json.dumps({"amdserver_host": "192.0.2.1", "w4_enabled": True, "required_units": ["stfront"]}),
+        encoding="ascii",
+    )
+    r_cfg = run_fn(f'write_config_file 192.0.2.20 "{cfg_file}" gs-watch 0 0')
+    assert r_cfg.returncode == 0, r_cfg.stderr
+    updated = json.loads(cfg_file.read_text(encoding="ascii"))
+    assert updated["amdserver_host"] == "192.0.2.20"
+    assert updated["w4_enabled"] is True
+    assert updated["required_units"] == ["stfront"]
+
+    # S2: per-run backup/restore restores previous working version (not wiping to pre-W2)
+    (lib_dir / "schema.py").write_text("# v1\n", encoding="ascii")
+    (lib_dir / "gs-watch-pull").write_text("# v1\n", encoding="ascii")
+    (lib_dir / "gs-watch-liveness").write_text("# v1\n", encoding="ascii")
+    (etc_dir / "known_hosts").write_text("192.0.2.10 ssh-ed25519 " + ("A" * 64) + "\n", encoding="ascii")
+    for u in ("gs-watch-pull.service", "gs-watch-pull.timer", "gs-watch-liveness.service", "gs-watch-liveness.timer"):
+        (unit_dir / u).write_text("[Unit]\n", encoding="ascii")
+
+    snap_cmd = (
+        'for s in "${CODE_FILES[@]}"; do f="${s%%:*}"; backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "code_${f}" 1; done; '
+        'for u in "${UNIT_FILES[@]}"; do backup_into_dir "$RUN_BACKUP_DIR" "${UNIT_DIR}/${u}" "unit_${u}" 1; done; '
+        'backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/config.json" "etc_config.json" 1; '
+        'backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/known_hosts" "etc_known_hosts" 1'
+    )
+    assert run_fn(snap_cmd).returncode == 0
+    (lib_dir / "schema.py").write_text("# broken v2\n", encoding="ascii")
+    assert run_fn('restore_snapshot "$RUN_BACKUP_DIR"').returncode == 0
+    assert (lib_dir / "schema.py").read_text(encoding="ascii") == "# v1\n"
 

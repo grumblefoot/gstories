@@ -45,6 +45,9 @@ DEFAULT_SSH_BIN = "/usr/bin/ssh"
 CONFIG_MAX_BYTES = 8192
 STATE_MAX_BYTES = 4096
 HISTORY_FILE_RE = re.compile(r"^[0-9]{8}T[0-9]{6}Z\.json\Z")
+TMP_FILE_RE = re.compile(r"^\..+\.[0-9a-f]{16}\.tmp\Z")
+TMP_PRUNE_AGE_S = 3600
+FUTURE_SKEW_ALERT_S = 60
 HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.:-]{0,63}\Z")
 
 CONFIG_KEYS = frozenset(
@@ -242,14 +245,17 @@ def run_ssh_pull(
     deadline = time.monotonic() + timeout_s
     env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
 
-    proc = subprocess.Popen(
-        argv,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        env=env,
-        close_fds=True,
-    )
+    try:
+        proc = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            close_fds=True,
+        )
+    except OSError as exc:
+        raise ValidationError("ssh_failed", "spawn_error") from exc
     assert proc.stdout is not None
     fd = proc.stdout.fileno()
     os.set_blocking(fd, False)
@@ -374,21 +380,51 @@ def prune_history(history_dir: Path, *, now: datetime.datetime, retention_days: 
     return pruned
 
 
+def prune_stale_tmps(directory: Path, *, now_ts: float, max_age_s: int = TMP_PRUNE_AGE_S) -> int:
+    """Prune stale random-suffix .tmp files left by killed jobs (N6)."""
+    pruned = 0
+    try:
+        entries = list(os.scandir(str(directory)))
+    except OSError:
+        return 0
+    for entry in entries:
+        if not TMP_FILE_RE.match(entry.name):
+            continue
+        try:
+            st = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        if (now_ts - st.st_mtime) > max_age_s:
+            try:
+                os.unlink(entry.path)
+                pruned += 1
+            except OSError:
+                pass
+    return pruned
+
+
 def check_pull_missed(
     state: dict[str, Any],
     *,
     now: datetime.datetime,
     threshold_s: int,
-) -> int | None:
-    """Return missed age in minutes if >= threshold_s since last accepted pull, else None."""
+) -> tuple[int | None, bool]:
+    """Return (missed_age_min_or_None, future_skew_bool).
+
+    N2: flags reference timestamps > 60 s in the future so clock jumps cannot silence alerts.
+    """
     ref_str = state.get("last_accepted_pull_at") or state.get("first_started_at")
     ref_dt = parse_utc(ref_str)
     if ref_dt is None:
-        return None
-    age_s = int((now - ref_dt).total_seconds())
-    if age_s >= threshold_s:
-        return max(0, age_s // 60)
-    return None
+        return (None, False)
+    delta_s = (now - ref_dt).total_seconds()
+    if delta_s < -FUTURE_SKEW_ALERT_S:
+        return (None, True)
+    if delta_s >= threshold_s:
+        return (max(0, int(delta_s) // 60), False)
+    return (None, False)
 
 
 def log_line(msg: str) -> None:
@@ -404,8 +440,8 @@ def run_pull_cycle(
     now: datetime.datetime | None = None,
     require_root_config: bool = True,
 ) -> int:
-    now_dt = datetime.datetime.now(datetime.UTC) if now is None else now
-    now_utc = format_utc(now_dt)
+    start_dt = datetime.datetime.now(datetime.UTC) if now is None else now
+    start_utc = format_utc(start_dt)
 
     try:
         cfg = load_config(config_path, require_root_owner=require_root_config)
@@ -416,21 +452,27 @@ def run_pull_cycle(
 
     state_path = data_dir / "pull_state.json"
     history_dir = data_dir / "history"
-    history_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        history_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError:
+        log_line("ALERT: history_dir_error")
 
     state = load_pull_state(state_path)
     if parse_utc(state.get("first_started_at")) is None:
-        state["first_started_at"] = now_utc
-    state["last_pull_attempt_at"] = now_utc
+        state["first_started_at"] = start_utc
+    state["last_pull_attempt_at"] = start_utc
 
     try:
         raw = run_ssh_pull(cfg, ssh_bin=ssh_bin)
+        # S6: read the clock AFTER run_ssh_pull returns (keeping injected `now` for tests).
+        now_dt = datetime.datetime.now(datetime.UTC) if now is None else now
         status = validate_status_bytes(raw, w4_enabled=cfg["w4_enabled"])
         age_s = check_freshness(status, now=now_dt)
     except ValidationError as exc:
+        now_dt = datetime.datetime.now(datetime.UTC) if now is None else now
         state["last_result"] = exc.code
         state["last_reason"] = exc.reason
-        missed_min = check_pull_missed(
+        missed_min, future_skew = check_pull_missed(
             state, now=now_dt, threshold_s=cfg["pull_missed_threshold_s"]
         )
         state["pull_missed_open"] = missed_min is not None
@@ -443,10 +485,13 @@ def run_pull_cycle(
         except OSError:
             log_line("ALERT: pull_state_write_failed")
         log_line(f"ALERT: {exc.code} reason={exc.reason}")
+        if future_skew:
+            log_line("ALERT: pull_state_future_skew")
         if missed_min is not None:
             log_line(f"ALERT: pull_missed age_min={missed_min}")
         return 1
 
+    now_utc = format_utc(now_dt)
     # Accepted fresh, valid snapshot
     snap_name = now_dt.astimezone(datetime.UTC).strftime("%Y%m%dT%H%M%SZ") + ".json"
     snap_bytes = (json.dumps(status, separators=(",", ":"), sort_keys=False) + "\n").encode("ascii")
@@ -456,6 +501,9 @@ def run_pull_cycle(
         log_line("ALERT: history_write_failed")
 
     pruned = prune_history(history_dir, now=now_dt, retention_days=cfg["history_retention_days"])
+    now_ts = now_dt.timestamp()
+    prune_stale_tmps(data_dir, now_ts=now_ts)
+    prune_stale_tmps(history_dir, now_ts=now_ts)
 
     was_missed = bool(state.get("pull_missed_open"))
     state["last_accepted_pull_at"] = now_utc

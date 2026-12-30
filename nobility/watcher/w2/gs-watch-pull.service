@@ -13,6 +13,10 @@ MemoryMax=128M
 TasksMax=16
 NoNewPrivileges=yes
 PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/var/lib/gs-watch/data
@@ -25,3 +29,4 @@ LockPersonality=yes
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=gs-watch-pull
+

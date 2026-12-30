@@ -53,9 +53,12 @@ def run_liveness_check(
     if pull.parse_utc(state.get("last_accepted_pull_at") or state.get("first_started_at")) is None:
         pull.log_line("ALERT: pull_state_missing")
         return 1
-    missed_min = pull.check_pull_missed(
+    missed_min, future_skew = pull.check_pull_missed(
         state, now=now_dt, threshold_s=cfg["pull_missed_threshold_s"]
     )
+    if future_skew:
+        pull.log_line("ALERT: pull_state_future_skew")
+        return 1
     if missed_min is not None:
         pull.log_line(f"ALERT: pull_missed age_min={missed_min}")
         return 1

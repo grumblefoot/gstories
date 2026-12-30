@@ -13,6 +13,15 @@ from typing import Any
 
 STATUS_MAX_BYTES = 16384
 MAX_NRESTARTS = 4294967295
+MAX_COUNTER = (1 << 63) - 1
+MAX_UPTIME_S = 10_000_000_000
+MAX_MIB = 1_000_000_000
+MAX_PACKAGES = 100_000
+MIN_TEMP_C = -100
+MAX_TEMP_C = 500
+MAX_POWER_W = 2000
+MAX_CLK_MHZ = 20000
+MAX_OFFSET_MS = 86_400_000
 FRESHNESS_MAX_AGE_S = 900
 FRESHNESS_MAX_FUTURE_S = 60
 
@@ -231,12 +240,16 @@ def _is_int(v: Any) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
-def _is_nonneg_int(v: Any) -> bool:
-    return _is_int(v) and v >= 0
+def _is_int_in(v: Any, lo: int, hi: int) -> bool:
+    return _is_int(v) and lo <= v <= hi
 
 
-def _is_opt_int(v: Any) -> bool:
-    return v is None or _is_int(v)
+def _is_opt_int_in(v: Any, lo: int, hi: int) -> bool:
+    return v is None or _is_int_in(v, lo, hi)
+
+
+def _is_nonneg_int(v: Any, hi: int = MAX_COUNTER) -> bool:
+    return _is_int_in(v, 0, hi)
 
 
 def _is_opt_bool(v: Any) -> bool:
@@ -332,7 +345,7 @@ def validate_status_dict(
         raise ValidationError("status_schema_invalid", "generated_at")
     if not isinstance(data["boot_id"], str) or not UUID_RE.match(data["boot_id"]):
         raise ValidationError("status_schema_invalid", "boot_id")
-    if not _is_nonneg_int(data["uptime_s"]):
+    if not _is_nonneg_int(data["uptime_s"], MAX_UPTIME_S):
         raise ValidationError("status_schema_invalid", "uptime_s")
     if not isinstance(data["front_closed"], bool):
         raise ValidationError("status_schema_invalid", "front_closed")
@@ -361,24 +374,31 @@ def validate_status_dict(
         if prev_slot is not None and slot <= prev_slot:
             raise ValidationError("status_schema_invalid", "gpu_slots_order")
         prev_slot = slot
-        for k in ("edge_c", "junction_c", "mem_c", "power_w", "sclk_mhz", "mclk_mhz"):
-            if not _is_opt_int(g[k]):
+        for k in ("edge_c", "junction_c", "mem_c"):
+            if not _is_opt_int_in(g[k], MIN_TEMP_C, MAX_TEMP_C):
+                raise ValidationError("status_schema_invalid", "gpu_metric_type")
+        if not _is_opt_int_in(g["power_w"], 0, MAX_POWER_W):
+            raise ValidationError("status_schema_invalid", "gpu_metric_type")
+        for k in ("sclk_mhz", "mclk_mhz"):
+            if not _is_opt_int_in(g[k], 0, MAX_CLK_MHZ):
                 raise ValidationError("status_schema_invalid", "gpu_metric_type")
         if not isinstance(g["sensors_ok"], bool):
             raise ValidationError("status_schema_invalid", "gpu_sensors_ok")
 
     # cpu
     cpu = _require_exact_keys(data["cpu"], CPU_KEYS, "cpu_keys")
-    if not _is_opt_int(cpu["temp_c"]) or not isinstance(cpu["sensors_ok"], bool):
+    if not _is_opt_int_in(cpu["temp_c"], MIN_TEMP_C, MAX_TEMP_C) or not isinstance(
+        cpu["sensors_ok"], bool
+    ):
         raise ValidationError("status_schema_invalid", "cpu_fields")
 
     # resources
     res = _require_exact_keys(data["resources"], RESOURCE_KEYS, "resources_keys")
     for k in ("root_used_pct", "models_used_pct", "mem_used_pct"):
-        if not _is_int(res[k]) or not (0 <= res[k] <= 100):
+        if not _is_int_in(res[k], 0, 100):
             raise ValidationError("status_schema_invalid", "resources_pct_range")
     for k in ("root_avail_mib", "mem_avail_mib", "journal_mib"):
-        if not _is_nonneg_int(res[k]):
+        if not _is_nonneg_int(res[k], MAX_MIB):
             raise ValidationError("status_schema_invalid", "resources_mib_range")
 
     # drops
@@ -410,7 +430,9 @@ def validate_status_dict(
 
     # time_sync
     ts = _require_exact_keys(data["time_sync"], TIME_SYNC_KEYS, "time_sync_keys")
-    if not isinstance(ts["synced"], bool) or not _is_opt_int(ts["offset_ms"]):
+    if not isinstance(ts["synced"], bool) or not _is_opt_int_in(
+        ts["offset_ms"], -MAX_OFFSET_MS, MAX_OFFSET_MS
+    ):
         raise ValidationError("status_schema_invalid", "time_sync_fields")
 
     # tailscale
@@ -434,13 +456,13 @@ def validate_status_dict(
     lr = upd["last_result"]
     if lr is not None and (not isinstance(lr, str) or lr not in VALID_UPDATE_RESULTS):
         raise ValidationError("status_schema_invalid", "update_last_result")
-    if not _is_nonneg_int(upd["packages_count"]):
+    if not _is_nonneg_int(upd["packages_count"], MAX_PACKAGES):
         raise ValidationError("status_schema_invalid", "update_packages_count")
     if not isinstance(upd["reboot_or_restart_waiting"], bool) or not isinstance(
         upd["needs_reboot"], bool
     ):
         raise ValidationError("status_schema_invalid", "update_reboot_bools")
-    if not _is_nonneg_int(upd["services_waiting_count"]):
+    if not _is_nonneg_int(upd["services_waiting_count"], MAX_PACKAGES):
         raise ValidationError("status_schema_invalid", "update_services_waiting_count")
 
     # heat_guard
@@ -453,7 +475,7 @@ def validate_status_dict(
     tslot = hg["trip_slot"]
     if tslot is not None and (not isinstance(tslot, str) or not SLOT_RE.match(tslot)):
         raise ValidationError("status_schema_invalid", "heat_guard_trip_slot")
-    if not _is_opt_int(hg["trip_peak_c"]):
+    if not _is_opt_int_in(hg["trip_peak_c"], MIN_TEMP_C, MAX_TEMP_C):
         raise ValidationError("status_schema_invalid", "heat_guard_trip_peak_c")
     for k in ("trip_at", "cpu_high_60s_at", "last_sample_at"):
         if not _is_opt_utc(hg[k]):

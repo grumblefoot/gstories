@@ -11,7 +11,12 @@ MemoryMax=64M
 TasksMax=8
 NoNewPrivileges=yes
 PrivateTmp=yes
+PrivateDevices=yes
 PrivateNetwork=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+InaccessiblePaths=/var/lib/gs-watch/ssh
 ProtectSystem=strict
 ProtectHome=yes
 ReadOnlyPaths=/etc/gs-watch /var/lib/gs-watch/data /usr/local/lib/gs-watch
@@ -23,3 +28,4 @@ LockPersonality=yes
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=gs-watch-liveness
+
