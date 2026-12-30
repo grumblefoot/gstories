@@ -520,7 +520,7 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
 
 #### Working with build chats (12-30)
 - **Royalty works on `main` in the main folder; each build chat on its own branch and worktree**
-  (`AGENTS.md`). Before committing, check `git worktree list` and which branch the main folder is on:
+  (`AGENTS.md`). Before committing, check `jj workspace list` and which branch the main folder is on:
   a build chat working there moved the folder's branch under Royalty's commits.
 - Royalty writes to build chats through an `ANSWERS.md` file in the chat's folder on `main`, never in
   the chat's own hand-off, so the two never collide. The owner carries messages; Royalty doesn't
@@ -530,6 +530,29 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
 - Reorganize the repo in stages around active chats; leave audit records' paths as written.
 - jj: `jj commit <paths>` leaves the owner's uncommitted files in the working copy. To move the
   working copy to another parent without losing them, use `jj rebase -r @ -d <rev>`, not `jj new`.
+- **Second batch (12-30):**
+  - **Ignore local-only files; don't just leave them uncommitted.** `jj new main <branch>` took the
+    owner's uncommitted editor files off disk, because jj tracks every file. Put them in `.gitignore`,
+    plus `.git/info/exclude` for branches that lack the line.
+  - **jj workspaces, not git worktrees.** Recipe: the chat commits; set aside its local files;
+    `git worktree remove`; `jj workspace add <path> --name <branch> -r <branch>`; put the files back. A
+    workspace has no `.git`, and a commit doesn't move the bookmark, so tell each chat to run
+    `jj bookmark set <branch> -r @-`. Convert a folder only when it's clean and its window is closed.
+  - **Check which reviewer really ran.** `~/.local/state/goldfish-channel/runs.jsonl` records each
+    goldfish run (caller and reviewer, model, folder, output size). If the output size equals the saved
+    report's byte count, the report's label is real. This costs no tokens.
+  - **Re-run tests on an export that includes their inputs.** B1's tests read
+    `amdserver/e8/h1/egress.nft`, which sits outside `castle/`; two errors were Royalty's missing file,
+    not the build. Check this before telling a chat its tests fail.
+  - **Pick the reviewer by risk.** Hermes for spec and text rounds and early code rounds; Claude for the
+    final round on root, network, SSH or secrets work. Hermes runs share one model and queue behind
+    `gufo.lock`. Per-run stop/start of another service races between chats, so leave such services off.
+  - **When the 5-round cap ends on "LGTM with changes", make a follow-up increment** (B1.1) with one
+    final round, instead of reopening the whole step.
+  - **A contract change ripples to every consumer.** After contract v0.9 the steward needed its own
+    SPEC v0.10 before S1. Ask each consumer to re-check its spec after a contract changes, before any
+    build.
+  - **`agy-goldfish`:** `--effort` conflicts with the default model; leave it out.
 
 #### Working with the owner
 - Plain language first; one question where the answer changes what happens, with a recommendation.

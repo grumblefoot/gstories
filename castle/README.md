@@ -9,11 +9,11 @@ Each service folder holds everything for that service: its hand-off, code, deplo
 own additions to the host (firewall set entries, unit drop-ins). The host setup includes them; it
 doesn't copy them.
 
-| Layer | Folder | State (2026-12-30) |
+| Layer | Folder | State (2026-12-30, evening) |
 |---|---|---|
 | Gatehouse: login, homepage, front door | `gatehouse/` (top level) | Slice 9 done; moves here after G1 so its active chat and paths aren't disturbed |
-| Bailey: one account and container set per user | [bailey/](bailey/HANDOFF.md) | Plan 0.4 reviewed; hand-off ready, build not started |
-| Forebuilding | not yet | Planned (S12) |
+| Bailey: one account and container set per user | [bailey/](bailey/HANDOFF.md) | B0, B1 and B1.1 built and merged; B0 not yet run; B1 deploys after G1 |
+| Forebuilding: shares the model fairly; inner gatehouse | [forebuilding/](forebuilding/HANDOFF.md) | S12 0.2 basic spec; build spec and plan being refined on `forebuilding_spec` |
 | Keep: SPM | its own repo (`../SillyTavern/SovereignPersistanceMesh`) | Live on AMDServer |
 
 *Bailey moved here 2026-12-30 from `amdserver/bailey/`.*

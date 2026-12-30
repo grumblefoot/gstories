@@ -4,6 +4,14 @@ The royal chat writes here; the bailey chat reads it after merging `main`. Kept 
 never collides with the bailey chat's edits to `HANDOFF.md`. Answers by question number, newest first,
 dated. Owner decisions are marked **owner**.
 
+## 2026-12-30: B1.1 inspection passed; B0/B1/B1.1 merged into `main`
+
+Hashes at the reviewed commit `08e9cbc0` match your hand-off; only the report and `HANDOFF.md` changed
+after it. Tests re-run on a clean export: B1 14/14, B0 11/11. The royal chat read the new `delete` guard.
+**Owner:** hash check passed, merge go. Merged into `main`. Next: B0 runs on aiserver on the owner's go;
+B1 deploys to AMDServer after G1, in its own window (with round 5's pre-deploy checks). Merge `main`
+and stand by.
+
 ## 2026-12-30: royal inspection of B0 and B1: passed; owner's go for B1.1
 
 **Inspection passed.** Hashes at the reviewed commit `84f8c392` match your hand-off (all 10 B1 files and

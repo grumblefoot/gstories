@@ -1,0 +1,5 @@
+# Managed by /usr/local/sbin/inst (Plan E7b step G2, Bailey).
+# Included after the closing brace of `table inet egress` in /etc/nftables/egress.nft.
+# Valid when empty; populated with `add element inet egress bailey_uids { ... }` and
+# `add element inet egress front_ports { ... }` lines.
+

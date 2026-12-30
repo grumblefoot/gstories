@@ -1,6 +1,9 @@
-# S12: Model scheduler gate
+# S12: Model scheduler gate (the forebuilding)
 
-Version 0.1 (draft), 2026-12-18. Status: scoping; to be refined (see open decisions).
+Version 0.2 (draft), 2026-12-30. Status: basic spec from the royal chat; refined into a build spec by
+the forebuilding chat (`castle/forebuilding/HANDOFF.md`). In the castle model
+(`docs/plans/drafts/castle_layers.md`) this is the **forebuilding**, and the firewall rule in S12-R16
+is the **inner gatehouse**.
 
 ## 1. Purpose and boundary
 
@@ -12,6 +15,12 @@ and keeps the backends from being held or flooded.
 It is the only identity that may reach the model backends (S2).
 
 **Not its job:** checking user keys (S3), starting instances (S10), the roleplay (S1).
+
+**Today (2026-12-30), what it replaces:** one chat backend, `llm-chat@<profile>` on both GPUs at
+`127.0.0.1:8081` (llama.cpp, `--parallel 1`: one slot, 262 144-token context, alias `gstories-chat`,
+`--api-key-file`), and one embedding backend, `llm-embed` on CPU at `127.0.0.1:8082`. Callers reach them
+directly: the household's shared `spm` account, and each Bailey pod through `pasta -T 8081,-T 8082`
+(B1). First come, first served. Bailey starts with `MAX_INSTANCES=4` and `SPM_MAX_TOKENS_CAP=1024`.
 
 ## 2. Inherits
 
@@ -37,6 +46,14 @@ Identity and reach
   destroyed with it. The gate holds the backends' keys; instances never see them.
 - **S12-R15** A call whose credential doesn't match its channel MUST be refused and alert the owner.
 - **S12-R4** The gate MUST reach only the backends. No other outbound access.
+- **S12-R16** (inner gatehouse; owner, 2026-12-28) Only the gate's own system account may connect to the
+  backends' ports, enforced by the host firewall (`meta skuid`), not by the gate. Only the gate's account
+  can read the backends' key files. This includes the household's v0.1 stack: once the gate is live, the
+  shared `spm` account reaches the model through the gate like any instance.
+- **S12-R17** The channel MUST be bound to the instance's system account, by one of: (a) a Unix socket per
+  instance, the peer checked with `SO_PEERCRED`, reached from the pod through a relay like
+  `bailey-relay`; or (b) a loopback port per instance that the firewall lets only that instance's uid
+  reach (`meta skuid`, as `front_ports`/`bailey_uids` do). The build spec picks one.
 
 Fair sharing (S3-R8, R9, R11)
 - **S12-R5** The gate MUST share backend capacity by demand: a key alone may use all of it; with
@@ -58,6 +75,12 @@ Backends
   owner's configuration, never by a request.
 - **S12-R11** If a backend fails, calls fail with a generic error; the gate doesn't retry endlessly
   or route to an unconfigured model.
+- **S12-R18** (owner, 2026-12-28) A model swap is a fixed command run by the owner, or by an agent on the
+  owner's go, through the gate: the gate stops admitting new calls, drains or ends the running ones
+  within a time limit, the swap runs (today `llm-switch.sh`), and the gate reopens. It is never decided
+  by an LLM on AMDServer. While draining, new calls get "wait, retry at T".
+- **S12-R19** The gate's concurrency per backend MUST come from configuration matching the backend's
+  slots (today 1), so it never sends more parallel calls than the backend serves.
 
 Records
 - **S12-R12** The gate MUST keep per-key token counters for fairness and for S3's usage display and
@@ -66,6 +89,11 @@ Records
   (instance id, token counts, status, timings). An adopted gateway product must have body logging
   off.
 - **S12-R13** If its configuration or channels fail to load, it MUST refuse all calls (fail closed).
+
+Fits the host (E8, nobility)
+- **S12-R20** The gate runs as its own unprivileged account under systemd with the hardening the stack's
+  other units use, no `sudo`, and its config, code and units in E8 bucket P. Its unit joins the
+  watcher's unit list and the steward's restart allowlist (a contract v1.x change, agreed by both cells).
 
 ## 5. Checks
 
@@ -80,6 +108,10 @@ Records
 | S12-C7 | R10, R11 | A request naming another model is served by the configured one; with a backend stopped, calls fail generically and promptly. |
 | S12-C8 | R13 | With its configuration missing, the gate refuses every call. |
 | S12-C9 | R14 | A canary phrase sent through the gate is absent from its logs and storage. |
+| S12-C10 | R16 | As `spm`, a bu-* account, and any other account but the gate's, connecting to 8081/8082 fails and is counted by the firewall; the key files are unreadable to them. |
+| S12-C11 | R17 | Instance A's account can't use B's channel (socket refused or port dropped); a call arriving on A's channel is counted to A whatever its body says. |
+| S12-C12 | R18 | During a swap, a running call ends within the limit, new calls get "wait", and calls resume on the new model afterwards; no call reaches a half-loaded backend. |
+| S12-C13 | R19 | With N configured slots, the backend never sees more than N parallel calls under a flood. |
 
 ## 6. Interfaces
 
@@ -89,17 +121,29 @@ Records
 - **Expects from S2:** backends that accept only the gate's identity and key.
 - **Expects from S10:** a channel and credential per instance, created and destroyed with it.
 
-## 7. Open decisions (scoping)
+## 7. Decisions
 
-- One backend or two (a smaller second model); how memory splits between them on each
-  environment.
-- Token weighting (input versus output) and the fairness window.
-- Whether embeddings share the same queue or have their own lighter one.
-- Whether SPM's background work gets a lower priority than user turns.
-- Build or adopt: whether an existing LLM gateway can meet these requirements (identity by channel
-  is the unusual one) or the gate is written for gstories.
+Decided (owner, 2026-12-28): inner gatehouse is a firewall rule (R16); embeddings go through the gate in a
+later increment, chat first; model swaps by fixed command through the gate (R18).
+
+Open, with the royal chat's proposed defaults (the build spec confirms them or brings them to the owner):
+- **Backends:** one (the chat model on both GPUs). A second, smaller model is a later change.
+- **Fairness:** simple turn-taking by key (allowed by R5 under 10 users), user turns ahead of background
+  work. Token weighting and the window only matter if C3 fails.
+- **Embeddings:** their own lighter queue when they move behind the gate; they run on CPU, a separate
+  resource.
+- **Background work:** lower priority than user turns, and bounded per turn (R9).
+- **Build or adopt:** **build a small gate for gstories** (proposed): identity by channel (R2, R17) is
+  unusual, an adopted gateway brings a large surface whose body logging must be proven off (R14), and the
+  old LiteLLM setup is where two credentials leaked. The build spec weighs this and the owner decides.
+- **Channel kind (R17):** (a) Unix socket + `SO_PEERCRED` or (b) per-uid loopback port.
+- **Limits:** per-call time limit, per-key and total queue bounds, the per-turn background bound, the
+  drain time limit (R18).
 
 ## 8. Changelog
 
+- 0.2 (2026-12-30): named the forebuilding; today's backends and callers; owner decisions of 2026-12-28
+  folded in (inner gatehouse R16, swaps R18, embeddings later); R17 channel binding, R19 concurrency,
+  R20 host fit; checks C10–C13; proposed defaults for the open decisions.
 - 0.1 (2026-12-18): first draft, from the D6 review of the spec set (must-fix 1) and the owner's
   scoping note (one or two backends, SPMs managed dynamically).
