@@ -1,0 +1,15 @@
+[Unit]
+Description=gstories watcher numbers-only status writer (W1)
+After=egress-rules.service local-fs.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/local/sbin/gsmon-status
+TimeoutStartSec=45s
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0027
+NoNewPrivileges=no
+PrivateTmp=yes
+ProtectHome=read-only

@@ -1,0 +1,17 @@
+# Plan E step 8 H2 / Watcher W1 (SPEC.md W-R7): size/age safety cap on SPM file logs.
+# Bucket P file (/etc/logrotate.d/gs-app-logs).
+# Uses `su spm spm` so root never follows symlinks inside spm-writable folders.
+# Threshold (50M) sits above SPM's own Python RotatingFileHandler (10M x 5) so
+# logrotate acts as an age/runaway safety net without fighting SPM's rotation.
+/var/lib/spm/logs/*.log {
+    su spm spm
+    daily
+    rotate 7
+    maxage 14
+    maxsize 50M
+    missingok
+    notifempty
+    copytruncate
+    compress
+    delaycompress
+}

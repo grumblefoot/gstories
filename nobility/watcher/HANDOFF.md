@@ -15,7 +15,24 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 
 ## Where things stand
 
-- **Spec & Contract (2026-12-30 — D6 LGTM, ready for owner final inspection; no code built yet):**
+- **Increment W1 built on branch `watcher_spec_and_contract` (2026-12-30 — ready for Claude D6 code review; NO AMDServer changes made):**
+  - Built per `nobility/watcher/ANSWERS.md` (2026-12-30 owner go) and `SPEC.md` v0.8 (W-R1, W-R2, W-R4–W-R7).
+  - Offline pytest suite (`nobility/watcher/tests/test_w1.py`): **24 passed in 0.07 s** under `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python` (covers W-R5 schema & 16384 B cap, `gsmon-dump` allowlist/`16385` B oversize/argv-ignore/`O_NOFOLLOW`/FIFO, `spm-postgres` 3 s timeout & clamping, `nft` canonical rendering & 10 s retry, `_TRANSPORT=kernel` error counts, malformed `last-run.json` fail-closed, `bash -n w1_build.sh`).
+  - Notes and file manifest: `nobility/watcher/W1_NOTES.md`.
+  - **SHA-256 of every file to be installed and of `w1_build.sh`:**
+
+    | File | SHA-256 |
+    |---|---|
+    | `nobility/watcher/w1/gsmon-dump` | `3136e8af91b04e05c3defb65a488bc3750d83c1820e7f7a0f865e854305028d3` |
+    | `nobility/watcher/w1/gsmon-status` | `ce6ed772b32d2d9277723a059118454d620bf04756cb3fbfb0d4f8c2f75720ac` |
+    | `nobility/watcher/w1/gsmon-status.service` | `e68876c29d40e04ee31ae98192c4978e86dc854768df7e75476d44465510ab43` |
+    | `nobility/watcher/w1/gsmon-status.timer` | `bdde469d4d7be8a4ce97a8d4abe65235defe08db3630b7861f709636f2889e79` |
+    | `nobility/watcher/w1/50-gs-caps.conf` | `99390e7f5666862e897845f789e2b95b85d87ec6a32b4b26430297a494790e82` |
+    | `nobility/watcher/w1/gs-app-logs.logrotate` | `b8e1cb853811457af573e2531415d2a5d6c2f001d50dbf72e7cf53a665a9e596` |
+    | `nobility/watcher/w1/w1_build.sh` | `b3aea7322ea63934fb9806753fca7cbe3c24b869e4985ceec0095a141bf43caf` |
+
+  - **Next:** Royal chat runs Claude's D6 code review; owner checks hashes against the reviewer's own output and gives the separate deploy go.
+- **Spec & Contract (2026-12-30 — D6 LGTM, Gate 1 hash check passed):**
   - `nobility/watcher/SPEC.md` (**v0.8**) and `nobility/CONTRACT_state_file.md` (**v0.7**) (moved from `cells/` in stage-1 reorg) passed an initial Carbon (High) pre-review plus **6 rounds of Claude Opus D6 security review** (`docs/audits/watcher_spec_review_claude_r1.md`–`r6.md`), reaching a clean **LGTM** (0 blocking, 0 should-fix) at commit `39d0818925096db9dba345c8c005b560ebe153e0` on branch `watcher_spec_and_contract` (updated for `nobility/` paths after merging `main` `fb62bef`).
   - All 6 owner decisions from 2026-12-29 are locked in `SPEC.md` §8 (GPU `mem` > 100 °C / 60 s stop & CPU > 90 °C / 60 s alert, tunable after load logs; ntfy `2586/tcp` tailnet-only + phone grant; W9 diagnostics deferred; `08:00` heartbeat; WG simpler `gh-watcher` read-only group for `output.jsonl` with revisit note; `04:00` aiserver self-watch + extra paths).
   - **Remaining gates before implementation:** (1) owner final inspection and direct `sha256sum` verification (since `claude-goldfish` runs without a shell); (2) steward chat review of `nobility/CONTRACT_state_file.md` v0.7 and owner freeze as **v1.0** before W7/S4 code is written (`W1`–`W3` and `W5` do not block on the contract freeze); (3) owner's go to start building **W1**.
