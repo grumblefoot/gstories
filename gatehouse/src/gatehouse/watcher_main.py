@@ -146,22 +146,41 @@ class WatcherSettings:
     output_path: Path
     state_path: Path
     poll_interval_s: float
+    optional_watched: frozenset[str] = frozenset()
+
+
+_WATCHER_FIELDS = ("logs", "watched", "output_path", "state_path", "poll_interval_s")
 
 
 def load_settings(document: object) -> WatcherSettings:
-    fields = exact_object(document, tuple(WatcherSettings.__dataclass_fields__))
+    fields = exact_object(document, _WATCHER_FIELDS)
     logs = exact_object(fields["logs"], LOG_NAMES)
     watched, interval = fields["watched"], fields["poll_interval_s"]
     if not isinstance(watched, dict) or not watched:
         raise ConfigError("nothing to watch")
     if type(interval) not in (int, float) or not 0.1 <= interval <= 60:
         raise ConfigError("bad interval")
+    watched_paths: dict[str, Path] = {}
+    optional: set[str] = set()
+    for label, spec in watched.items():
+        if isinstance(spec, str):
+            watched_paths[label] = absolute_path(spec)
+        elif isinstance(spec, dict):
+            item = exact_object(spec, ("path", "missing_ok"))
+            if type(item["missing_ok"]) is not bool:
+                raise ConfigError("bad missing_ok")
+            watched_paths[label] = absolute_path(item["path"])
+            if item["missing_ok"]:
+                optional.add(label)
+        else:
+            raise ConfigError("bad watched entry")
     settings = WatcherSettings(
         logs={name: absolute_path(path) for name, path in logs.items()},
-        watched={label: absolute_path(path) for label, path in watched.items()},
+        watched=watched_paths,
         output_path=absolute_path(fields["output_path"]),
         state_path=absolute_path(fields["state_path"]),
         poll_interval_s=interval,
+        optional_watched=frozenset(optional),
     )
     make_watcher(settings)  # it checks the labels, and touches no file yet
     return settings
@@ -169,7 +188,11 @@ def load_settings(document: object) -> WatcherSettings:
 
 def make_watcher(settings: WatcherSettings) -> Watcher:
     return Watcher(
-        settings.logs, settings.watched, settings.output_path, settings.state_path
+        settings.logs,
+        settings.watched,
+        settings.output_path,
+        settings.state_path,
+        optional_watched=settings.optional_watched,
     )
 
 

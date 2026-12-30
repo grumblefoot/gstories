@@ -28,8 +28,11 @@ from .devices import DeviceRecordsError, DeviceStore
 from .framing import (
     BODY_TIMEOUT_S,
     HEAD_TIMEOUT_S,
+    MAX_CONNECTIONS,
+    MAX_CONNECTIONS_PER_SOURCE,
     MAX_SERVICE_BODY_BYTES,
     MAX_SITE_BODY_BYTES,
+    SITE_REQUEST_TIMEOUT_S,
     BodyReader,
     ClientGoneError,
     ConnectionLimiter,
@@ -221,6 +224,7 @@ class ProxiedAllowlist:
 class FrontTimeouts:
     head_s: float = HEAD_TIMEOUT_S
     body_s: float = BODY_TIMEOUT_S
+    site_request_s: float = SITE_REQUEST_TIMEOUT_S
     connect_s: float = CONNECT_TIMEOUT_S
     silence_s: float = SILENCE_TIMEOUT_S
 
@@ -235,6 +239,8 @@ class FrontConfig:
     allowlist: ProxiedAllowlist
     timeouts: FrontTimeouts = FrontTimeouts()
     spm_upstreams: Mapping[str, tuple[str, int]] = MappingProxyType({})  # each person's own SPM
+    max_connections_per_source: int = MAX_CONNECTIONS_PER_SOURCE
+    exempt_source_address: str | None = None
 
     def __post_init__(self) -> None:
         origins = [self.home_origin, self.confirm_origin, self.proxied_origin]
@@ -243,6 +249,15 @@ class FrontConfig:
         upstreams = [*self.user_upstreams.values(), *self.spm_upstreams.values()]
         if len(set(upstreams)) != len(upstreams):
             raise ValueError("two people share an instance")
+        if (
+            type(self.max_connections_per_source) is not int
+            or not 1 <= self.max_connections_per_source <= MAX_CONNECTIONS
+        ):
+            raise ValueError("invalid max_connections_per_source")
+        if self.exempt_source_address is not None:
+            if not isinstance(self.exempt_source_address, str):
+                raise ValueError("invalid exempt_source_address")
+            ipaddress.ip_address(self.exempt_source_address)
 
 
 @dataclass
@@ -491,12 +506,20 @@ class FrontServer:
         handler, origin = handlers[name]
         if handler is None:
             raise ValueError("this port has no handler")
+        exempt = (
+            str(ipaddress.ip_address(self._config.exempt_source_address))
+            if self._config.exempt_source_address is not None
+            else None
+        )
         setup = _PortSetup(
             name=name,
             handler=handler,
             host=origin.removeprefix("https://") if origin else None,
             max_body_bytes=MAX_SITE_BODY_BYTES if origin else MAX_SERVICE_BODY_BYTES,
-            limiter=ConnectionLimiter(),
+            limiter=ConnectionLimiter(
+                per_source_limit=self._config.max_connections_per_source,
+                exempt_source=exempt,
+            ),
             tls=tls,
         )
         # One address family, so that a device has one address (section 2.2).
@@ -650,7 +673,9 @@ class FrontServer:
     async def _connection(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, setup: _PortSetup
     ) -> None:
-        if not setup.limiter.try_acquire():
+        peer = writer.get_extra_info("peername")
+        peer_ip = str(ipaddress.ip_address(peer[0])) if peer else None
+        if not setup.limiter.try_acquire(peer_ip):
             writer.transport.abort()
             return
         task = asyncio.current_task()
@@ -671,7 +696,7 @@ class FrontServer:
         finally:
             writer.transport.abort()  # does nothing after a clean close
             self._connections.discard(task)
-            setup.limiter.release()
+            setup.limiter.release(peer_ip)
 
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, setup: _PortSetup
@@ -685,15 +710,23 @@ class FrontServer:
 
         body_reader, body, framing_ok = None, b"", True
         try:
-            head, body_reader = await read_request(
-                reader,
-                max_body_bytes=setup.max_body_bytes,
-                head_timeout_s=self._config.timeouts.head_s,
-                body_timeout_s=self._config.timeouts.body_s,
-            )
             if setup.host is not None:
-                body = await body_reader.read_all()
-        except (StalledError, ClientGoneError):
+                async with asyncio.timeout(self._config.timeouts.site_request_s):
+                    head, body_reader = await read_request(
+                        reader,
+                        max_body_bytes=setup.max_body_bytes,
+                        head_timeout_s=self._config.timeouts.head_s,
+                        body_timeout_s=self._config.timeouts.body_s,
+                    )
+                    body = await body_reader.read_all()
+            else:
+                head, body_reader = await read_request(
+                    reader,
+                    max_body_bytes=setup.max_body_bytes,
+                    head_timeout_s=self._config.timeouts.head_s,
+                    body_timeout_s=self._config.timeouts.body_s,
+                )
+        except (StalledError, ClientGoneError, TimeoutError):
             return
         except FramingError as error:
             framing_ok = False

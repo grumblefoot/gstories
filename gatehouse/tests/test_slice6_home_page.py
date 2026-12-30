@@ -51,7 +51,20 @@ EXAMPLES = json.loads((GATEHOUSE / "contract" / "examples.json").read_text("utf-
 THREE, STRANGER = "u_sample03", "u_nobody00"
 SOURCE = "a" * 64
 ATTEMPT = "A" * 42 + "Q"
-GOOGLE = PROVIDER_PREFIX + "o/oauth2/v2/auth?state=CANARYstate"
+GOOGLE_CLIENT_ID = "client-sample.apps.googleusercontent.com"
+GOOGLE = (
+    PROVIDER_PREFIX
+    + "o/oauth2/v2/auth"
+    + "?response_type=code"
+    + f"&client_id={GOOGLE_CLIENT_ID}"
+    + "&redirect_uri=https%3A%2F%2Fgatehouse.example.com%3A8443%2Fauth%2Fcallback"
+    + "&scope=openid+email+profile"
+    + "&state=CANARYstateBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+    + "&nonce=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA"
+    + "&code_challenge=DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDA"
+    + "&code_challenge_method=S256"
+    + "&prompt=select_account"
+)
 CALLBACK = "state=CANARYstate&code=CANARYcode"
 XSS = '<img src=x onerror="CANARY()">'
 
@@ -536,7 +549,12 @@ def test_page_and_api_me_pass_the_check_of_front(home):
         ("internal_health", "/internal/health", None),
         ("auth_start", "/auth/start", None),
     ):
-        assert validate_home_reply(route, *home.ask(target, user=user))
+        assert validate_home_reply(
+            route,
+            *home.ask(target, user=user),
+            google_client_id=GOOGLE_CLIENT_ID,
+            redirect_uri=f"https://{HOSTS['home']}/auth/callback",
+        )
 
 
 @pytest.mark.parametrize(
@@ -830,7 +848,14 @@ class Whole(slice5.Stack):
     async def __aenter__(self):
         await super().__aenter__()
         kind = HomeChannelClient if self.listener else PairClient
-        client = kind(self.real.path, os.getuid(), HOSTS["home"], PROVIDER_PREFIX, self.logger)
+        client = kind(
+            self.real.path,
+            os.getuid(),
+            HOSTS["home"],
+            PROVIDER_PREFIX,
+            self.logger,
+            google_client_id=GOOGLE_CLIENT_ID,
+        )
         client.home = self.real
         if self.listener:
             await self.real.server.start()

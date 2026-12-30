@@ -72,7 +72,7 @@ No shell, no ntfy token. Results show in the watcher's next status pull.
    - H2, "Update drift vs a trigger", "Accounts on aiserver" and "After closing the front door";
    - H3.
 4. `amdserver/e8/h1/gs-update` and `amdserver/AGENT.md` (units, accounts, update history).
-5. `cells/watcher/HANDOFF.md`: the other cell. It writes the state file, reads S1's marks, and
+5. `nobility/watcher/HANDOFF.md`: the other cell. It writes the state file, reads S1's marks, and
    specifies the owner's baseline refresh.
 
 ## Decided: don't reopen

@@ -72,7 +72,7 @@ SINGLE_EVENTS = MappingProxyType(
                 "key_new_device",
             }
         ),
-        "home": frozenset({"home_records_unavailable"}),
+        "home": frozenset({"home_records_unavailable", "google_id_recorded"}),
     }
 )
 SUMMED_EVENTS = frozenset(
@@ -342,10 +342,21 @@ def _checked_paths(watched: Mapping[str, FilePath]) -> dict[str, Path]:
     return {label: Path(path) for label, path in watched.items()}
 
 
-def hash_watched(watched: Mapping[str, FilePath]) -> dict[str, str]:
+def hash_watched(
+    watched: Mapping[str, FilePath], *, optional: Iterable[str] = ()
+) -> dict[str, str]:
     """A baseline for the owner to make right after installing, and to give to `Watcher`."""
+    paths = _checked_paths(watched)
+    optional_set = frozenset(optional)
+    if not optional_set <= paths.keys():
+        raise ValueError("unknown optional watched label")
     result: dict[str, str] = {}
-    for label, path in _checked_paths(watched).items():
+    for label, path in paths.items():
+        if label in optional_set:
+            try:
+                os.lstat(path)
+            except FileNotFoundError:
+                continue
         _, found = _look(label, path, None)
         if found is None or None in found.values():
             raise WatcherError("a watched file is missing or can't be read")
@@ -381,6 +392,7 @@ class Watcher:
         output_path: FilePath,
         state_path: FilePath,
         *,
+        optional_watched: Iterable[str] = (),
         baseline: Mapping[str, str] | None = None,
         burst_window_s: float = 300,
         heartbeat_interval_s: float = 60,
@@ -396,6 +408,9 @@ class Watcher:
             raise ValueError("invalid baseline")
         self._logs = {name: Path(logs[name]) for name in LOG_NAMES if name in logs}
         self._watched = _checked_paths(watched)
+        self._optional_watched = frozenset(optional_watched)
+        if not self._optional_watched <= self._watched.keys():
+            raise ValueError("unknown optional watched label")
         self._baseline = None if baseline is None else dict(baseline)
         self._output_path = Path(output_path)
         self._state_path = Path(state_path)
@@ -588,6 +603,8 @@ class Watcher:
         self._state["files"] = entries
 
     def _compare(self, label: str, path: Path, entry: dict, take_as_is: bool) -> dict:
+        if label in self._optional_watched:
+            return self._compare_optional(label, path, entry, take_as_is)
         folder, new = _look(label, path, entry["folder"])
         old = entry["files"]
         if new is None:  # the whole folder: one alert, and its files stay known
@@ -606,6 +623,44 @@ class Watcher:
             elif not known and not take_as_is:
                 self._add("single", "file_added", {"target": target, "sha256": now})
         return {"folder": folder, "gone": False, "files": new}
+
+    def _compare_optional(self, label: str, path: Path, entry: dict, take_as_is: bool) -> dict:
+        """Compare a watched path where absence is normal, and appearing or changing alerts."""
+        old = entry["files"]
+        try:
+            os.lstat(path)
+        except FileNotFoundError:
+            if not entry.get("absent") and (old or entry["folder"] is not None):
+                if old:
+                    for target in sorted(old):
+                        self._add("single", "file_missing", {"target": target})
+                else:
+                    self._add("single", "file_missing", {"target": label})
+            return {"folder": None, "gone": False, "absent": True, "files": {}}
+
+        was_absent = bool(entry.get("absent"))
+        folder, new = _look(label, path, None if was_absent else entry["folder"])
+        if new is None:
+            if not entry["gone"]:
+                self._add("single", "file_missing", {"target": label})
+            return {"folder": folder, "gone": True, "absent": False, "files": old}
+        if was_absent and not new:
+            self._add("single", "file_added", {"target": label, "sha256": None})
+            return {"folder": folder, "gone": False, "absent": False, "files": new}
+        effective_take_as_is = take_as_is and not was_absent
+        for target in sorted(old.keys() | new.keys()):
+            known, was, now = target in old, old.get(target), new.get(target)
+            if now is None:
+                if was is not None:
+                    self._add("single", "file_missing", {"target": target})
+                elif not known:
+                    if not effective_take_as_is:
+                        self._add("single", "file_added", {"target": target, "sha256": None})
+            elif known and was != now:
+                self._add("single", "file_changed", {"target": target, "sha256": now})
+            elif not known and not effective_take_as_is:
+                self._add("single", "file_added", {"target": target, "sha256": now})
+        return {"folder": folder, "gone": False, "absent": False, "files": new}
 
     # Event logs
 

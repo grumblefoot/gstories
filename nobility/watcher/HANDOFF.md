@@ -47,7 +47,7 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
      recorded;
    - `gatehouse/src/gatehouse/watcher.py` and `watcher_collector.py`;
    - `gatehouse/deploy/gatehouse-install.sh`: the watcher's output path.
-6. `cells/steward/HANDOFF.md`: the other cell, the shared update marks (S1) and the state file it reads.
+6. `nobility/steward/HANDOFF.md`: the other cell, the shared update marks (S1) and the state file it reads.
 
 ## Decided: don't reopen
 
@@ -106,7 +106,7 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 ## Settle in the spec (bring to the owner where marked)
 
 1. The exact status schema: keys, types, fixed words, and the ~20 category digests.
-2. **The contract** (`cells/CONTRACT_state_file.md`, README). It also has a section for interface 2:
+2. **The contract** (`nobility/CONTRACT_state_file.md`, README). It also has a section for interface 2:
    S1's update marks and results, which W1 and W4 read. The state file part:
    - which fixed words mean "close the front door", "stop unit X" and "restart unit X", and "alerts
      open / clear" for the update gate;
@@ -134,6 +134,14 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
       timers write what it serves into `/var/lib/gsmon/`. So a root timer copies the output file there.
       Another option: a read-only group for that one file (**owner**, if it bends the decided pattern).
     - Ordering and de-duplication with H2's own alerts in ntfy.
+    - From the Gatehouse security review (`docs/audits/gatehouse_system_review_security.md`, findings
+      5 and 8):
+      - the root timer's copy is atomic (temp file, then rename) and runs at least every 60 s, because
+        the collector alerts after 180 s of silence;
+      - a byte cap per pull: 50,000 lines of up to 4 KiB each would be about 200 MB in memory;
+      - the sequence number is digits only;
+      - the ntfy sink folds more than N single alerts a minute into one "alert flood" message, so a
+        flood can't bury a real alert.
 
 ## Proposed increments (the spec may reorder; each gets one review and the owner's go)
 
