@@ -17,6 +17,7 @@ import os
 import pwd
 import re
 import subprocess
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -453,36 +454,157 @@ def test_nft_retry_and_failure_fallback(tmp_path: Path) -> None:
     assert digest_fail == status_mod.NFT_CHECK_FAILED_DIGEST
 
 
-# --- 4. Anchored kernel error counts & spoof resistance (W-R4, S2, N1) --------------------------
+# --- 4. Anchored kernel error counts, JSON record parsing & cap (W-R4, S2, NS1-NS3) -------------
 
 
-def test_kernel_errors_anchored_and_spoof_resistant() -> None:
+def test_kernel_errors_json_anchored_and_spoof_resistant() -> None:
     seen_cmd: list[str] = []
+    seen_kwargs: dict[str, object] = {}
 
     def fake_journal(cmd, **kwargs):
         seen_cmd.extend(cmd)
-        # Note: `journalctl -o cat` never prints a `kernel: ` prefix.
-        stdout = "\n".join(
-            [
-                # Real kernel error lines (must match)
-                "mce: [Hardware Error]: Machine check events logged",
-                "pcieport 0000:00:03.1: AER: Corrected error received",
-                "amdgpu 0000:0c:00.0: amdgpu: ring gfx_0.0.0 timeout, signaled seq=1",
-                "amdgpu 0000:0c:00.0: amdgpu: GPU reset begin!",
-                # Spoofed user-space process names in kernel segfault lines (MUST NOT match)
-                "mce[1234]: segfault at 0 ip 00007f sp 00007f error 4 in mce [Hardware Error]",
-                "aer:[5678]: segfault at 0 ip 00007f error 4",
-                "amdgpugpu reset[99]: segfault at 0 in amdgpu: GPU reset",
-                "amdgpu ring timeout[77]: segfault at 0",
-                "harmless kernel boot line: pcieport 0000:00:03.1: enabled",
-            ]
-        )
+        seen_kwargs.update(kwargs)
+        records = [
+            # Real kernel error lines (must match)
+            {"MESSAGE": "mce: [Hardware Error]: Machine check events logged"},
+            {"MESSAGE": "pcieport 0000:00:03.1: AER: Corrected error received"},
+            {
+                "MESSAGE": (
+                    "pcieport 0000:00:03.1: AER: Multiple Uncorrected (Non-Fatal) "
+                    "error message received from 0000:00:03.1"
+                )
+            },
+            {"MESSAGE": "amdgpu 0000:0c:00.0: amdgpu: ring gfx_0.0.0 timeout, signaled seq=1"},
+            {"MESSAGE": "amdgpu 0000:0c:00.0: amdgpu: GPU reset begin!"},
+            # Real clean-boot AER line (MUST NOT match; NS1)
+            {"MESSAGE": "pcieport 0000:00:03.1: AER: enabled with IRQ 31"},
+            # Newline-forged segfault MESSAGE (MUST NOT match; NS2)
+            {
+                "MESSAGE": (
+                    "evil[1234]: segfault at 0 in /tmp/foo\n"
+                    "mce: [Hardware Error]: forged second line"
+                )
+            },
+            # Non-UTF-8 MESSAGE emitted by journalctl -o json as byte array (MUST NOT crash/blank; NS2)
+            {"MESSAGE": [109, 99, 101, 58, 32, 255, 254]},
+            # Spoofed user-space process names in kernel segfault lines (MUST NOT match; S2)
+            {"MESSAGE": "mce[1234]: segfault at 0 ip 00007f sp 00007f error 4 in mce [Hardware Error]"},
+            {"MESSAGE": "aer:[5678]: segfault at 0 ip 00007f error 4"},
+            {"MESSAGE": "amdgpugpu reset[99]: segfault at 0 in amdgpu: GPU reset"},
+            {"MESSAGE": "amdgpu ring timeout[77]: segfault at 0"},
+        ]
+        # Append a truncated trailing JSON line simulating hitting the 4 MiB cap (NS3).
+        stdout = "\n".join(json.dumps(r) for r in records) + '\n{"MESSAGE":"mce: [Hardware'
         return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
 
     counts = status_mod.collect_kernel_errors(fake_journal)
     assert seen_cmd[0] == "/usr/bin/journalctl"
     assert "_TRANSPORT=kernel" in seen_cmd
-    assert counts == {"mce": 1, "aer": 1, "gpu_ring_timeout": 1, "gpu_reset": 1}
+    assert "-o" in seen_cmd and "json" in seen_cmd
+    assert "--output-fields=MESSAGE" in seen_cmd
+    assert "-g" in seen_cmd
+    assert seen_kwargs.get("max_stdout_bytes") == status_mod.KERNEL_JOURNAL_CAP_BYTES
+    assert seen_kwargs.get("truncate_on_cap") is True
+    assert counts == {"mce": 1, "aer": 2, "gpu_ring_timeout": 1, "gpu_reset": 1}
+
+
+def test_kernel_errors_no_matches_and_carry_forward_on_failure(tmp_path: Path) -> None:
+    base_dir = tmp_path / "gsmon"
+    base_dir.mkdir()
+    prior_boot = "11111111-2222-3333-4444-555555555555"
+    (base_dir / "status.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "boot_id": prior_boot,
+                "kernel_errors": {"mce": 2, "aer": 1, "gpu_ring_timeout": 0, "gpu_reset": 3},
+            }
+        )
+    )
+
+    # Exit code 1 with empty stdout means "no matches" -> zeros (NS3)
+    no_match = status_mod.collect_kernel_errors(
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr=""),
+        base_dir=base_dir,
+        boot_id=prior_boot,
+    )
+    assert no_match == {"mce": 0, "aer": 0, "gpu_ring_timeout": 0, "gpu_reset": 0}
+
+    # Timeout / error on same boot_id carries forward prior counts (NS2)
+    def boom(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=10.0)
+
+    carried = status_mod.collect_kernel_errors(boom, base_dir=base_dir, boot_id=prior_boot)
+    assert carried == {"mce": 2, "aer": 1, "gpu_ring_timeout": 0, "gpu_reset": 3}
+
+    # Different boot_id does NOT carry forward stale boot's counts (NS2)
+    new_boot = status_mod.collect_kernel_errors(
+        boom,
+        base_dir=base_dir,
+        boot_id="99999999-2222-3333-4444-555555555555",
+    )
+    assert new_boot == {"mce": 0, "aer": 0, "gpu_ring_timeout": 0, "gpu_reset": 0}
+
+
+def test_bounded_run_timeout_and_truncate_on_cap() -> None:
+    with pytest.raises(subprocess.TimeoutExpired):
+        status_mod._default_runner(
+            [sys.executable, "-c", "import time; time.sleep(5)"],
+            timeout=0.15,
+            max_stdout_bytes=1024,
+        )
+
+    cp = status_mod._default_runner(
+        [sys.executable, "-c", "print('A' * 5000)"],
+        timeout=2.0,
+        max_stdout_bytes=128,
+        truncate_on_cap=True,
+    )
+    assert cp.returncode == 0
+    assert len(cp.stdout) == 128
+
+
+def test_collect_units_batched_systemctl_show(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    fake_pw = pwd.struct_passwd(("spm", "x", 986, 986, "", "/var/lib/spm", "/sbin/nologin"))
+    monkeypatch.setattr(status_mod.pwd, "getpwnam", lambda name: fake_pw)
+
+    def fake_runner(cmd, **kwargs):
+        calls.append(list(cmd))
+        if cmd[0] == "/usr/bin/systemctl" and "llm-chat@*.service" in cmd:
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="Id=llm-chat@hauhau.service\nActiveState=active\n", stderr=""
+            )
+        if cmd[0] == "/usr/bin/systemctl" and "--user" in cmd:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout="LoadState=loaded\nActiveState=active\nSubState=running\nNRestarts=1\n",
+                stderr="",
+            )
+        if cmd[0] == "/usr/bin/systemctl" and "show" in cmd:
+            blocks = []
+            for arg in cmd:
+                if arg.endswith((".service", ".timer")):
+                    if arg.startswith("gatehouse-"):
+                        blocks.append(f"Id={arg}\nLoadState=not-found\nActiveState=inactive\nSubState=dead")
+                    elif arg.endswith(".timer"):
+                        blocks.append(f"Id={arg}\nLoadState=loaded\nActiveState=active\nSubState=waiting")
+                    else:
+                        blocks.append(
+                            f"Id={arg}\nLoadState=loaded\nActiveState=active\nSubState=running\nNRestarts=2"
+                        )
+            return subprocess.CompletedProcess(cmd, 0, stdout="\n\n".join(blocks) + "\n", stderr="")
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+
+    units = status_mod.collect_units(fake_runner)
+    # 1 batched call for all 15 SYSTEM_UNITS + 1 llm-chat discover + 1 llm-chat show + 1 spm-postgres
+    assert len(calls) == 4
+    assert units["egress-rules"] == {"active": "active", "sub": "running", "restarts": 2}
+    assert units["gsmon-status.timer"] == {"active": "active", "sub": "waiting", "restarts": 0}
+    assert units["gatehouse-home"] == {"active": "not-found", "sub": "dead", "restarts": 0}
+    assert units["llm-chat"] == {"active": "active", "sub": "running", "restarts": 2}
+    assert units["spm-postgres"] == {"active": "active", "sub": "running", "restarts": 1}
 
 
 # --- 5. Full status.json v1 schema, isolation (S1), stale cleanup (N5), hash allowlist (N4) -----
@@ -529,10 +651,15 @@ def test_build_status_full_schema_size_and_front_closed(tmp_path: Path) -> None:
                 cmd, 0, stdout="Id=llm-chat@hauhau.service\nActiveState=active\n", stderr=""
             )
         if cmd[0] == "/usr/bin/systemctl" and "show" in cmd:
+            blocks = [
+                f"Id={arg}\nLoadState=loaded\nActiveState=active\nSubState=running\nNRestarts=0"
+                for arg in cmd
+                if arg.endswith((".service", ".timer"))
+            ]
             return subprocess.CompletedProcess(
                 cmd,
                 0,
-                stdout="LoadState=loaded\nActiveState=active\nSubState=running\nNRestarts=0\n",
+                stdout="\n\n".join(blocks) + "\n",
                 stderr="",
             )
         if cmd[0] == "/usr/sbin/nft":
@@ -704,11 +831,19 @@ def test_w1_build_sh_sshd_t_camelcase_positive_and_negative() -> None:
     mon_bare = mon_ok + "\nAllowUsers gsmon"
     assert _run_verify_sshd_t("10.0.0.1", adm_ok, mon_bare).returncode != 0
 
+    # Negative 4: wildcard `AllowUsers gsmon@*` or second gsmon entry MUST fail (R1 note 7).
+    mon_wild = mon_ok + "\nAllowUsers gsmon@*"
+    assert _run_verify_sshd_t("10.0.0.1", adm_ok, mon_wild).returncode != 0
+    mon_dup = mon_ok + "\nAllowUsers gsmon@10.0.0.2"
+    assert _run_verify_sshd_t("10.0.0.1", adm_ok, mon_dup).returncode != 0
+
 
 def test_w1_build_sh_second_apply_preserves_absent_marker(tmp_path: Path) -> None:
     bk = tmp_path / "bk"
     bk.mkdir()
     target = tmp_path / "20-gsmon.conf"
+    untracked = tmp_path / "untracked.conf"
+    untracked.write_text("keep-me\n")
     script = f"""
 set -euo pipefail
 W1_BK="{bk}" W1_BUILD_LIB_ONLY=1 source "{W1_BUILD_SH}"
@@ -717,9 +852,13 @@ echo "first-apply" > "{target}"
 save_if_exists "{target}" "20-gsmon.conf"
 echo "second-apply" > "{target}"
 restore_or_remove "{target}" "20-gsmon.conf"
+restore_or_remove "{untracked}" "untracked.conf"
 """
     cp = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert cp.returncode == 0, cp.stderr
     assert (bk / "20-gsmon.conf.absent").exists()
     assert not (bk / "20-gsmon.conf").exists()
     assert not target.exists()
+    # With neither backup nor .absent marker, restore_or_remove warns and leaves file untouched (R1 note 2).
+    assert untracked.exists()
+    assert "leaving untouched" in cp.stderr

@@ -112,7 +112,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     `X11Forwarding no`, and `AuthorizedKeysFile /etc/ssh/authorized_keys/%u`.
   - `/etc/ssh/authorized_keys/gsmon` MUST be `root:gsmon 0640` (parent dir `root:root 0755`), with
     each key prefixed `restrict,from="<aiserver>"`.
-  - Deploying `20-gsmon.conf` MUST use a 5-minute rollback timer and verify both
+  - Deploying `20-gsmon.conf` MUST use a 10-minute rollback timer and verify both
     `sshd -T -C user=gsmon,addr=<aiserver>` and `sshd -T -C user=amdserveradmin,addr=<aiserver>`
     plus a fresh admin SSH login before cancelling.
 
@@ -173,8 +173,9 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - `uptime_s`: non-negative integer.
   - `units`: object keyed by fixed unit names (`egress-rules`, `gpu-tune`, `llm-chat`, `llm-embed`,
     `spm-postgres`, `spm-engine`, `spm-proxy`, `sillytavern`, `stfront`, `tailscaled`, `chronyd`,
-    `gs-heat-guard`, `gsmon-status.timer`, `gsmon-hash.timer`, and when Gatehouse is installed:
-    `gatehouse-home`, `gatehouse-front`, `gatehouse-watcher`). Each value is `{ "active": <enum>,
+    `gs-heat-guard`, `gsmon-status.timer`, `gsmon-hash.timer`, `gatehouse-home`, `gatehouse-front`,
+    `gatehouse-watcher` — the three `gatehouse-*` keys are always emitted with `active: "not-found"`
+    until Gatehouse is installed). Each value is `{ "active": <enum>,
     "sub": <enum>, "restarts": <int>=0 }` where `active` is one of systemd's fixed words
     (`"active"`, `"reloading"`, `"inactive"`, `"failed"`, `"activating"`, `"deactivating"`,
     `"maintenance"`, `"not-found"`) and `sub` is a fixed lowercase word matching

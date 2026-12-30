@@ -11,7 +11,7 @@ code review LGTM and the owner's separate deploy go.
 |---|---|---|---|---|
 | `nobility/watcher/w1/gsmon-dump` | `/usr/local/bin/gsmon-dump` | `root:root` | `0755` | `bin_t`; `gsmon` login shell & `ForceCommand` (`python3 -IB`, stdlib only, fd 2 → `/dev/null`) |
 | `nobility/watcher/w1/gsmon-status` | `/usr/local/sbin/gsmon-status` | `root:root` | `0755` | `bin_t`; 5-minute numbers-only status writer (`python3 -IB`, stdlib only, absolute paths, isolated collectors) |
-| `nobility/watcher/w1/gsmon-status.service` | `/etc/systemd/system/gsmon-status.service` | `root:root` | `0644` | `Type=oneshot`, `After=egress-rules.service`, `TimeoutStartSec=120s`, `MemoryMax=256M`, `TasksMax=32`, `ProtectSystem=strict`, `ReadWritePaths=/var/lib/gsmon`, `NoNewPrivileges=yes` |
+| `nobility/watcher/w1/gsmon-status.service` | `/etc/systemd/system/gsmon-status.service` | `root:root` | `0644` | `Type=oneshot`, `After=egress-rules.service`, `TimeoutStartSec=120s`, `MemoryMax=256M`, `OOMPolicy=continue`, `TasksMax=32`, `ProtectSystem=strict`, `ReadWritePaths=/var/lib/gsmon`, `NoNewPrivileges=yes` |
 | `nobility/watcher/w1/gsmon-status.timer` | `/etc/systemd/system/gsmon-status.timer` | `root:root` | `0644` | Runs `gsmon-status.service` every 5 min (`OnBootSec=1min`) |
 | `nobility/watcher/w1/50-gs-caps.conf` | `/etc/systemd/journald.conf.d/50-gs-caps.conf` | `root:root` | `0644` | Bucket P: `SystemMaxUse=2G`, `SystemKeepFree=10G` |
 | `nobility/watcher/w1/gs-app-logs.logrotate` | `/etc/logrotate.d/gs-app-logs` | `root:root` | `0644` | Bucket P: `su spm spm`, size-only (`size 50M`) runaway safety net on `/var/lib/spm/logs/*.log` |
@@ -24,30 +24,44 @@ shell backed up to `/root/w1-backup/gsmon.shell`).
 
 ## 2. Checks (`w1_build.sh check` + royal chat verification)
 
-1. `sudo AISERVER_IP=<aiserver_lan_ip> bash /root/w1_build.sh apply`
-   - Records `.absent` markers in `/root/w1-backup/` so a second `apply` stays rollback-safe.
-   - Arms `trap do_rollback ERR` until the 10-minute `w1-deadman.timer` is armed.
+1. `sudo AISERVER_IP=<aiserver_lan_ip> bash <staged-w1-dir>/w1_build.sh apply`
+   - Copies `w1_build.sh` to `/root/w1_build.sh` and records `.absent` markers in `/root/w1-backup/`
+     so a second `apply` stays rollback-safe.
+   - Arms `trap do_rollback ERR INT TERM HUP` until the 10-minute `w1-deadman.timer` is armed.
    - Runs `sshd -t` before reloading `sshd`.
 2. `sudo AISERVER_IP=<aiserver_lan_ip> bash /root/w1_build.sh check`
    - Normalizes OpenSSH 10.6p1 CamelCase `sshd -T` keywords (`awk '{ $1 = tolower($1); print }'`)
      and proves `amdserveradmin` stays in `AllowUsers` (without inheriting `ForceCommand`),
-     `gsmon@<ip>` matches whole (no bare `gsmon`), and all 9 `Match User gsmon` restrictions apply.
+     exactly one `gsmon` `AllowUsers` entry exists matching `gsmon@<ip>` (no bare `gsmon` or
+     `gsmon@*`), and all 9 `Match User gsmon` restrictions apply.
    - Proves `gsmon` has shell `/usr/local/bin/gsmon-dump`, password `*`, no supplemental groups,
      no `sudo`, and H1's egress table drops `gsmon`.
    - Proves modes of `20-gsmon.conf` (`0600`), `/etc/ssh/authorized_keys` (`0755`),
-     `authorized_keys/gsmon` (`0640`, 0 bytes), SELinux `bin_t` labels, `status.json` (`0640`,
-     `<= 16384` B), and `detail/p_egress_live.txt`.
-   - Proves `gsmon-dump` serves `status` and returns 0 bytes + non-zero exit for `id`.
-   - Proves effective journald caps, `logrotate -d`, `gsmon-status.timer` active, and 0 recent AVCs.
+     `authorized_keys/gsmon` (`0640`, empty pre-W2 or all lines `restrict,from=...` post-W2),
+     SELinux `bin_t` labels, `status.json` (`0640`, `<= 16384` B), and `detail/p_egress_live.txt`.
+   - Proves `gsmon-dump` serves valid v1 `status` with fresh `generated_at` (`<= 600s`) and
+     `egress_rules_active == true` (printing `spm-postgres` and `time_sync`), and returns 0 bytes
+     + non-zero exit for `id`.
+   - Proves effective journald caps, `logrotate -d`, `gsmon-status.timer` active, and 0 recent
+     AVCs (`ausearch --input-logs`).
    - *(Note: live "gsmon refused from any other address" SSH test runs at W2 once `gs-watch`'s key
      is installed in `/etc/ssh/authorized_keys/gsmon`.)*
 3. **Royal chat post-deploy checks (before `cancel`):**
    - Open a **new** Titan SSH session (`ssh -S none amdserver true`).
-   - Run `sudo systemctl start logrotate.service` once and check `ausearch -m avc -ts recent` for 0
-     AVCs (`var_lib_t`, S3).
-4. `sudo AISERVER_IP=<aiserver_lan_ip> bash /root/w1_build.sh cancel` — runs `check` first and
-   cancels `w1-deadman.timer` only if `check` passes.
+   - Run `sudo systemctl start logrotate.service` once and check `ausearch --input-logs -m avc -ts recent`
+     for 0 AVCs (`var_lib_t`, S3).
+4. `sudo AISERVER_IP=<aiserver_lan_ip> bash /root/w1_build.sh cancel` — runs `check` first,
+   verifies `w1-deadman.timer` is still active and `w1-deadman.service` has not fired, and cancels
+   the timer only if all checks pass.
 5. Record deployment in `amdserver/AGENT.md` (live + repo mirror) and write expression record.
+
+## 2.5 W2 Validator Note (N6)
+
+`gsmon-status` **always** emits the three Gatehouse keys (`gatehouse-home`, `gatehouse-front`,
+`gatehouse-watcher`) inside `units` (with `active: "not-found"` until Gatehouse is installed).
+`SPEC.md` W-R5 matches this behavior; the W2 strict `status.json` validator MUST include all three
+keys in the expected `units` key set unconditionally, while `required_units` in
+`/etc/gs-watch/config.json` controls which units alert before Gatehouse lands.
 
 ## 3. Rollback
 
@@ -72,7 +86,9 @@ shell backed up to `/root/w1-backup/gsmon.shell`).
   user-bus query under `NoNewPrivileges=yes`.
 - Exact JSON representation of `cgroupsv2` set elements (`tailscaled_cg`) in
   `nft -j list table inet egress` (N10), plus `p_egress_live.txt` line count and size.
-- Fresh-boot kernel error counts under the anchored S2 regexes (confirm 0 false positives on clean
-  boot).
+- Fresh-boot kernel error counts under the anchored NS1/NS2/NS3 regexes (confirm 0 false positives
+  on clean boot, including `pcieport ...: AER: enabled with IRQ ...`).
+- Confirm exact `amdgpu` `ring ... timeout` and `GPU reset` message strings against the installed
+  patched `amdgpu` kernel module (R1 note 12).
 - Whether `logrotate.service` produces 0 AVCs on `/var/lib/spm/logs/` and whether `/var/lib/st/`
   writes any file logs outside journald.

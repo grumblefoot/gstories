@@ -11,6 +11,7 @@ TimeoutStartSec=120s
 Environment=PYTHONDONTWRITEBYTECODE=1
 UMask=0027
 MemoryMax=256M
+OOMPolicy=continue
 TasksMax=32
 ProtectSystem=strict
 ReadWritePaths=/var/lib/gsmon

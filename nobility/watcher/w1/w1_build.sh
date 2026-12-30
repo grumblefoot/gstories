@@ -75,17 +75,23 @@ verify_sshd_t_outputs() {
     _vpass "amdserveradmin does not inherit gsmon ForceCommand"
   fi
 
-  # 2. gsmon allowed ONLY from aiserver IP (match whole line so 10.0.0.10 cannot match 10.0.0.1)
-  if grep -qxF "allowusers gsmon@${ip}" <<<"$mon_norm" || \
-     grep -qE "^allowusers (.* )?gsmon@${ip//./\\.}( |$)" <<<"$mon_norm"; then
-    _vpass "gsmon@${ip} present in AllowUsers (exact address)"
+  # 2. gsmon allowed ONLY from aiserver IP: require exactly one gsmon entry across all
+  #    AllowUsers lines and require it to equal gsmon@<ip> (rejects bare gsmon, gsmon@*,
+  #    gsmon@10.0.0.10 for 10.0.0.1, or duplicate gsmon entries; B1, R1 note 7).
+  local gsmon_entries
+  gsmon_entries="$(
+    awk '
+      $1 == "allowusers" {
+        for (i = 2; i <= NF; i++) {
+          if ($i == "gsmon" || index($i, "gsmon@") == 1) print $i
+        }
+      }
+    ' <<<"$mon_norm"
+  )"
+  if [[ "$gsmon_entries" == "gsmon@${ip}" ]]; then
+    _vpass "exactly one gsmon AllowUsers entry: gsmon@${ip}"
   else
-    _verr "gsmon@${ip} missing from AllowUsers"
-  fi
-  if grep -E '^allowusers ' <<<"$mon_norm" | grep -qE '(^| )gsmon( |$)'; then
-    _verr "bare 'gsmon' (without @addr) found in AllowUsers"
-  else
-    _vpass "no bare gsmon entry in AllowUsers"
+    _verr "unexpected gsmon AllowUsers entries: '${gsmon_entries:-<none>}' (expected exactly 'gsmon@${ip}')"
   fi
   for want in \
     "forcecommand /usr/local/bin/gsmon-dump" \
@@ -126,20 +132,20 @@ save_if_exists() {
 restore_or_remove() {
   local dst="$1" name="$2"
   if [[ -e "${BK}/${name}" ]]; then
-    cp -a "${BK}/${name}" "$dst"
+    cp -a "${BK}/${name}" "$dst" || echo "WARNING: failed to restore ${dst}" >&2
     restorecon "$dst" 2>/dev/null || true
     echo "restored ${dst} from ${BK}/${name}"
-  elif [[ -e "${BK}/${name}.absent" || ! -d "${BK}" ]]; then
-    rm -f "$dst"
+  elif [[ -e "${BK}/${name}.absent" ]]; then
+    rm -f "$dst" || echo "WARNING: failed to remove ${dst}" >&2
     echo "removed ${dst}"
   else
-    rm -f "$dst"
-    echo "removed ${dst}"
+    echo "WARNING: no backup or .absent marker for ${dst} in ${BK}; leaving untouched" >&2
   fi
 }
 
 do_rollback() {
-  trap - ERR
+  set +e
+  trap - ERR INT TERM HUP
   echo "rollback: starting"
   systemctl disable --now gsmon-status.timer 2>/dev/null || true
   systemctl stop gsmon-status.service 2>/dev/null || true
@@ -165,7 +171,7 @@ do_rollback() {
   else
     usermod --shell /sbin/nologin gsmon 2>/dev/null || true
   fi
-  systemctl daemon-reload
+  systemctl daemon-reload || true
   systemctl restart systemd-journald || true
   systemctl stop w1-deadman.timer 2>/dev/null || true
   systemctl reset-failed w1-deadman.service w1-deadman.timer 2>/dev/null || true
@@ -201,8 +207,8 @@ do_apply() {
   cp -a "${HERE}/w1_build.sh" /root/w1_build.sh
   chmod 0700 /root/w1_build.sh
 
-  # Roll back automatically if any step fails before the dead-man timer is armed (S4).
-  trap 'echo "ERROR: apply failed mid-run; rolling back" >&2; do_rollback; exit 1' ERR
+  # Roll back automatically if any step fails or SSH drops before the dead-man timer is armed (S4).
+  trap 'echo "ERROR: apply failed or interrupted mid-run; rolling back" >&2; do_rollback; exit 1' ERR INT TERM HUP
 
   # 1. Directories and empty root-owned authorized_keys/gsmon (key added at W2).
   install -d -o root -g gsmon -m 0750 "${GSMON_DIR}"
@@ -258,7 +264,7 @@ EOF
   systemctl stop w1-deadman.timer 2>/dev/null || true
   systemctl reset-failed w1-deadman.service w1-deadman.timer 2>/dev/null || true
   systemd-run --quiet --on-active=10m --unit=w1-deadman /bin/bash /root/w1_build.sh rollback
-  trap - ERR
+  trap - ERR INT TERM HUP
   echo "apply: dead-man's switch set (rollback in 10 minutes unless cancelled)"
 
   systemctl reload sshd
@@ -300,7 +306,7 @@ do_check() {
   sh="$(getent passwd gsmon | cut -d: -f7)"
   [[ "$sh" == "/usr/local/bin/gsmon-dump" ]] && pass "gsmon login shell is gsmon-dump" || err "gsmon shell is ${sh}"
   pw="$(getent shadow gsmon | cut -d: -f2)"
-  [[ "$pw" == "*" ]] && pass "gsmon shadow password field is '*'" || err "gsmon shadow password field is '${pw}'"
+  [[ "$pw" == "*" ]] && pass "gsmon shadow password field is '*'" || err "gsmon shadow password field is not '*'"
   grps="$(id -Gn gsmon)"
   [[ "$grps" == "gsmon" ]] && pass "gsmon has no supplemental groups (${grps})" || err "gsmon groups: ${grps}"
   if sudo -l -U gsmon 2>&1 | grep -qi "not allowed"; then
@@ -308,7 +314,10 @@ do_check() {
   else
     err "gsmon has unexpected sudo privileges"
   fi
-  if nft list table inet egress 2>/dev/null | grep -qE 'skuid .*(gsmon|983).*drop'; then
+  local nft_out gsmon_uid
+  nft_out="$(nft list table inet egress 2>/dev/null)"
+  gsmon_uid="$(id -u gsmon 2>/dev/null)"
+  if [[ -n "$gsmon_uid" ]] && grep -qE "skuid (\"gsmon\"|${gsmon_uid}) counter .* drop" <<<"$nft_out"; then
     pass "H1 egress table drops gsmon outbound/loopback"
   else
     err "H1 egress table missing gsmon drop rule"
@@ -320,8 +329,18 @@ do_check() {
   [[ "$sc_stat" == "root:root 600" ]] && pass "20-gsmon.conf is root:root 600" || err "20-gsmon.conf: ${sc_stat}"
   ad_stat="$(stat -c '%U:%G %a' "${AUTH_KEYS_DIR}" 2>/dev/null)"
   [[ "$ad_stat" == "root:root 755" ]] && pass "/etc/ssh/authorized_keys is root:root 755" || err "/etc/ssh/authorized_keys: ${ad_stat}"
-  ak_stat="$(stat -c '%U:%G %a %s' "${AUTH_KEYS_FILE}" 2>/dev/null)"
-  [[ "$ak_stat" == "root:gsmon 640 0" ]] && pass "authorized_keys/gsmon is root:gsmon 640 (empty)" || err "authorized_keys/gsmon: ${ak_stat}"
+  ak_stat="$(stat -c '%U:%G %a' "${AUTH_KEYS_FILE}" 2>/dev/null)"
+  if [[ "$ak_stat" == "root:gsmon 640" ]]; then
+    if [[ ! -s "${AUTH_KEYS_FILE}" ]]; then
+      pass "authorized_keys/gsmon is root:gsmon 640 (empty, pre-W2)"
+    elif ! grep -vE '^(restrict,from="[^"]+"|[[:space:]]*$)' "${AUTH_KEYS_FILE}" >/dev/null; then
+      pass "authorized_keys/gsmon is root:gsmon 640 (all keys restricted)"
+    else
+      err "authorized_keys/gsmon contains unrestricted key line"
+    fi
+  else
+    err "authorized_keys/gsmon: ${ak_stat}"
+  fi
 
   for bin in "${DUMP_BIN}" "${STATUS_BIN}"; do
     local ctx
@@ -345,11 +364,21 @@ do_check() {
     err "detail/p_egress_live.txt missing"
   fi
 
-  # 4. Functional gsmon-dump checks as gsmon
-  if sudo -u gsmon SSH_ORIGINAL_COMMAND="status" "${DUMP_BIN}" -c "${DUMP_BIN}" | /usr/bin/python3 -IB -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"]==1'; then
-    pass "gsmon-dump status returns valid v1 JSON"
+  # 4. Functional gsmon-dump checks as gsmon (valid v1 JSON, fresh generated_at, egress active)
+  local dump_summary
+  if dump_summary="$(sudo -u gsmon SSH_ORIGINAL_COMMAND="status" "${DUMP_BIN}" -c "${DUMP_BIN}" | /usr/bin/python3 -IB -c '
+import datetime, json, sys
+d = json.load(sys.stdin)
+assert d["schema_version"] == 1, "bad schema_version"
+gen = datetime.datetime.strptime(d["generated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.UTC)
+age = (datetime.datetime.now(datetime.UTC) - gen).total_seconds()
+assert -60 <= age <= 600, f"stale generated_at (age={age:.0f}s)"
+assert d["drops"]["egress_rules_active"] is True, "egress_rules_active is not true"
+print(f"age={age:.0f}s spm-postgres={d[\"units\"].get(\"spm-postgres\")} time_sync={d.get(\"time_sync\")}")
+')"; then
+    pass "gsmon-dump status valid/fresh/egress-ok (${dump_summary})"
   else
-    err "gsmon-dump status failed"
+    err "gsmon-dump status failed freshness/egress validation"
   fi
   local bad_out
   if bad_out="$(sudo -u gsmon SSH_ORIGINAL_COMMAND="id" "${DUMP_BIN}" -c "${DUMP_BIN}" 2>&1)"; then
@@ -378,7 +407,7 @@ do_check() {
   fi
   if command -v ausearch >/dev/null 2>&1; then
     local avcs
-    avcs="$(ausearch -m avc -ts recent 2>/dev/null | grep -cE 'gsmon|logrotate' || true)"
+    avcs="$(ausearch --input-logs -m avc -ts recent 2>/dev/null | grep -cE 'gsmon|logrotate' || true)"
     (( avcs == 0 )) && pass "0 recent SELinux AVCs for gsmon/logrotate" || err "${avcs} recent SELinux AVCs for gsmon/logrotate"
   fi
 
@@ -407,9 +436,21 @@ case "${1:-}" in
   apply)    do_apply "$@" ;;
   check)    do_check "$@" ;;
   cancel)
-    # Refuse to cancel the dead-man's switch unless check passes first (S5).
+    # Refuse to cancel the dead-man's switch unless check passes AND rollback has not fired (S5).
     do_check "$@" || { echo "ERROR: check failed; dead-man's switch NOT cancelled" >&2; exit 1; }
-    systemctl stop w1-deadman.timer 2>/dev/null || true
+    if systemctl is-active --quiet w1-deadman.service; then
+      echo "ERROR: w1-deadman.service is already running; rollback triggered" >&2
+      exit 1
+    fi
+    if ! systemctl is-active --quiet w1-deadman.timer; then
+      echo "ERROR: w1-deadman.timer is not active (already fired or not armed); verify host state before continuing" >&2
+      exit 1
+    fi
+    systemctl stop w1-deadman.timer
+    if systemctl is-active --quiet w1-deadman.service || [[ ! -f "${SSHD_DROPIN}" ]]; then
+      echo "ERROR: rollback fired while stopping w1-deadman.timer" >&2
+      exit 1
+    fi
     systemctl reset-failed w1-deadman.service w1-deadman.timer 2>/dev/null || true
     echo "dead-man's switch cancelled; W1.1 kept"
     ;;

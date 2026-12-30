@@ -33,6 +33,7 @@ from typing import Any
 
 STATUS_MAX_BYTES = 16384
 SPM_STDOUT_CAP_BYTES = 4096
+KERNEL_JOURNAL_CAP_BYTES = 4 * 1024 * 1024
 MAX_NRESTARTS = 4294967295
 
 DEFAULT_BASE_DIR = Path("/var/lib/gsmon")
@@ -161,19 +162,29 @@ EXPECTED_DYNAMIC_CGROUPS: dict[str, frozenset[str]] = {
     "update_cg": frozenset({"system.slice/gs-update-dl.service"}),
 }
 
-# Anchored to kernel subsystem prefixes as emitted by `journalctl -b _TRANSPORT=kernel -o cat`
-# (never matches user-space process names in segfault lines; S2).
+# Anchored to kernel subsystem prefixes on the full MESSAGE field from `journalctl -b
+# _TRANSPORT=kernel -o json --output-fields=MESSAGE -g ...` (never matches user-space
+# process names in segfault lines, embedded newlines, or normal AER boot messages; S2, NS1, NS2).
 _PCI_ADDR = r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]"
 KERNEL_ERROR_PATTERNS: dict[str, re.Pattern[str]] = {
-    "mce": re.compile(r"^mce:\s+\[Hardware Error\]"),
-    "aer": re.compile(rf"^pcieport\s+{_PCI_ADDR}:\s+AER:"),
+    "mce": re.compile(r"\Amce:\s+\[Hardware Error\]"),
+    "aer": re.compile(
+        rf"\Apcieport\s+{_PCI_ADDR}:\s+AER:\s+(?:Multiple\s+)?(?:Correct|Uncorrect)"
+    ),
     "gpu_ring_timeout": re.compile(
-        rf"^amdgpu\s+{_PCI_ADDR}:\s+amdgpu:\s+ring\s+\S+\s+timeout"
+        rf"\Aamdgpu\s+{_PCI_ADDR}:\s+amdgpu:\s+ring\s+\S+\s+timeout"
     ),
     "gpu_reset": re.compile(
-        rf"^amdgpu\s+{_PCI_ADDR}:\s+amdgpu:\s+GPU reset"
+        rf"\Aamdgpu\s+{_PCI_ADDR}:\s+amdgpu:\s+GPU reset"
     ),
 }
+# Combined PCRE2 pre-filter passed to `journalctl -g` so a flood of unrelated kernel lines
+# (e.g. segfaults) never fills memory (NS3).
+KERNEL_JOURNAL_GREP = (
+    r"^(mce:\s+\[Hardware Error\]"
+    rf"|pcieport\s+{_PCI_ADDR}:\s+AER:\s+(?:Multiple\s+)?(?:Correct|Uncorrect)"
+    rf"|amdgpu\s+{_PCI_ADDR}:\s+amdgpu:\s+(?:ring\s+\S+\s+timeout|GPU reset))"
+)
 
 _SAFE_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 
@@ -295,6 +306,7 @@ def _default_runner(
     group: int | None = None,
     extra_groups: list[int] | None = None,
     max_stdout_bytes: int | None = None,
+    truncate_on_cap: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     run_env = _SAFE_ENV if env is None else env
     if max_stdout_bytes is None:
@@ -313,7 +325,7 @@ def _default_runner(
             kwargs["extra_groups"] = extra_groups
         return subprocess.run(cmd, **kwargs)
 
-    # Bounded Popen stdout reader (B2): kills child immediately on overflow or timeout.
+    # Bounded Popen stdout reader (B2, NS3): kills child immediately on overflow or timeout.
     popen_kwargs: dict[str, Any] = {
         "stdout": subprocess.PIPE,
         "stderr": subprocess.DEVNULL,
@@ -332,6 +344,7 @@ def _default_runner(
     os.set_blocking(fd, False)
     deadline = time.monotonic() + timeout
     buf = bytearray()
+    truncated = False
     try:
         while True:
             remaining = deadline - time.monotonic()
@@ -351,9 +364,16 @@ def _default_runner(
             if len(buf) > max_stdout_bytes:
                 proc.kill()
                 proc.wait()
+                if truncate_on_cap:
+                    del buf[max_stdout_bytes:]
+                    truncated = True
+                    break
                 raise ValueError("stdout_oversize")
-        remaining = max(0.05, deadline - time.monotonic())
-        rc = proc.wait(timeout=remaining)
+        if truncated:
+            rc = 0
+        else:
+            remaining = max(0.05, deadline - time.monotonic())
+            rc = proc.wait(timeout=remaining)
     except BaseException:
         try:
             proc.kill()
@@ -550,10 +570,65 @@ def _default_failed_units() -> dict[str, dict[str, Any]]:
     return units
 
 
+def _query_system_units_batch(runner: CommandRunner) -> dict[str, dict[str, Any]]:
+    """Query all fixed system units in one `systemctl show` call (keeps total timeout < 120s)."""
+    unit_to_key = {unit_name: key for key, unit_name in SYSTEM_UNITS}
+    results: dict[str, dict[str, Any]] = {
+        key: {"active": "not-found", "sub": "dead", "restarts": 0}
+        for key, _ in SYSTEM_UNITS
+    }
+    try:
+        cp = runner(
+            [
+                BIN_SYSTEMCTL,
+                "show",
+                "-p",
+                "Id",
+                "-p",
+                "LoadState",
+                "-p",
+                "ActiveState",
+                "-p",
+                "SubState",
+                "-p",
+                "NRestarts",
+                *[unit_name for _, unit_name in SYSTEM_UNITS],
+            ],
+            timeout=5.0,
+        )
+        if cp.returncode != 0:
+            return {
+                key: {"active": "failed", "sub": "unknown", "restarts": 0}
+                for key, _ in SYSTEM_UNITS
+            }
+        props: dict[str, str] = {}
+        for line in cp.stdout.splitlines() + [""]:
+            if not line.strip():
+                unit_id = props.get("Id", "")
+                key = unit_to_key.get(unit_id)
+                if key is not None:
+                    if props.get("LoadState") == "not-found":
+                        results[key] = {"active": "not-found", "sub": "dead", "restarts": 0}
+                    else:
+                        results[key] = _clamp_unit_state(
+                            props.get("ActiveState", ""),
+                            props.get("SubState", ""),
+                            props.get("NRestarts", "0"),
+                        )
+                props = {}
+            elif "=" in line:
+                k, v = line.split("=", 1)
+                props[k.strip()] = v.strip()
+        return results
+    except Exception:
+        return {
+            key: {"active": "failed", "sub": "unknown", "restarts": 0}
+            for key, _ in SYSTEM_UNITS
+        }
+
+
 def collect_units(runner: CommandRunner) -> dict[str, dict[str, Any]]:
-    units: dict[str, dict[str, Any]] = {}
-    for key, unit_name in SYSTEM_UNITS:
-        units[key] = _query_system_unit(unit_name, runner)
+    units = _query_system_units_batch(runner)
     chat_unit = _discover_llm_chat_unit(runner)
     units["llm-chat"] = _query_system_unit(chat_unit, runner)
     units["spm-postgres"] = query_spm_postgres(runner)
@@ -1029,21 +1104,80 @@ def collect_egress_and_live_hash(
 # --- Kernel errors, time sync, Tailscale --------------------------------------------------------
 
 
-def collect_kernel_errors(runner: CommandRunner) -> dict[str, int]:
+def _load_prior_kernel_errors(base_dir: Path, boot_id: str) -> dict[str, int]:
+    """Carry forward last known kernel_errors for the same boot_id on journalctl failure (NS2)."""
+    zeros = {k: 0 for k in KERNEL_ERROR_PATTERNS}
+    try:
+        raw = read_regular_bytes(base_dir / "status.json", STATUS_MAX_BYTES)
+        doc = strict_json_loads(raw.decode("utf-8"))
+        if not isinstance(doc, dict) or doc.get("boot_id") != boot_id:
+            return zeros
+        prev = doc.get("kernel_errors")
+        if not isinstance(prev, dict):
+            return zeros
+        out: dict[str, int] = {}
+        for k in KERNEL_ERROR_PATTERNS:
+            v = prev.get(k)
+            if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+                out[k] = v
+            else:
+                return zeros
+        return out
+    except Exception:
+        return zeros
+
+
+def collect_kernel_errors(
+    runner: CommandRunner,
+    *,
+    base_dir: Path = DEFAULT_BASE_DIR,
+    boot_id: str = "",
+) -> dict[str, int]:
+    """Count kernel hardware errors via JSON records + PCRE2 pre-filter + 4 MiB cap (NS1-NS3)."""
     counts = {k: 0 for k in KERNEL_ERROR_PATTERNS}
     try:
         cp = runner(
-            [BIN_JOURNALCTL, "-b", "_TRANSPORT=kernel", "--no-pager", "-o", "cat"],
+            [
+                BIN_JOURNALCTL,
+                "-b",
+                "_TRANSPORT=kernel",
+                "--no-pager",
+                "-o",
+                "json",
+                "--output-fields=MESSAGE",
+                "-g",
+                KERNEL_JOURNAL_GREP,
+            ],
             timeout=10.0,
+            max_stdout_bytes=KERNEL_JOURNAL_CAP_BYTES,
+            truncate_on_cap=True,
         )
-        if cp.returncode == 0:
-            for line in cp.stdout.splitlines():
-                for key, pat in KERNEL_ERROR_PATTERNS.items():
-                    if pat.search(line):
-                        counts[key] += 1
+        if cp.returncode == 1 and not cp.stdout.strip():
+            return counts
+        if cp.returncode != 0:
+            return _load_prior_kernel_errors(base_dir, boot_id)
+
+        # Split strictly on "\n" so embedded CR / Unicode line separators cannot split records (NS2).
+        for line in cp.stdout.split("\n"):
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except Exception:
+                # Ignore a partial trailing line if the 4 MiB cap truncated mid-record (NS3).
+                continue
+            if not isinstance(rec, dict):
+                continue
+            msg = rec.get("MESSAGE")
+            # Non-UTF-8 MESSAGEs are emitted as JSON int arrays by journalctl; skip safely (NS2).
+            if not isinstance(msg, str):
+                continue
+            for key, pat in KERNEL_ERROR_PATTERNS.items():
+                if pat.match(msg):
+                    counts[key] += 1
+        return counts
     except Exception:
-        pass
-    return counts
+        return _load_prior_kernel_errors(base_dir, boot_id)
 
 
 def collect_time_sync(runner: CommandRunner) -> dict[str, Any]:
@@ -1335,6 +1469,7 @@ def build_status(
 ) -> dict[str, Any]:
     """Assemble status.json v1 with per-collector failure isolation (S1)."""
     now_utc = format_utc(now_ts)
+    boot_id = _read_boot_id()
     gsmon_gid = _lookup_gsmon_gid()
 
     try:
@@ -1379,9 +1514,9 @@ def build_status(
         }
 
     try:
-        kernel_errors = collect_kernel_errors(runner)
+        kernel_errors = collect_kernel_errors(runner, base_dir=base_dir, boot_id=boot_id)
     except Exception:
-        kernel_errors = {k: 0 for k in KERNEL_ERROR_PATTERNS}
+        kernel_errors = _load_prior_kernel_errors(base_dir, boot_id)
 
     try:
         time_sync = collect_time_sync(runner)
@@ -1433,7 +1568,7 @@ def build_status(
     return {
         "schema_version": 1,
         "generated_at": now_utc,
-        "boot_id": _read_boot_id(),
+        "boot_id": boot_id,
         "uptime_s": _read_uptime_s(),
         "units": units,
         "gpus": gpus,
