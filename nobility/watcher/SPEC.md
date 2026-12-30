@@ -1,9 +1,7 @@
 # Watcher cell spec (`gs-watch` / `gsmon`)
 
-Version 0.8 (draft), 2026-12-30 (incorporates Claude D6 Round 5 finding R5-S1 and Notes 1–2;
-Rounds 1–4 findings; owner decisions on §8 items 1–6; and initial Carbon pre-review fixes). Needs
-final D6 LGTM confirmation (Claude) and the owner's go before any code is built. Format and
-wording rules: `docs/specs/README.md`.
+Version 0.9 (draft), 2026-12-30 (aligned with Contract v0.8 / Steward review M1–M8 and E8 rev 0.13).
+Format and wording rules: `docs/specs/README.md`.
 
 ## 1. Purpose and boundary
 
@@ -48,12 +46,12 @@ regrows the watcher from this repo alone.
 - `docs/specs/S5_host.md`
 - Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`), sections 3, 5.2, 5.3, 5.8,
   5.9, 8, 9 (governs where newer than E8 or Seed)
-- E8 rev 0.12 (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`), H1, H2, H3
+- E8 rev 0.13 (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`), H1, H2, H3
   - *Noted adjustments to fold back into E8:* `detail <category>` cap raised from 2 MB to 8 MiB
     (for Python 3.14 `.venv` + `node_modules`), and armed `forward` chain counter rises latch
     `front_door = "close"` (stricter than E8's alert-only).
 - Seed 0.8 (`docs/plans/drafts/nobility_seed.md`), sections 2a, 2d, 2e, 2f step 6, 4
-- `nobility/README.md` and `nobility/CONTRACT_state_file.md` (draft v0.7)
+- `nobility/README.md` and `nobility/CONTRACT_state_file.md` (draft v0.8)
 - Gatehouse: `gatehouse/SPEC.md` (GH-R20, GH-R21, GH-R24), `gatehouse/CONTRACT.md` (section 7)
 
 ## 3. Assets, attackers, and trust boundary
@@ -209,6 +207,8 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     <bool>, "needs_reboot": <bool>, "services_waiting_count": <int> }` (from
     `nobility/CONTRACT_state_file.md` Interface 2; `unreviewed` is `true` if `unreviewed` OR
     `installing` exists, or if `last-run.json` is malformed).
+  - `front_closed`: `<bool>` (M3: `true` if `/var/lib/gs-front/closed` exists on AMDServer;
+    `gsmon-status` adds this field when W1 review fixes land or in W2/S2).
   - `heat_guard`: `{ "tripped": <bool>, "trip_reason": <"gpu_junction"|"gpu_mem"|null>,
     "trip_slot": <2-hex|null>, "trip_peak_c": <int|null>, "trip_at": <UTC|null>,
     "cpu_high_60s_at": <UTC|null>, "last_sample_at": <UTC|null> }`.
@@ -306,7 +306,10 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     enabled) `hashes.generated_at` is `null` or `> 108000` s (30 h) old (`hashes_stale`);
     `hashes.perm_checks_ok == false` (latches `front_door = "close"`, `bucket_p_mismatch`); (once
     WG enabled) `/var/lib/gs-watch/data/gatehouse/last_cycle_at` missing or `> 600` s (10 min) old
-    (`gh_collector_stale`, blocks `HEARTBEAT: all_green`).
+    (`gh_collector_stale`, blocks `HEARTBEAT: all_green`); **silent-steward alerts (M7):**
+    `steward_update_overdue` if `update.run_finished_at` is `> 8 days` old while `update_gate ==
+    "clear"` (once S4 is active), and `containment_stfront_still_up` if `units["stfront"].active ==
+    "active"` one pull after `front_door == "close"` was latched.
 
 - **W-R9 (ntfy, Unix-socket publish, tailnet-only HTTP, de-dup, and heartbeat — R2-B4, R2-S2):**
   - Self-hosted `ntfy` on aiserver runs under system account `ntfy` with
@@ -391,21 +394,21 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   | **P** | `p_net_dnf` | `/etc/NetworkManager/conf.d/9?-gs-*.conf`, `/etc/dnf/repos.override.d/`, `/etc/dnf/libdnf5.conf.d/50-gs-exclude.conf`, `/etc/dnf/versionlock.toml`, `/etc/ld.so.conf.d/llama-cpp.conf`, `/etc/ld.so.preload` (if present; R2-B1) | Latched host-level trigger |
   | **P** | `p_containers_cron` | `/etc/containers/systemd/` (root Quadlets), `/var/spool/cron/` (check during W4 discovery whether `cronie` is installed and restrict `/etc/cron.allow` to `root` only; Note 4) | Latched host-level trigger |
   | **P** | `p_sudoers_d` | `/etc/sudoers.d/` (incl. `gsstew`'s file) | Latched host-level trigger |
-  | **P** | `p_admin_auth` | `authorized_keys` of non-service accounts (`root`, `amdserveradmin`, `/etc/ssh/authorized_keys/gsmon`, `/etc/ssh/authorized_keys/gsstew`); root's and `amdserveradmin`'s user units | Latched host-level trigger |
+  | **P** | `p_admin_auth` | `authorized_keys` of non-service accounts (`root`, `amdserveradmin`, `/etc/ssh/authorized_keys/gsmon`, `/etc/ssh/authorized_keys/gsstew`); `/etc/ssh/sshd_config.d/20-gsmon.conf` and `25-gsstew.conf` (E8 rev 0.13); root's and `amdserveradmin`'s user units | Latched host-level trigger |
   | **P** | `p_amdgpu_mod` | `/usr/lib/modules/*/updates/` (patched `amdgpu` module; canonical path on Fedora 45) | Latched host-level trigger |
   | **P** | `p_perms` | Explicit metadata-only (owner/group/mode, no contents read) checks on `/etc/gstories/secrets/`, and `/etc/gatehouse/secrets/` and `/etc/gatehouse/tls/` when present (Note 3: `authorized_keys/{gsmon,gsstew}` are already covered with owner+mode in `p_admin_auth`; nothing under `/var/lib/{st,spm,llm,stfront}`) | Latched host-level trigger |
   | **U** | `u_systemd` | Rest of `/etc/systemd/` (excluding `p_units`) | `update_drift` alert while `update.unreviewed == true`; latched host-level trigger (`bucket_u_mismatch_outside_update`) otherwise |
   | **U** | `u_net` | Rest of `/etc/NetworkManager/conf.d/`, `/etc/authselect/`, `/etc/nsswitch.conf` | Same as above |
-  | **U** | `u_ssh_pam` | `/etc/ssh/` (excluding `authorized_keys/{gsmon,gsstew}`), `/etc/pam.d/` | Same as above |
+  | **U** | `u_ssh_pam` | `/etc/ssh/` (excluding `authorized_keys/{gsmon,gsstew}` and `sshd_config.d/{20-gsmon,25-gsstew}.conf`), `/etc/pam.d/` | Same as above |
   | **U** | `u_accounts_sudo` | `/etc/passwd`, `/etc/group`, `/etc/subuid`, `/etc/subgid` (Note 7), `/etc/sudoers` (not `sudoers.d/`) | Same as above |
   | **U** | `u_cron` | `/etc/cron*` (excluding `/var/spool/cron/`) | Same as above |
   | **U** | `u_dnf_sysctl` | Rest of `/etc/dnf/`, `/etc/yum.repos.d/`, `/usr/share/dnf5/repos.d/`, `/etc/sysctl.d/`, rest of `/etc/ld.so.conf.d/` (excluding `llama-cpp.conf`; R2-B1) | Same as above |
   | **U** | `u_firewall` | `/etc/firewalld/`, normalized live `firewall-cmd --list-all-zones` (emitted as `/live/firewalld/<zone>` pseudo-paths), rest of `/etc/nftables/` | Same as above |
   | **S** | `s_st` | `st`'s `~/.config/systemd/user/`, `~/.config/systemd/user.control/`, `~/.local/share/systemd/user/`, `~/.config/environment.d/`, `~/.config/containers/systemd/`, `~/.ssh/{authorized_keys,rc,config,environment}`, and explicit start files (`.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.zshenv`, `.zprofile`, `.bash_logout`, `.pam_environment`) | Alert + latched `unit_actions["sillytavern"] = "stop"` (contained in place) |
   | **S** | `s_st_perms` | **Directories only** under `/var/lib/st/data/` checked against `st-lock-content.sh`'s fixed 23-RO / 7-RW folder rules; emitted as `<hash>  /check/st_perms/<rule>` where `<hash>` is `SHA256("ST_PERMS_PASS:<rule>")` or `SHA256("ST_PERMS_FAIL:<rule>")` (NOT the list of user folders or card files; R2-S6, R3-B1, R4-S1). Adding a user follows (R3-S5): hold → create → `st-lock-content.sh` → `systemctl restart gsmon-hash.service && systemctl restart gsmon-status.service` → 1 pull whose `status.generated_at` is later and `s_st_perms` matches baseline → release hold | Alert + latched `unit_actions["sillytavern"] = "stop"` |
-  | **S** | `s_spm` | Same explicit user-unit/env/ssh/start paths for `spm`, plus `~/.config/containers/*.conf` (Note 8) and `spm-postgres` Quadlet (NEVER `.local/share/containers/`) | Alert + latched `"stop"` for `spm-proxy`, `spm-engine`, `spm-postgres` |
+  | **S** | `s_spm` | Same explicit user-unit/env/ssh/start paths for `spm`, plus `~/.config/containers/*.conf` (Note 8) and `spm-postgres` Quadlet (NEVER `.local/share/containers/`) | Alert + latched `"stop"` for `spm-proxy`, `spm-engine` (`spm-postgres` stays manual; M1) |
   | **S** | `s_llm` | Same explicit paths for `llm` | Alert + latched `"stop"` for `llm-chat`, `llm-embed` |
-  | **S** | `s_stfront` | Same explicit paths for `stfront` | Alert + latched `"stop"` for `stfront` |
+  | **S** | `s_stfront` | Same explicit paths for `stfront` | Alert + latched `front_door = "close"` (`stfront_s_mismatch`; never `unit_actions["stfront"] = "stop"`; M1) |
 
   Chats, cards, `/var/lib/st/data/` file contents, `/var/lib/spm/logs/`,
   `/var/lib/spm/.local/share/containers/`, secret file contents, and Postgres data MUST NEVER be
@@ -498,21 +501,27 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 
 - **W-R15 (State file, latches, `unit_actions` precedence, and Royalty export):**
   - After every pull cycle (including failed SSH or stale pulls), `gs-watch` atomically writes
-    `/var/lib/gs-cells/watcher-state/state.json` (`gs-watch:gs-steward 0640` inside setgid `2750`
-    dir) per the frozen `nobility/CONTRACT_state_file.md`, enforcing:
+    `/var/lib/gs-cells/watcher-state/state.json` (explicitly `chmod 0640` on the temp file before
+    rename inside the `gs-watch:gs-steward 2750` setgid dir; M2) per the frozen
+    `nobility/CONTRACT_state_file.md`, enforcing:
     1. **Host-level trigger latch:** any armed host-level trigger outside a valid Interface 4 hold
        and outside the `update_active` exemptions (W-R8) latches `front_door = "close"` with one
        compact lowercase `latch_id` per `(reason, category)`
        (`fd:<epoch_s>:<reason>:<category_or_none>`) in `/var/lib/gs-watch/data/latches.json` until
-       cleared via `/var/lib/gs-watch/control/unlatch.json`.
+       cleared via `/var/lib/gs-watch/control/unlatch.json` (and `/var/lib/gs-front/closed` cleared
+       on AMDServer by the owner; M3).
     2. **Bucket-S stop latch:** Bucket-S mismatches (including `s_st_perms` and child failure
-       markers) latch `unit_actions[u] = "stop"` (`stop:<unit>:<epoch_s>:<category>`) until cleared
-       via Interface 3 or Interface 4.
+       markers) latch `unit_actions[u] = "stop"` (`stop:<unit>:<epoch_s>:<category>`) for listed
+       units (`sillytavern`, `spm-proxy`, `spm-engine`, `llm-chat`, `llm-embed`; NEVER
+       `spm-postgres` or `stfront`, M1; `s_stfront` latches `front_door = "close"` with
+       `stfront_s_mismatch`) until cleared via Interface 3 or Interface 4.
     3. **`unit_actions` precedence:** zero `"restart"` actions while `front_door == "close"`,
        `egress_rules_active == false`, a valid hold is active, or on a failed/stale pull; `"stop"`
        overrides `"restart"`; zero `"restart"` for `"llm-chat"` while `heat_guard.tripped == true`;
-       otherwise emit `"restart"` ONLY when a listed stack unit reports `"failed"` or `"inactive"`
-       on **two consecutive fresh, valid pulls**.
+       zero `"restart"` for `"stfront"` while `front_closed == true` (M3); otherwise emit
+       `"restart"` ONLY when one of the 6 listed stack units (`stfront`, `sillytavern`,
+       `spm-proxy`, `spm-engine`, `llm-chat`, `llm-embed`) reports `"failed"` or `"inactive"` on
+       **two consecutive fresh, valid pulls**.
   - `gs-watch` atomically writes a numbers-only copy of the latest validated status + open fixed
     alert codes + active `latch_id`s (never raw exception strings) to
     `/var/lib/gs-cells/export/latest_status.json` (`gs-watch:gs-watch 0644`, directory
@@ -637,7 +646,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 ## 6. Interfaces
 
 - **Watcher → Steward:** `/var/lib/gs-cells/watcher-state/state.json` (`nobility/CONTRACT_state_file.md`, Interface 1).
-- **Steward S1 (`gs-update`) → Watcher:** `/run/gs-update.running` and `/var/lib/gs-update/{installing,unreviewed,last-run.json}` (`nobility/CONTRACT_state_file.md`, Interface 2).
+- **Steward S1 (`gs-update`) & S2 (`gs-stop-front`) → Watcher:** `/run/gs-update.lock` (`0600`, in-place), `/run/gs-update.running`, `/var/lib/gs-update/{installing,unreviewed,last-run.json}`, and `/var/lib/gs-front/closed` (`nobility/CONTRACT_state_file.md`, Interface 2).
 - **Owner → Watcher & Steward:** Owner's baseline refresh (`nobility/CONTRACT_state_file.md`, Interface 3).
 - **Owner → Watcher:** Change-window hold & unlatch (`/var/lib/gs-watch/control/{hold,unlatch}.json`, `nobility/CONTRACT_state_file.md`, Interface 4).
 - **Watcher → Royalty / Agents:** `/var/lib/gs-cells/export/latest_status.json` (read-only numbers, fixed alert codes, active latch IDs).
@@ -681,9 +690,8 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 **Still open:**
 1. **Contract freeze:** After the steward chat reviews `nobility/CONTRACT_state_file.md` and D6 review
    passes, freeze it as v1.0 before W7 or S4 code is built.
-2. **Gatehouse drop bucket (WG / G1):** When Gatehouse deploys on AMDServer, confirm whether
-   `gh-home` and `gh-front` outbound drops count in `drop_service` (default in W-R13) or
-   `drop_other` (`gh-watcher` goes to `drop_other`).
+2. **Gatehouse drop bucket (WG / G1):** Decided (`nobility/watcher/ANSWERS.md`, 2026-12-30):
+   `gh-home` and `gh-front` count in `drop_service`; `gh-watcher` counts in `drop_other`.
 
 ## 9. Found on the live box (DNA discovery log)
 
@@ -695,6 +703,13 @@ churn in `.claude/settings.local.json` or `~/.local/bin/`):
 
 ## 10. Changelog
 
+- `0.9` (2026-12-30): Aligned with `CONTRACT_state_file.md` v0.8 (Steward review M1–M8) and E8 rev
+  0.13: removed `spm-postgres` from `unit_actions` and restricted `stfront` in `unit_actions` to
+  `"restart"` only (`s_stfront` latches `front_door = "close"`, `stfront_s_mismatch`; M1); explicit
+  `chmod 0640` before rename on `state.json` (M2); added `front_closed` to `status.json` schema and
+  suppressed `stfront` restart while `front_closed == true` (M3); added `20-gsmon.conf` and
+  `25-gsstew.conf` to `p_admin_auth` (E8 rev 0.13); added `steward_update_overdue` and
+  `containment_stfront_still_up` alerts (M7); recorded Gatehouse drop bucket decision.
 - `0.8` (2026-12-30): Folded in Claude D6 Round 5 finding R5-S1 and Notes 1–2
   (`docs/audits/watcher_spec_review_claude_r5.md`): fixed `-60 <= status.generated_at - mark <
   10800` bound + 30 s test in W-C7 (R5-S1); required `egress_rules_active == true` on hold-release

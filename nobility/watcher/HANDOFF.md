@@ -15,7 +15,12 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 
 ## Where things stand
 
-- **Increment W1 built on branch `watcher_spec_and_contract` (2026-12-30 — ready for Claude D6 code review; NO AMDServer changes made):**
+- **Contract v0.8 & SPEC v0.9 updated for Steward review M1–M8 (2026-12-30 — ready for Claude review & Steward confirmation before v1.0 freeze):**
+  - Answered all 8 mismatches (`M1`–`M8`) from `docs/audits/contract_state_file_0.7_review_steward.md` and aligned with E8 rev 0.13.
+  - `nobility/CONTRACT_state_file.md` (**v0.8**): SHA-256 `095b76703bfb13f9aac6c4d234798ea12faddb6436a5d44edc8d73a8e7455786`
+  - `nobility/watcher/SPEC.md` (**v0.9**): SHA-256 `6bbf43b8f5535ab931658e22007e83a1391482486c749d1c91918e30588ca879`
+  - **Next:** Royal chat runs Claude's review of the v0.8/v0.9 changes; steward chat confirms the fit; owner freezes v1.0.
+- **Increment W1 under Claude D6 code review at `1c48fae` (2026-12-30 — NO AMDServer changes made; uncommitted W1 working-tree edits held until review returns):**
   - Built per `nobility/watcher/ANSWERS.md` (2026-12-30 owner go) and `SPEC.md` v0.8 (W-R1, W-R2, W-R4–W-R7).
   - Offline pytest suite (`nobility/watcher/tests/test_w1.py`): **24 passed in 0.07 s** under `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python` (covers W-R5 schema & 16384 B cap, `gsmon-dump` allowlist/`16385` B oversize/argv-ignore/`O_NOFOLLOW`/FIFO, `spm-postgres` 3 s timeout & clamping, `nft` canonical rendering & 10 s retry, `_TRANSPORT=kernel` error counts, malformed `last-run.json` fail-closed, `bash -n w1_build.sh`).
   - Notes and file manifest: `nobility/watcher/W1_NOTES.md`.
