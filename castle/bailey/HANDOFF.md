@@ -90,6 +90,31 @@ can be written and reviewed before then. Deploying B1 can't start until G1 is li
 
 *(Antigravity: newest first, dated.)*
 
+- **2026-12-30 (B1 complete — clean LGTM in Round 3, reviewed commit `2068b8dc`):** Implemented all Bailey Step B1 scripts, templates, nftables patch/include, relay, and offline tests (`castle/bailey/b1/*`, `castle/bailey/tests/test_b1.py`) with all Round 5 `ANSWERS.md` items, owner constants (`MAX_INSTANCES = 4`, `SPM_MAX_TOKENS_CAP = 1024`), and 3 D6 review rounds (R1 Claude Opus `Not ready` -> R2 Hermes `LGTM with changes` -> R3 Hermes clean **`LGTM`**):
+  - **Reviewed commit:** `2068b8dc` (tip commit adds only `docs/audits/g2_bailey_b1_r3_hermes.md` and this `HANDOFF.md` entry; zero code changes since `2068b8dc`).
+  - **SHA-256 of every B1 file reviewed and to be installed (all verified with `sha256sum`):**
+    - `castle/bailey/b1/b1_build.sh`: `15bdbd0a1782cfee349e397c03eddc1e3bf53cf7e22e9fe48c10c805a0e1a97a`
+    - `castle/bailey/b1/check-egress.sh`: `b96850c6a82c6c3e475a056823212b8668cf4a9b8aa3a154a6552ab5b5af447b`
+    - `castle/bailey/b1/egress.bailey.nft`: `c17c536f4238d20906402595cfe720b64a36a31d609739a4526a8c6d2b97fe3b`
+    - `castle/bailey/b1/egress.nft.patch`: `815a9d5bf24ad0047ec33c2c9563758c174d967264f20159b799f6319def6c62`
+    - `castle/bailey/b1/inst`: `7d5b2346e536028129e3326fbc7e13e0ad193c52db69517a41b5e020dcb196b3`
+    - `castle/bailey/b1/postgres-init-role.sh`: `073108dd59cf7129cc8cc3f176f8edc7b5d54f27e06bba0f6530aa3d67bb86c6`
+    - `castle/bailey/b1/st-config.yaml`: `730c4beee1d3edbf68647860d8ad41ced57afe31b74c0a3216dafeb58834d6a6`
+    - `castle/bailey/b1/uds-relay.py`: `4d7b9d1d64524a3f9fe8b9b93d36a41d423db6633864d20d8fea5a5feeb0dfe5`
+    - `castle/bailey/b1/user-bailey.conf.tmpl`: `bd9d1bdfb44847077c18dc512ccac8b27cf8fda8726a4dfde2cae90a0f618028`
+    - `castle/bailey/tests/test_b1.py`: `439bcf3d1685d1c54a94694107d654e794084c8dde8532e409101e62b8a90afe`
+  - **Test command & result:**
+    - `python3 -I castle/bailey/tests/test_b1.py -v` — **13/13 PASS** (refuses `euid == 0`; scratch `BAILEY_TEST_ROOT` + stubbed system tools; zero host mutations; also verifies `pasta -T,8081,-T,8082` which was tested directly against `pasta` on `aiserver` where `-T 127.0.0.1/8081` is rejected).
+    - `python3 -I castle/bailey/tests/test_b0.py -v` — **11/11 PASS** (B0 remains intact).
+  - **Review reports (all 3 rounds committed):**
+    - R1 (Claude Opus, `3a5236c`, `Not ready` — 3 blockers + 9 should-fix): `docs/audits/g2_bailey_b1_r1_claude.md` (`f49439dd4b6539cacf7c740827314a1077ff4752448acd26bae463f7add468ff`)
+    - R2 (Hermes Goldfish, `a4961d5c`, `LGTM with changes` — 0 blockers, 3 hardening items): `docs/audits/g2_bailey_b1_r2_hermes.md` (`08502da1978e401dfc131a2b618d78600b61e24754509038d849ad79f75de06e`)
+    - R3 (Hermes Goldfish, `2068b8dc`, clean **`LGTM`**): `docs/audits/g2_bailey_b1_r3_hermes.md` (`373952d297c54696e493ecf1554e7f51732c802e06ec58c5a1fcd34c23571b73`)
+  - **Notes for Royal chat inspection:**
+    - **Confirm Round 1 item 5 (`stop`/`delete` `front.json` behavior):** On `create`/`start`, if `gatehouse-front.service` fails the stability poll, `inst` restores the prior `front.json` and recovers with `reset-failed` + `restart`. On `stop`/`delete`, per Claude R1 item 5, `inst` **keeps the reduced `front.json`** (rather than restoring the removed user's route to a freed port), retries `reset-failed` + `restart`, still stops/deletes the instance, and exits non-zero if `front` or any step failed. Confirm this refinement over the earlier `ANSWERS.md` wording.
+    - **Pre-deploy / rehearsal caveats:** (1) `b1_build.sh rollback` while Bailey users exist is expected to fail-closed on `user@<uid>` starts (sets are gone with the restored `egress.nft`) and exit non-zero with warnings while still restoring `tailscaled`, stack, and Gatehouse; (2) verify pinned Quadlet handles spaces in unquoted `Volume=` lines (e.g. `User Avatars`) during B1/B3 rehearsal.
+  - **Next:** B0 (`a9a70ea` / `e4fbb4c`) and B1 (`2068b8dc`) are both complete and clean on `bailey_initial_review`. Stopped and returning to Royalty for inspection and owner's go.
+
 - **2026-12-30 (B0 complete — Claude D6 Round 4 code/hashes ready, reviewed commit `a9a70ea`):** Built and exported all three pinned Bailey OCI images on `aiserver` (`~/staging/amdserver-bailey-b0/`), seeded the 160-file curated library from the verified SillyTavern `1.20.2` archive, and completed 4 Claude Opus D6 review rounds (`docs/audits/g2_bailey_b0_r{1,2,3,4}_claude.md`; Round 4 confirmed zero blockers, code and all 7 hashes ready, no Round 5 needed after updating the rehearsal order below):
   - **Base & source pins (E-D8, Q1, Q6):**
     - `SillyTavern-1.20.2-built-node26.tar.gz`: SHA-256 `b0dbb9594e549987bd5fbdb8f4b78dc36a0f150a20770f77f657e727f5ded3c0`
