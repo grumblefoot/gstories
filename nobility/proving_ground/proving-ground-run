@@ -1,0 +1,62 @@
+#!/usr/bin/bash
+# proving-ground.service ExecStart/ExecStop (installed as /usr/local/libexec/proving-ground/run, root-owned).
+# Runs as gs-proving. Starts passt in the foreground as a child, then qemu in the foreground; systemd
+# tracks both (KillMode=control-group). Settings come from /var/lib/proving-ground/vm.env, integers only.
+set -euo pipefail
+
+readonly BASE=/var/lib/proving-ground
+readonly VM_DIR="$BASE/vm"
+readonly DISK="$VM_DIR/disk.qcow2" SEED="$VM_DIR/seed.img"
+readonly RUN_DIR=/run/proving-ground
+readonly PASST_SOCK="$RUN_DIR/passt.sock" MON_SOCK="$RUN_DIR/monitor.sock" CONSOLE_LOG="$VM_DIR/console.log"
+# Public resolvers handed to the guest: the host's own resolvers may sit on loopback or the tailnet,
+# which this unit's address rules (rightly) don't let the guest reach.
+readonly DNS1=9.9.9.9 DNS2=149.112.112.112
+
+die() { echo "proving-ground-run: $*" >&2; exit 1; }
+
+if [[ "${1:-}" == stop ]]; then
+    # Graceful power-off; systemd kills what is left after TimeoutStopSec.
+    python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(sys.argv[1]); s.sendall(b"system_powerdown\n")' "$MON_SOCK" 2>/dev/null || true
+    for _ in $(seq 80); do
+        [[ -n "${MAINPID:-}" ]] && ! kill -0 "$MAINPID" 2>/dev/null && exit 0
+        sleep 1
+    done
+    exit 0
+fi
+
+MEM_MB=6144 CPUS=4 SSH_PORT=2222
+if [[ -f "$BASE/vm.env" ]]; then
+    while IFS='=' read -r k v; do
+        [[ -z "$k" || "$k" == \#* ]] && continue
+        [[ "$v" =~ ^[0-9]{1,6}$ ]] || die "vm.env: $k must be an integer"
+        case "$k" in
+            MEM_MB) MEM_MB="$v" ;; CPUS) CPUS="$v" ;; SSH_PORT) SSH_PORT="$v" ;;
+            *) die "vm.env: unknown key $k" ;;
+        esac
+    done <"$BASE/vm.env"
+fi
+(( MEM_MB >= 1024 && MEM_MB <= 8192 )) || die "MEM_MB must be 1024..8192 (unit MemoryMax=9G)"
+(( CPUS >= 1 && CPUS <= 8 )) || die "CPUS must be 1..8"
+(( SSH_PORT >= 1024 && SSH_PORT <= 65535 )) || die "SSH_PORT must be 1024..65535"
+[[ -f "$DISK" && ! -L "$DISK" && -f "$SEED" && ! -L "$SEED" ]] || die "no VM disk/seed (run: proving-ground create)"
+
+QEMU=""
+for b in /usr/bin/qemu-kvm /usr/bin/qemu-system-x86_64 /usr/libexec/qemu-kvm; do [[ -x "$b" ]] && { QEMU="$b"; break; }; done
+[[ -n "$QEMU" ]] || die "no qemu emulator installed"
+
+rm -f -- "$PASST_SOCK" "$MON_SOCK"
+# --no-map-gw: the guest can't reach aiserver's 127.0.0.1 services via the gateway address.
+# -t: the only host listener is SSH on 127.0.0.1:<port>. -u none: no UDP forwards.
+passt --foreground --quiet -4 --no-map-gw --socket "$PASST_SOCK" -D "$DNS1" -D "$DNS2" \
+    -t "127.0.0.1/${SSH_PORT}:22" -u none &
+passt_pid=$!
+trap 'kill "$passt_pid" 2>/dev/null || true' EXIT
+for _ in $(seq 50); do [[ -S "$PASST_SOCK" ]] && break; sleep 0.1; done
+[[ -S "$PASST_SOCK" ]] || die "passt did not start"
+
+"$QEMU" -name proving-ground -machine q35,accel=kvm -cpu host -smp "$CPUS" -m "$MEM_MB" \
+    -drive "file=$DISK,if=virtio,format=qcow2" \
+    -drive "file=$SEED,if=virtio,format=raw,readonly=on" \
+    -netdev "stream,id=n0,server=off,addr.type=unix,addr.path=$PASST_SOCK" -device virtio-net-pci,netdev=n0 \
+    -display none -serial "file:$CONSOLE_LOG" -monitor "unix:$MON_SOCK,server=on,wait=off"

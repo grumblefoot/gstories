@@ -1,0 +1,52 @@
+# Proving Ground: rehearsal VM for AMDServer deploys (aiserver). Installed by pg_host_setup.sh.
+# Runs qemu + passt as the dedicated gs-proving account. The guest's traffic leaves through passt,
+# so the address rules below fence the guest: localhost (SSH forward on 127.0.0.1:2222) allowed; the
+# tailnet, LAN, link-local, ULA and multicast denied; public addresses allowed (package installs).
+# osmon may start/stop/restart this unit only (polkit rule 50-proving-ground.rules).
+[Unit]
+Description=gstories Proving Ground (rehearsal VM) (disposable Fedora guest)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gs-proving
+Group=gs-proving
+UMask=0007
+# Control sockets (qemu monitor, passt) live here, 0700: the operator group can't reach them.
+RuntimeDirectory=proving-ground
+RuntimeDirectoryMode=0700
+ExecStart=/usr/local/libexec/proving-ground/run
+ExecStop=/usr/local/libexec/proving-ground/run stop
+TimeoutStopSec=90
+KillMode=control-group
+Restart=no
+
+IPAddressAllow=localhost
+IPAddressDeny=100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 0.0.0.0/8 224.0.0.0/4 240.0.0.0/4
+# IPv4 only (passt -4): all IPv6 except ::1 (allowed above as localhost) is denied.
+IPAddressDeny=::/0
+
+MemoryMax=9G
+TasksMax=256
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/proving-ground
+ProtectHome=yes
+PrivateTmp=yes
+DevicePolicy=closed
+DeviceAllow=/dev/kvm rw
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=no
+LockPersonality=yes
+RestrictRealtime=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+# Not enabled at boot: started on demand.

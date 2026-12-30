@@ -7,6 +7,10 @@ box, then, regrown from this repo, on the rebuilt one. Each is built in its **ow
 2026-12-29) from its hand-off: [watcher/HANDOFF.md](watcher/HANDOFF.md) and
 [steward/HANDOFF.md](steward/HANDOFF.md). Both chats read this file first.
 
+**Proving Ground** (owner, 2026-12-30): a third cell, on aiserver only. It runs a disposable Fedora VM,
+fenced off from the tailnet and LAN, where AMDServer deploys and the rebuild are rehearsed as root before
+they touch the real box. Hand-off: [proving_ground/HANDOFF.md](proving_ground/HANDOFF.md).
+
 *Moved 2026-12-30 (owner): this folder was `cells/`. Paths in older audit records still say `cells/`.*
 
 ## When: on today's AMDServer, before the wipe (owner, 2026-12-29)
