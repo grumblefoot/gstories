@@ -115,12 +115,18 @@ Each chat reads the other's hand-off.
 ## Rules for both chats
 
 - **Spec first, then code, each step on the owner's go.** Write `cells/<cell>/SPEC.md`, get one review
-  (plan D, D6: the security architect's brief in `.claude/agents/security-architect.md`, or Gemini via
-  `agy-goldfish`), then the owner's go to build. Build in small increments, each reviewed once; before
+  (plan D, D6) **from a different model family than the builder**. If Antigravity (Gemini) builds, the
+  review is Claude's, using the security architect's brief in `.claude/agents/security-architect.md`,
+  run by the owner or the royal chat. If a Claude chat builds, the review is Gemini's via
+  `agy-goldfish`, then the owner's go to build. Build in small increments, each reviewed once; before
   go-live, two reviewers, one not Claude. A review that isn't a clean LGTM goes back to the owner.
   Record each build with `docs/specs/templates/expression_record.md`.
 - **The chat holds no credentials and never logs in to AMDServer.** Since B1a (2026-12-29) only the
-  owner's Titan keys reach AMDServer, through a window the owner opens. Code and scripts are written into
+  owner's Titan keys reach AMDServer, through a window the owner opens. Build chats run as `osmon`, and
+  so does that window's connection socket. So **never run `ssh amdserver`** (or anything that uses
+  `~/.ssh/cm/`), even when a window happens to be open: windows are for the royal chat's deployments.
+- **Never read or edit `.env` files**, or other secrets files, on aiserver. Claude Code's managed
+  settings enforce this for Claude only. Every other agent keeps it by this rule. Code and scripts are written into
   this repo. **AMDServer changes are deployed by the royal chat** (deployment and controls, E8), one agent
   on AMDServer at a time, with a status entry in `amdserver/AGENT.md` and its live copy. **Root on
   aiserver** goes through the owner's root route (script copied to `/root/run/`, hashed, run from
