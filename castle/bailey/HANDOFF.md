@@ -64,7 +64,7 @@ Also read:
   Record each image's versions and hashes in this doc.
 - **Content:** never read card, world or chat content. Copy, count and hash only (`AGENTS.md`, E-D4).
 - **Review follows `AGENTS.md`, "Build-chat flow".** Loop with a fresh `claude-goldfish`
-  (`--agent security-architect` for security work) until a clean LGTM, then return here with the
+  (for security work, its brief applies `docs/reviewers/security-architect.md`) until a clean LGTM, then return here with the
   reviewed commit, hashes, test result and reports. Don't review your own work with `agy-goldfish`.
   A step is done when the royal chat's inspection passes and the owner gives the go.
 - **Commits:** `jj commit <explicit paths> -m ...`, never the whole working copy
