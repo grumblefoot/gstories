@@ -1,8 +1,9 @@
 # Watcher cell spec (`gs-watch` / `gsmon`)
 
-Version 0.2 (draft), 2026-12-29 (incorporates initial Carbon pre-review fixes F1–F12 and N1–N4).
-Needs formal D6 review (Claude, using `.claude/agents/security-architect.md`) and the owner's go
-before any code is built. Format and wording rules: `docs/specs/README.md`.
+Version 0.3 (draft), 2026-12-29 (incorporates owner decisions on §8 items 1–6 and initial Carbon
+pre-review fixes F1–F12, N1–N4). Needs formal D6 review (Claude, using
+`.claude/agents/security-architect.md`) and the owner's go before any code is built. Format and
+wording rules: `docs/specs/README.md`.
 
 ## 1. Purpose and boundary
 
@@ -89,14 +90,15 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - on aiserver: `/usr/local/lib/gs-watch/` (`root:root 0755`, files `0644`, entrypoints `0755`) as
     the interim path until B1 steps 4–5 replace it with the root-owned export;
   - on AMDServer: `/usr/local/bin/gsmon-dump`, `/usr/local/sbin/gsmon-status`,
-    `/usr/local/sbin/gsmon-hash`, `/usr/local/sbin/gs-heat-guard`, `/usr/local/sbin/gsmon-gh-sync`
+    `/usr/local/sbin/gsmon-hash`, `/usr/local/sbin/gs-heat-guard`
     (`root:root 0755`, SELinux `bin_t`).
   Watcher code MUST NEVER execute from `gs-watch`'s home directory or `osmon`'s tree.
 
 - **W-R2 (AMDServer `gsmon` account and SSH confinement):**
-  - `gsmon` (UID 983, created in H1) MUST have no `sudo` entry, no `systemd-journal` group, no
-    supplemental groups, and no outbound or loopback network access (H1 rule 2, jumping to
-    `drop_other` in W6).
+  - `gsmon` (UID 983, created in H1) MUST have no `sudo` entry, no `systemd-journal` group, and no
+    outbound or loopback network access (H1 rule 2, jumping to `drop_other` in W6). It has no
+    supplemental groups except a single owner-approved read-only group (`gh-watcher`, added at WG;
+    see W-R18) for `/var/lib/gatehouse/watcher/output.jsonl`.
   - Its password hash field MUST be `*` (not `!!`, which blocks key logins on Fedora).
   - Both its login shell and `Match User gsmon` `ForceCommand` MUST be `/usr/local/bin/gsmon-dump`.
   - `/etc/ssh/sshd_config.d/20-gsmon.conf` (`root:root 0600`) MUST place global
@@ -200,13 +202,13 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
      8 MiB for hash categories; `65536` bytes for `update_packages`).
   3. `gh-tail <from_seq>` (added in WG) — where `<from_seq>` matches `^[0-9]{1,9}$`, interpreted
      strictly as **1-based newline count to skip** (zero JSON parsing in `gsmon-dump`). Emits
-     complete `\n`-terminated lines from `/var/lib/gsmon/gh-output.jsonl` up to `1000` lines and
-     `1048576` bytes per call. If a line exceeds `4096` bytes (`MAX_LINE_BYTES`), emits its first
-     `4097` bytes + `\n` and stops; if the file has fewer than `from_seq` lines (remote
+     complete `\n`-terminated lines from `/var/lib/gatehouse/watcher/output.jsonl` up to `1000`
+     lines and `1048576` bytes per call. If a line exceeds `4096` bytes (`MAX_LINE_BYTES`), emits
+     its first `4097` bytes + `\n` and stops; if the file has fewer than `from_seq` lines (remote
      truncation), emits `TRUNCATED\n` so `WatcherCollector` deterministically raises
      `copy_tampered`.
-  4. `diag <report_name>` (added in W9 ONLY if approved by owner) — fixed allowlist separate from
-     `detail`, capped at `16384` bytes.
+  4. `diag <report_name>` (deferred — W9 not in current build) — if built later, fixed allowlist
+     separate from `detail`, capped at `16384` bytes.
   Any other input MUST produce zero stdout/stderr bytes and exit non-zero. All files MUST be opened
   with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` and verified `S_ISREG`.
 
@@ -258,8 +260,8 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - Expose `<aiserver_tailnet_ip>:2586` exclusively via `systemd-socket-proxyd` (`FreeBind=yes`,
     forwarding to `127.0.0.1:2586`) so `ss -tlnp` binds ONLY `127.0.0.1:2586` and
     `<tailnet_ip>:2586`, and local publishing works even during `tailscaled` restarts. Opening
-    `2586/tcp` on the `tailnet` firewalld zone and the phone tailnet grant require owner OK before
-    W3.
+    `2586/tcp` on the `tailnet` firewalld zone and the phone tailnet grant are approved by the owner
+    (2026-12-29) for W3.
   - Two tokens, never in git: publish token in `/etc/gs-watch/ntfy-pub.token` (`root:gs-watch 0440`)
     and read token on the owner's phone only.
   - Every alert MUST use fixed event codes and bounded numbers only (never free text, paths, or
@@ -271,7 +273,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       send `RESOLVED: <code>` once when cleared.
     - Counter-jump alerts (`drop_other`, `drop_service`, `forward`, `kernel_errors`): send once per
       pull cycle where delta > 0 (or non-zero after reboot).
-  - **Daily heartbeat:** Once daily at **08:00 local time** (proposed; owner confirms), send one
+  - **Daily heartbeat:** Once daily at **08:00 local time** (owner-approved, 2026-12-29), send one
     ntfy message: `HEARTBEAT: all_green last_pull_age_min=N` or `HEARTBEAT: alerts_open count=K
     codes=<comma-separated-fixed-codes>`.
 
@@ -342,14 +344,14 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     present else `Tctl` on `k10temp`), NEVER by hardcoded `hwmonN` numbers, comparing raw
     millidegrees (`> 100_000` / `> 90_000`). A missing expected sensor sets `sensors_ok = false` in
     status and raises an alert.
-  - **Decided:** GPU `junction` > **100 °C** (`100_000` m°C) for 60 consecutive seconds (12 samples)
-    MUST:
-    1. atomically write `/var/lib/gsmon/heat-trip` (`root:gsmon 0640`, JSON with `reason`, `slot`,
-       `peak_c`, `tripped_at`);
-    2. THEN stop `llm-chat@*.service`.
-  - **Proposed (owner decision #1):** GPU `mem` > **100 °C** for 60 s triggers the same trip and
-    stop; CPU > **90 °C** for 60 s atomically writes `cpu_high_60s_at` for `status.json` (alert
-    only, no stop).
+  - **Decided (owner, 2026-12-29; subject to tuning after real load-test sensor logs):**
+    - GPU `junction` > **100 °C** (`100_000` m°C) or GPU `mem` > **100 °C** (`100_000` m°C) for 60
+      consecutive seconds (12 samples) MUST:
+      1. atomically write `/var/lib/gsmon/heat-trip` (`root:gsmon 0640`, JSON with `reason`, `slot`,
+         `peak_c`, `tripped_at`);
+      2. THEN stop `llm-chat@*.service`.
+    - CPU > **90 °C** (`90_000` m°C) for 60 s atomically writes `cpu_high_60s_at` for `status.json`
+      (alert only, no stop).
   - `llm-chat@.service` MUST get `/etc/systemd/system/llm-chat@.service.d/10-heat-guard.conf` with
     `AssertPathExists=!/var/lib/gsmon/heat-trip` so it stays stopped across reboots and fails
     visibly; `llm-switch.sh` MUST check `/var/lib/gsmon/heat-trip` **at the very top** (before
@@ -407,10 +409,11 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     only by `gs-watch`.
 
 - **W-R16 (aiserver self-watch):**
-  - A daily root timer on aiserver (proposed: **04:00 local time**) hashes the watched paths and
-    atomically writes `{ "version": 1, "generated_at": "<UTC>", "categories": { <name>: <64-hex> } }`
-    to `/var/lib/gs-watch/aiserver-digests.json` (`root:gs-watch 0640`). `gs-watch` NEVER reads the
-    underlying files (so ntfy config/tokens and `/etc/sudoers` stay unreadable to `gs-watch`).
+  - A daily root timer on aiserver at **04:00 local time** (owner-approved, 2026-12-29) hashes the
+    watched paths and atomically writes `{ "version": 1, "generated_at": "<UTC>", "categories": {
+    <name>: <64-hex> } }` to `/var/lib/gs-watch/aiserver-digests.json` (`root:gs-watch 0640`).
+    `gs-watch` NEVER reads the underlying files (so ntfy config/tokens and `/etc/sudoers` stay
+    unreadable to `gs-watch`).
   - **Safe traversal of `osmon`-writable paths (F6):** Any path under `~osmon` MUST be hashed after
     dropping privileges to `osmon` (`runuser -u osmon` / `seteuid`) with `O_NONBLOCK | O_NOFOLLOW`,
     `S_ISREG` (symlinks hashed by target), a `10 MiB` per-file cap, and a hard timeout, using an
@@ -424,7 +427,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       (`/etc/polkit-1/`, `/usr/share/polkit-1/rules.d/`, `/etc/pam.d/polkit-1`) and `/etc/group`
       (incl. `empower`, `wheel`); `/etc/udev/rules.d/`, `/usr/lib/udev/rules.d/`, and the digest of
       `getfacl -p /dev/uinput`.
-    - **Proposed additions (owner decision #6):** `/usr/local/lib/gs-watch/`,
+    - **Owner-approved additions (2026-12-29):** `/usr/local/lib/gs-watch/`,
       `/usr/local/lib/gs-steward/`, `/etc/systemd/system/gs-*.{service,timer}`, and
       `/etc/pam.d/{su,sddm,sudo}`.
   - `gs-watch` alerts `aiserver_selfwatch_stale` if `generated_at` is `> 108000` s (30 h) old, and
@@ -432,10 +435,11 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     owner-refreshed via root route), sending `ALERT: aiserver_selfwatch_mismatch cat=<name>` on any
     mismatch.
 
-### Optional diagnostics (W9)
+### Optional diagnostics (W9 — deferred)
 
-- **W-R17 (Read-only named diagnostics — ONLY if owner approves):**
-  - Strictly obeys Plan E rev 0.5 section 3 conditions 1–4.
+- **W-R17 (Read-only named diagnostics — deferred, owner 2026-12-29):** Not built in this cycle;
+  revisited in a later build if `/var/lib/gs-cells/export/latest_status.json` proves insufficient.
+  If built later, it MUST obey Plan E rev 0.5 section 3 conditions 1–4:
   - `osmon`'s sole input to the watcher: `/var/lib/gs-cells/diag-req/request.json` inside
     `/var/lib/gs-cells/diag-req/` (`gs-watch:gsdiag 2770`, dedicated group `gsdiag` containing only
     `gs-watch` and `osmon`, `request.json` `0640`), completely separate from `watcher-state/`.
@@ -454,13 +458,13 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - Runs `gatehouse.watcher_collector.WatcherCollector` unmodified (imported from root-owned
     `/usr/local/lib/gatehouse` on aiserver; watcher chat MUST NOT edit `gatehouse/src/`) under
     `gs-watch`.
-  - **AMDServer handoff (owner decision #5):** Recommended: `gsmon-gh-sync` (root,
-    `StartLimitIntervalSec=0`, triggered by `systemd.path` on `/var/lib/gatehouse/watcher/output.jsonl`
-    plus a 30 s fallback timer) copies only complete `\n`-terminated lines to
-    `/var/lib/gsmon/gh-output.jsonl` (`root:gsmon 0640`). If `src_size < dst_size` or the last
-    1024-byte tail at `dst_size` mismatches, it atomically replaces `gh-output.jsonl` with the
-    `\n`-aligned source so tampering/truncation propagates cleanly while keeping `gsmon` with zero
-    extra groups.
+  - **AMDServer handoff (owner decision, 2026-12-29 — revisit later if needed):** Add `gsmon` to
+    the read-only `gh-watcher` group so `gsmon-dump`'s `gh-tail` reads
+    `/var/lib/gatehouse/watcher/output.jsonl` (`gh-watcher:gh-watcher 0640` inside `0750` folder;
+    `state.json` stays `0600`, unreadable to `gsmon`) directly, without a separate sync daemon.
+    *Noted exception:* this bends the "no extra groups for `gsmon`" pattern for simplicity; if
+    stricter separation is ever wanted, replace with a root `systemd.path` append-sync into
+    `/var/lib/gsmon/gh-output.jsonl`.
   - **Schedule & liveness (F5):** Runs in a persistent daemon (`gs-watch-gh.service`, 60 s sleep
     loop, keeping `WatcherCollector`'s monotonic `_last_heard` clock alive) calling `pull_once()`
     followed by `check_liveness()` every **60 seconds**, plus `check_prefix()` once daily
@@ -504,7 +508,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 - **Steward S1 (`gs-update`) → Watcher:** `/var/lib/gs-update/{unreviewed,last-run.json}` (`cells/CONTRACT_state_file.md`, Interface 2).
 - **Owner → Watcher & Steward:** Owner's baseline refresh (`cells/CONTRACT_state_file.md`, Interface 3).
 - **Watcher → Royalty / Agents:** `/var/lib/gs-cells/export/latest_status.json` (read-only numbers and fixed alert codes).
-- **Gatehouse (`gh-watcher`) → Watcher:** `/var/lib/gatehouse/watcher/output.jsonl` → `/var/lib/gsmon/gh-output.jsonl` → `gh-tail` → `WatcherCollector`.
+- **Gatehouse (`gh-watcher`) → Watcher:** `/var/lib/gatehouse/watcher/output.jsonl` (`0640`, `gh-watcher` group) → `gh-tail` → `WatcherCollector`.
 
 ## 7. Increments (each needs D6 review and owner's go)
 
@@ -518,30 +522,34 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 | W6 | Named drop counters (`drop_service` / `drop_other`, standalone rate-limited log rule, destination classes, `kernel_ts_rs`, `gsmon`/`gsstew` → `drop_other`), 7-day idle-counter arming week | AMDServer (`egress.nft`, bucket P) | Royal chat (coordinate `gsstew` UID with S2) | W3 |
 | W7 | State file writer (with latches + precedence) for steward; Royalty read-only export folder | aiserver | Owner | W3, frozen `CONTRACT_state_file.md` |
 | W8 | aiserver self-watch root timer (priv-dropped for `~osmon`) + digest comparison | aiserver | Owner | W3 |
-| W9 | Read-only named diagnostics (ONLY if owner approves) | Both | Both | W7 |
-| WG | Gatehouse collector: `\n`-aligned `gsmon-gh-sync` + `gh-tail` in `gsmon-dump`, persistent 60 s `WatcherCollector` daemon under `gs-watch`, daily `check_prefix()`, ntfy sink | Both | Royal chat + Owner | W3, Gatehouse G1 |
+| W9 | *(Deferred, owner 2026-12-29)* Read-only named diagnostics | Both | Both | W7 |
+| WG | Gatehouse collector: `gsmon` in `gh-watcher` read-only group + `gh-tail` in `gsmon-dump`, persistent 60 s `WatcherCollector` daemon under `gs-watch`, daily `check_prefix()`, ntfy sink | Both | Royal chat + Owner | W3, Gatehouse G1 |
 
-## 8. Open decisions for the owner
+## 8. Owner decisions (2026-12-29) and remaining open items
 
-1. **More heat limits (Settle #3):** Should GPU `mem` > 100 °C for 60 s stop `llm-chat@*.service`
-   (same as `junction`), and CPU > 90 °C for 60 s raise an alert only? *(Recommended: yes.)*
-2. **ntfy port and phone tailnet grant (Settle #4):** Approve TCP port `2586` on aiserver's tailnet
-   zone and a tailnet grant from the owner's phone to aiserver:2586? *(Recommended: yes, at W3.)*
-3. **Diagnostics option W9 (Settle #5):** Build read-only named diagnostics for Royalty, or defer
-   until W1–W8 are running? *(Recommended: defer until we see whether `latest_status.json` is
-   sufficient.)*
-4. **Daily heartbeat time (Settle #7):** Confirm `08:00` local time, or choose another time?
-   *(Recommended: `08:00`.)*
-5. **Gatehouse output handoff on AMDServer (Settle #11):** Use root `gsmon-gh-sync` (`systemd.path`
-   + 30 s fallback timer) into `/var/lib/gsmon/gh-output.jsonl` (keeps `gsmon` with zero extra
-   groups) vs. a read-only group on `/var/lib/gatehouse/watcher/output.jsonl`? *(Recommended: root
-   `gsmon-gh-sync`.)*
-6. **aiserver self-watch additions and schedule (Settle #9):** Approve daily at `04:00` local time,
-   and adding `/usr/local/lib/gs-{watch,steward}/`, `/etc/systemd/system/gs-*.{service,timer}`, and
-   `/etc/pam.d/{su,sddm,sudo}` (in addition to `~osmon/.local/bin/`, `~/.bashrc.d/`, `~/.ssh/config`,
-   and `~osmonadmin/.ssh/`) to the decided path list? *(Recommended: yes.)*
-7. **Contract freeze:** After the steward chat reviews `cells/CONTRACT_state_file.md` and D6 review
+**Decided (owner, 2026-12-29):**
+1. **More heat limits (Settle #3):** Approved — GPU `mem` > 100 °C for 60 s stops
+   `llm-chat@*.service` (same as `junction`), and CPU > 90 °C for 60 s raises an alert only. Note:
+   thresholds may be modified once real sensor data/logs under load are collected in discovery.
+2. **ntfy port and phone tailnet grant (Settle #4):** Approved — TCP port `2586` on aiserver's
+   `tailnet` zone and a tailnet grant from the owner's phone to aiserver:2586 at W3.
+3. **Diagnostics option W9 (Settle #5):** Deferred — follow up in a later build if needed.
+4. **Daily heartbeat time (Settle #7):** Approved — `08:00` local time.
+5. **Gatehouse output handoff on AMDServer (Settle #11):** Approved simpler option for now — add
+   `gsmon` to read-only group `gh-watcher` for `/var/lib/gatehouse/watcher/output.jsonl` (`0640`;
+   `state.json` stays `0600`). Noted so it can be revisited later and replaced with root
+   append-sync if desired.
+6. **aiserver self-watch additions and schedule (Settle #9):** Approved — daily at `04:00` local
+   time, including `/usr/local/lib/gs-{watch,steward}/`, `/etc/systemd/system/gs-*.{service,timer}`,
+   `/etc/pam.d/{su,sddm,sudo}`, `~osmon/.local/bin/`, `~/.bashrc.d/`, `~/.ssh/config`, and
+   `~osmonadmin/.ssh/`.
+
+**Still open:**
+1. **Contract freeze:** After the steward chat reviews `cells/CONTRACT_state_file.md` and D6 review
    passes, freeze it as v1.0 before W7 or S4 code is built.
+2. **Gatehouse drop bucket (WG / G1):** When Gatehouse deploys on AMDServer, confirm whether
+   `gh-home` and `gh-front` outbound drops count in `drop_service` (default in W-R13) or
+   `drop_other` (`gh-watcher` goes to `drop_other`).
 
 ## 9. Found on the live box (DNA discovery log)
 
@@ -552,6 +560,10 @@ from this repo alone:
 
 ## 10. Changelog
 
+- `0.3` (2026-12-29): Recorded owner decisions on §8 items 1–6 (heat limits approved with load-test
+  tuning note; ntfy port 2586 + phone grant approved; W9 diagnostics deferred; 08:00 heartbeat
+  approved; WG uses simpler read-only `gh-watcher` group for `output.jsonl` with revisit note;
+  04:00 aiserver self-watch and extra paths approved). Ready for formal D6 review.
 - `0.2` (2026-12-29): Folded in initial Carbon pre-review findings (F1–F12, N1–N4): latched
   host-level triggers and Bucket-S stops + `unit_actions` precedence; standalone rate-limited
   logging and named counters in W6 `egress.nft`; symlink-safe hashing, `%`-encoded `detail` paths,
