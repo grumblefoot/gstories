@@ -1,6 +1,6 @@
 # Plan E7b, step G1: Gatehouse on AMDServer, owner only
 
-DRAFT 0.3, 2026-12-29. Brings Gatehouse's `home`, `front` and watcher up on AMDServer, reachable on the
+DRAFT 0.4, 2026-12-30. Brings Gatehouse's `home`, `front` and watcher up on AMDServer, reachable on the
 tailnet only, with the owner as its only user. It follows:
 - plan E7b (`08_plan_E7b_home_gate_v1.0.md`), step G1 and section 3.6;
 - the whole-system security review (`docs/audits/gatehouse_system_review_security.md`), whose findings
@@ -8,7 +8,7 @@ tailnet only, with the owner as its only user. It follows:
 
 0.2 answers Gemini's round 1 (`docs/audits/g1_deploy_0.1_review_gemini.md`, Not ready, findings 1–7);
 0.3 applies round 2 (`g1_deploy_0.2_review_gemini.md`, LGTM with changes: the stack is started again
-after the rules restart, and the candidate rules are checked first). Map in section 6. Not built; needs a review (plan D, D6) and the owner's go. Each port or grant change
+after the rules restart, and the candidate rules are checked first). 0.4 (owner, 2026-12-30): the installer is copied to a root-owned path, then hashed and run from there (Claude's slice 9 review). Map in section 6. Not built; needs a review (plan D, D6) and the owner's go. Each port or grant change
 needs the owner's OK, as noted.
 
 ## 1. Before it starts
@@ -55,10 +55,15 @@ time. Each step is written as a reviewed script with `apply`, `check` and `rollb
   every hash written inside it.
 - Install exactly those wheels into a fresh venv and run the full test suite against them.
 - Commit the generated installer. Record its SHA-256 from the reviewer's own output.
-- Copy the staging folder to AMDServer (`~/staging-gh/`) and check the installer's hash there.
+- Copy the staging folder to AMDServer (`~/staging-gh/`).
 
 **D1. Install** (as root, in the window).
-- Run the installer from `~/staging-gh/` after its hash check. It creates:
+- Copy the installer out of the staging folder to a root-owned path first
+  (`install -o root -g root -m 0700 ~/staging-gh/gatehouse-install.sh /root/run/gatehouse-install.sh`),
+  then check **that copy's** SHA-256 against the reviewer's own output, and run that copy. The admin
+  account can write `~/staging-gh/`, so hashing and running from there would let a swap between the
+  check and the run slip past the manifests embedded in the installer (slice 9 review, R1–R3). The
+  installer then checks every staged file against those embedded hashes. It creates:
   - the accounts `gh-home`, `gh-front` and `gh-watcher` (D2's rules name them, and nft refuses names
     that don't exist yet);
   - the code, the records and the units.

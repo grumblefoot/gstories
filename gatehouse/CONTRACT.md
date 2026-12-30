@@ -1,5 +1,5 @@
 # Gatehouse contract between `home` and `front`
-Version 1.1 (draft), 2026-12-29. Draft pending cross-family review and owner freeze (section 12). `SPEC.md` governs; this file fills it in. "MUST" marks what a program has to do. Sample messages are in `contract/examples.json`. There, headers are lists of name and value, bodies are exact strings, `route` is a route id, and the protective headers (4.4) and `Connection: close` are left out.
+Version 1.1, 2026-12-29. **Frozen by the owner 2026-12-30** after cross-family review (Claude, slice 9 R1–R3, `VERDICT: LGTM`). `SPEC.md` governs; this file fills it in. "MUST" marks what a program has to do. Sample messages are in `contract/examples.json`. There, headers are lists of name and value, bodies are exact strings, `route` is a route id, and the protective headers (4.4) and `Connection: close` are left out.
 
 | Word | Meaning |
 |---|---|
@@ -497,5 +497,5 @@ Source: `SPEC`, `brief` (the slice 0 brief), `stfront` (today's `front`), or `co
 | GH-R31 | 3.5, 5.2, 5.3 | 4 |
 ## 12. Changes
 - 1.0 (2026-12-28): first version, from the slice 0 brief and SPEC 0.6. Frozen by the owner after D6 review (`VERDICT: LGTM`).
-- 1.1 (draft, 2026-12-29): whole-system security review fixes (slice 9): `front` parses the full Google OAuth `Location` URL on `/auth/start` against `google_client_id`, `<home origin>/auth/callback`, `scope=openid email profile`, and exact parameters (2.3); overall 30 s head+body deadline on home and confirm site ports and per-source connection cap of 8 with one exempt source (3.1, 9); separate confirm-site request token per session, never returned by `GET /api/session` (3.3, 3.4, 4.2); `google_id_recorded` promoted to a `single` alert (7). Stays a draft until frozen by the owner after cross-family review.
+- 1.1 (2026-12-29, frozen by the owner 2026-12-30 after Claude's slice 9 review R1–R3, `VERDICT: LGTM`): whole-system security review fixes (slice 9): `front` parses the full Google OAuth `Location` URL on `/auth/start` against `google_client_id`, `<home origin>/auth/callback`, `scope=openid email profile`, and exact parameters (2.3); overall 30 s head+body deadline on home and confirm site ports and per-source connection cap of 8 with one exempt source (3.1, 9); separate confirm-site request token per session, never returned by `GET /api/session` (3.3, 3.4, 4.2); `google_id_recorded` promoted to a `single` alert (7).
 - Any change needs a new version and a review.
