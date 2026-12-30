@@ -14,7 +14,9 @@ exec 9>/run/gs-update.lock
 flock -n 9 || { log "another run is active; refused"; exit 75; }
 systemctl is-active --quiet egress-rules.service || { log "egress-rules not active; refused"; exit 1; }
 
-REPO=(--repo=fedora --repo=updates --setopt=pkg_gpgcheck=1)
+# install_weak_deps=False: a weak dependency must not bring back what H1 removed (cockpit-packagekit,
+# found 2026-12-29 when the cockpit upgrade pulled it in).
+REPO=(--repo=fedora --repo=updates --setopt=pkg_gpgcheck=1 --setopt=install_weak_deps=False)
 cleanup() { systemctl kill -s SIGKILL gs-update-dl.service >/dev/null 2>&1 || true; }
 trap cleanup EXIT INT TERM HUP
 
