@@ -288,8 +288,15 @@ def load_instances(paths: Paths) -> list[dict[str, Any]]:
     for row in rows:
         if not isinstance(row, dict) or not USER_ID_RE.fullmatch(str(row.get("user_id", ""))):
             raise InstError("malformed row in instances.json")
-        if row.get("state") not in VALID_STATES:
-            raise InstError(f"invalid state in instances.json: {row.get('state')!r}")
+        state = row.get("state")
+        if state not in VALID_STATES:
+            raise InstError(f"invalid state in instances.json: {state!r}")
+        uid_val = row.get("uid")
+        if state in ("active", "stopped"):
+            if not isinstance(uid_val, int) or isinstance(uid_val, bool) or uid_val <= 0:
+                raise InstError(f"malformed uid for {state} row {row.get('user_id')!r}")
+        elif uid_val is not None and (not isinstance(uid_val, int) or isinstance(uid_val, bool) or uid_val <= 0):
+            raise InstError(f"malformed uid for row {row.get('user_id')!r}")
     return rows
 
 
@@ -1029,7 +1036,11 @@ def _delete_unlocked(paths: Paths, u_id: str) -> list[str]:
         uid = passwd_map[acct]
 
     uid_owner = next((name for name, u in passwd_map.items() if u == uid), None) if uid is not None else None
-    uid_safe = uid is not None and (uid_owner is None or uid_owner == acct)
+    uid_held_by_other_row = (
+        uid is not None
+        and any(r["user_id"] != u_id and r.get("uid") == uid for r in rows)
+    )
+    uid_safe = uid is not None and (uid_owner is None or uid_owner == acct) and not uid_held_by_other_row
 
     if uid is not None and not uid_safe:
         log_event(paths, "delete_uid_reused_skip", user_id=u_id, uid=uid)
@@ -1048,7 +1059,10 @@ def _delete_unlocked(paths: Paths, u_id: str) -> list[str]:
         # 3. Remove drop-in + daemon-reload.
         dropin_dir = paths.systemd_dir / f"user@{uid}.service.d"
         if dropin_dir.exists() and not dropin_dir.is_symlink():
-            shutil.rmtree(dropin_dir)
+            try:
+                shutil.rmtree(dropin_dir)
+            except OSError:
+                errors.append("remove_dropin_failed")
         run_cmd(["systemctl", "daemon-reload"], check=False, timeout=cmd_to)
 
         # 4a. Remove uid from live bailey_uids set.

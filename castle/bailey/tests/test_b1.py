@@ -688,7 +688,13 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             st["fail_systemd_run_match"] = ""
             fx["state"].write_text(json.dumps(st))
 
-            # 3. Create refuses a UID already recorded on another row (B1 R1-12)
+            # 3. Create refuses a UID already recorded on another row (B1 R1-12 & R2-3)
+            #    and cleanup MUST NOT touch the other row's drop-in or journal!
+            existing_dropin = root / "etc/systemd/system/user@2099.service.d/bailey.conf"
+            existing_dropin.parent.mkdir(parents=True, exist_ok=True)
+            existing_dropin.write_text("keep-2099\n")
+            existing_journal = root / "var/log/journal/machine1/user-2099.journal"
+            existing_journal.write_bytes(b"keep-2099")
             (root / "etc/bailey/instances.json").write_text(
                 json.dumps(
                     {
@@ -713,9 +719,34 @@ def save_st(s): STATE_P.write_text(json.dumps(s))
             res = self._run_inst(fx, "create", "u_22222222")
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("already recorded on another row", res.stderr)
-            # Cleanup removed failed u_22222222 row and kept u_11111111 intact
+            # Cleanup removed failed u_22222222 row and kept u_11111111 + its drop-in/journal intact
+            self.assertTrue(existing_dropin.exists())
+            self.assertTrue(existing_journal.exists())
             rows = json.loads((root / "etc/bailey/instances.json").read_text())["instances"]
             self.assertEqual([r["user_id"] for r in rows], ["u_11111111"])
+
+            # 4. Malformed active row with uid=None is rejected cleanly by load_instances (B1 R2-2)
+            (root / "etc/bailey/instances.json").write_text(
+                json.dumps(
+                    {
+                        "instances": [
+                            {
+                                "user_id": "u_11111111",
+                                "slot": 1,
+                                "uid": None,
+                                "p_st": 18001,
+                                "p_sp": 19001,
+                                "mode": "full",
+                                "state": "active",
+                                "created_at": "2026-12-30T00:00:00Z",
+                            }
+                        ]
+                    }
+                )
+            )
+            res_bad_uid = self._run_inst(fx, "stop", "u_11111111")
+            self.assertNotEqual(res_bad_uid.returncode, 0)
+            self.assertIn("malformed uid", res_bad_uid.stderr)
 
     def test_nft_c_both_failure_paths_and_delete_after_rollback(self) -> None:
         with tempfile.TemporaryDirectory() as td:
