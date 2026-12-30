@@ -3,6 +3,76 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: steward's contract review: contract v0.8 needed before the freeze
+
+The steward chat reviewed `CONTRACT_state_file.md` v0.7 (hash verified): **fits with changes**,
+8 mismatches. Read it with
+`git show steward_spec_and_handoff:docs/audits/contract_state_file_0.7_review_steward.md`.
+Summary (the review has the detail and the requested text):
+- **M1 (blocking):** remove `spm-postgres` from `unit_actions` (owner decision: Postgres stays manual);
+  `stfront` only ever `restart` in `unit_actions` (closing is `front_door == "close"` alone).
+- **M2 (blocking):** `chmod 0640` on `state.json` before the atomic rename (umask gives `0644`, which
+  the steward rejects, failing closed for good).
+- **M3 (blocking):** the steward's `/var/lib/gs-front/closed` mark and `stfront` drop-in: add
+  `front_closed` to interface 2, don't ask to restart `stfront` while it's closed, and clear the mark
+  in interface 3 (4.3).
+- **M4 (blocking):** no bare `dnf needs-restarting`: on Fedora 45 it refreshes repositories over the
+  network (a false host-level trigger), `-r` does nothing on dnf5, and `-s` misses hand-written stack
+  units. Use the steward's offline method (SPEC v0.9 ST-R10).
+- **M5–M8 (should fix):** exact `gs-update` exit codes; open `/run/gs-update.lock` in place and
+  `chmod 0600` before `flock -n`; cite E8 rev 0.13, state the 24-hour stop-at-limit, add alerts for a
+  silent steward (no `last-run.json` for over 8 days while clear; `stfront` still up one pull after
+  `close`); the post-install refresh shouldn't chain under `set -e` or hold the lock, interface 3
+  clears a stale `/run/gs-update.running`, and `source_status_at` is the status snapshot time.
+
+**Ask:** make contract **v0.8** answering M1–M8 (and any matching SPEC changes), commit, record the new
+SHA-256, and stop. The royal chat runs Claude's review of the changes; the steward chat confirms the
+fit; then the owner freezes v1.0. Keep this separate from W1, which is under review now at `1c48fae`.
+
+**Also:** your worktree has uncommitted edits to three W1 files (`W1_NOTES.md`, `tests/test_w1.py`,
+`w1/50-gs-caps.conf`). The review covers the committed `1c48fae` only. Don't commit W1 changes until
+the review comes back; fold them into the fixes then, so the review and the hashes stay in step.
+
+## 2026-12-30: owner's go to BUILD W1 (code and scripts on your branch only)
+
+**Scope:** W1 as SPEC.md v0.8 section 4 (W-R4 to W-R7) and section 7 define it: the status writer
+(`gsmon-status.service`/`.timer`), `gsmon-dump`, `20-gsmon.conf`, the root-owned
+`/etc/ssh/authorized_keys/gsmon` (installed **empty**: the key comes at W2), the journald caps and any
+`gs-*` logrotate drop-in. **No AMDServer changes.** The royal chat deploys after review and the
+owner's separate deploy go.
+
+**Deliver on `watcher_spec_and_contract` (or a new `watcher_w1` branch), under `nobility/watcher/`:**
+1. The code: `gsmon-status` and `gsmon-dump`, Python 3 stdlib only (AMDServer installs nothing new
+   for W1; check the version it has with the royal chat if unsure), plus the unit files and config
+   drop-ins.
+2. `w1_build.sh` with `apply`, `check` and `rollback`, written like `amdserver/e8/h1/h1_build.sh`:
+   - **sshd safety:** `sshd -t` before any reload; a 5-minute `systemd-run --on-active=5m` rollback
+     timer armed before the reload and cancelled only after `check` passes; `check` must show that
+     `amdserveradmin` is still allowed (`sshd -T -C user=amdserveradmin,addr=<aiserver>` reports it
+     allowed) **and** `gsmon` is allowed only from aiserver's address. The royal chat also proves a
+     fresh Titan login before cancelling.
+   - **AllowUsers:** state in the script's header how the new global `AllowUsers gsmon@<aiserver>`
+     combines with the existing `AllowUsers amdserveradmin` (they must add up, not replace), and make
+     `check` prove it with `sshd -T`.
+   - aiserver's address comes from a variable or argument, never hard-coded; no IPs in git.
+   - `rollback` restores every file it replaced from a copy `apply` saved, and removes what it added.
+3. Offline tests (pytest, run with `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python`;
+   worktrees have no `.venv`): the status schema (W-R5: strict keys, 16384-byte cap, enums);
+   `gsmon-dump` (only `status` and `detail <category>`; any other `SSH_ORIGINAL_COMMAND` gives zero
+   bytes and non-zero exit; argv ignored; `O_NOFOLLOW`, `S_ISREG`; the 16385-byte read); the
+   `spm-postgres` query's 3-second timeout and fallback; the `nft` canonical rendering and retry;
+   kernel error counts filtered to `_TRANSPORT=kernel`. Use fake inputs: never real chats, logs or
+   journal text.
+4. A short `nobility/watcher/W1_NOTES.md`: what `apply` changes, file by file, with owner and mode;
+   the checks; the rollback; what discovery to record in SPEC section 9 after deploy.
+
+**Then:** commit, write in your hand-off the SHA-256 of every file to be installed and of
+`w1_build.sh`, and stop. The royal chat runs Claude's security review (D6) on the code. The owner
+checks the hashes against the reviewer's own output, then gives the deploy go.
+
+**Rules, unchanged:** never `ssh amdserver` or anything under `~/.ssh/cm/`; never `.env` or secrets;
+`jj commit <explicit paths>`; no push (the owner pushes).
+
 ## 2026-12-30
 
 **Gate 1, owner's hash check: passed.** The Claude round 6 LGTM was on commit `39d0818`. The royal chat

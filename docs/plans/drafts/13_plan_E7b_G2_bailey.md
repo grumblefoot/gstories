@@ -264,6 +264,8 @@ they retire.
 | Q3 | Ports | 18001–18099 SillyTavern, 19001–19099 SPM |
 | Q4 | Test user B | One of the owner's own Google accounts. Review finding 5 still holds: it is the owner |
 | Q5 | Who builds | Claude plans and reviews; Antigravity builds. They hand off through one shared doc: `castle/bailey/HANDOFF.md` |
+| Q6 | Reply length for trial users (2026-12-30) | `SPM_MAX_TOKENS_CAP=1024` (live allows 4096): trial users share the GPUs with the household |
+| Q7 | How many instances (2026-12-30) | `MAX_INSTANCES=4` to start: 64 GB of RAM, each user capped at 8 GB; raised after real use is measured |
 
 ## 8. Open for the build chat's spec
 
