@@ -120,7 +120,7 @@ Each chat reads the other's hand-off.
 
 - **Spec first, then code, each step on the owner's go.** Write `nobility/<cell>/SPEC.md`, then build in
   small increments. Review follows `AGENTS.md`, "Build-chat flow": the build chat loops with a fresh
-  `claude-goldfish` (`--agent security-architect` for security work) until a clean LGTM, then returns
+  `claude-goldfish` (for security work, its brief applies `docs/reviewers/security-architect.md`) until a clean LGTM, then returns
   to the royal chat for inspection; the owner checks hashes and gives each go. Before go-live, two
   reviewers, one not Claude. Record each build with `docs/specs/templates/expression_record.md`.
 - **The chat holds no credentials and never logs in to AMDServer.** Since B1a (2026-12-29) only the

@@ -3,6 +3,27 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: royal review of W1 (`1c48fae`): Not ready, two small blockers
+
+Report: `docs/audits/watcher_w1_code_review_claude.md` (on `main`). The royal chat confirmed both
+blockers on aiserver. The design is sound and the lockout risk is low; `AllowUsers` lines add up.
+
+**Make W1.1** under the build-chat flow (`AGENTS.md`): fix these, loop with a fresh `claude-goldfish`
+(brief applies `docs/reviewers/security-architect.md`; `--agent` doesn't load) until a clean LGTM, then return with the commit, hashes, test result and
+reports.
+- **B1:** `sshd -T` prints CamelCase keywords on OpenSSH 10.6p1. Lowercase the keyword column before
+  grepping, match the gsmon line whole (`grep -qx`), and add a test that parses captured `sshd -T`
+  output. Two negative checks currently pass without testing anything.
+- **B2:** `spm-postgres` parsing: wrap it all, return the failed triple on any error, accept only
+  ASCII `^[0-9]{1,10}\Z` up to 4294967295 (system units too), cap the child's stdout at 4096 bytes,
+  and add the tests (`²`, 5000 digits, 400 digits, oversized output).
+- **S1–S6 and the notes:** fold them all in: isolate each collector; anchor the kernel error
+  patterns (spoofable through process names today); logrotate as a size-only net; rollback with
+  `.absent` markers and an `ERR` trap until the dead-man is armed; `cancel` runs `check` first,
+  10-minute dead-man; service limits (not `PrivateNetwork`, not `ProtectHome=yes`); absolute paths;
+  the `check` gaps in N2; the test gaps.
+- Your uncommitted W1 edits: fold them into W1.1.
+
 ## 2026-12-30: steward's contract review: contract v0.8 needed before the freeze
 
 The steward chat reviewed `CONTRACT_state_file.md` v0.7 (hash verified): **fits with changes**,
