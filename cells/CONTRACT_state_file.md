@@ -1,0 +1,300 @@
+# Contract: Watcher–Steward State File, Update Marks, and Baseline Refresh
+
+Version 0.2 (draft), 2026-12-29 (incorporates initial Carbon pre-review fixes F1, F3, F7, N4).
+Drafted by the watcher chat (`cells/watcher/SPEC.md`). Must be reviewed by the steward chat
+(`cells/steward/HANDOFF.md`), pass D6 review, and be frozen by the owner as v1.0 before either cell
+writes code that produces or consumes these files. Any change after freeze requires a new version
+reviewed by both chats and approved by the owner.
+
+Governing documents: Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`), E8 rev
+0.12 (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`), Seed 0.8
+(`docs/plans/drafts/nobility_seed.md`), `cells/README.md`.
+
+## Shared format and safety rules
+
+- **Strict JSON:** UTF-8, single JSON object, no duplicate keys, no unknown keys, no trailing bytes,
+  no `NaN`/`Infinity`. Integers MUST NOT be booleans.
+- **Timestamps:** UTC ISO-8601 `YYYY-MM-DDThh:mm:ssZ`.
+- **Numbers and fixed words only (E-D4):** No free text, no shell arguments, no file paths, no
+  journal lines, no chat or card content. Parser errors MUST be fixed error codes only, never raw
+  exception text or offending input tokens.
+- **Atomic writes:** Every writer creates a temporary file in the same directory with `O_CREAT |
+  O_EXCL | O_NOFOLLOW`, writes full bytes, `fsync`s the file, atomically `rename`s it into place,
+  and `fsync`s the parent directory.
+- **Safe reads:** Every reader opens with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, verifies `S_ISREG`
+  via `fstat`, verifies file ownership and permissions (not group- or world-writable beyond what
+  this contract specifies), and enforces the hard byte cap before parsing.
+- **Fail closed:** Any missing, unreadable, symlinked, oversize, malformed, or stale file causes the
+  consumer to take **no update and no action**.
+
+---
+
+## Interface 1: Watcher → Steward state file (on aiserver)
+
+The watcher writes this file after every pull cycle (including failed SSH pulls); the steward reads
+it before any scheduled update or action.
+
+### 1.1 Path and permissions
+
+| Path | Owner:Group | Mode | Purpose |
+|---|---|---|---|
+| `/var/lib/gs-cells/` | `root:root` | `0755` | Shared parent directory for cell interfaces |
+| `/var/lib/gs-cells/watcher-state/` | `gs-watch:gs-steward` | `0750` | State file directory (`gs-watch` writes; `gs-steward` traverses/reads; `osmon` has no access) |
+| `/var/lib/gs-cells/watcher-state/state.json` | `gs-watch:gs-steward` | `0640` | The state file |
+
+`osmon` MUST NOT be in group `gs-watch` or `gs-steward`, and MUST NOT be able to read or write
+anything inside `/var/lib/gs-cells/watcher-state/`.
+
+### 1.2 Size cap and freshness
+
+- **Maximum size:** `4096` bytes.
+- **Maximum age:** `2400` seconds (40 minutes, 2.5× the 15-minute pull interval) measured as
+  `now_utc - generated_at`.
+- **Maximum future skew:** `60` seconds (`generated_at - now_utc <= 60`).
+- If the file is missing, fails any safe-read check, fails schema validation, is older than 2400 s,
+  or is more than 60 s in the future, the steward MUST fail closed: treat as
+  `update_gate = "blocked"`, `front_door = "normal"`, `unit_actions = {}`.
+
+### 1.3 Schema (`version: 1`)
+
+All top-level fields are required; no extra fields are permitted.
+
+| Field | Type | Allowed values / format | Meaning |
+|---|---|---|---|
+| `version` | int | `1` | Contract schema version |
+| `generated_at` | string | UTC `YYYY-MM-DDThh:mm:ssZ` | Time on aiserver when the watcher wrote this file |
+| `source_status_at` | string \| null | UTC or `null` | `generated_at` from AMDServer's `status.json`, or `null` if the last pull failed or was stale/invalid |
+| `boot_id` | string \| null | `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` or `null` | AMDServer's current `boot_id` from `status.json`, or `null` if no valid pull |
+| `update_gate` | string | `"clear"` \| `"blocked"` | `"clear"` ONLY when the last pull succeeded and is fresh, zero alerts or triggers or latches are open, and `unreviewed_on_castle` is `false`. Otherwise `"blocked"` |
+| `unreviewed_on_castle` | bool | `true` \| `false` | Mirrors whether `/var/lib/gs-update/unreviewed` is present on AMDServer (`true` if pull failed or unknown) |
+| `front_door` | string | `"normal"` \| `"close"` | `"close"` when any armed host-level trigger (seed 2d) is active or latched; `"normal"` otherwise |
+| `front_door_reason` | string \| null | Fixed enum below when `front_door == "close"`; `null` when `"normal"` | Audit/logging code for why `front_door` is `"close"`; steward acts solely on `front_door == "close"` |
+| `unit_actions` | object | Map of `<unit_key>` → `"stop"` \| `"restart"` (may be `{}`) | Contained-in-place unit actions requested by the watcher |
+
+#### Allowed `front_door_reason` values
+
+- `"bucket_p_mismatch"` — hash or permission (`perm_checks_ok == false`) mismatch in bucket P.
+- `"bucket_u_mismatch_outside_update"` — hash mismatch in bucket U outside an unreviewed update window.
+- `"live_rules_mismatch"` — normalized live `table inet egress` (`p_egress_live`) changed without a baseline refresh.
+- `"drop_other_nonzero"` — armed `drop_other` counter rose (or non-zero after boot).
+- `"forward_drop_nonzero"` — armed `forward` chain counter rose (or non-zero after boot).
+- `"counter_reset_same_boot"` — armed `drop_other` or `forward` counter decreased within the same `boot_id` (implies mid-boot firewall flush/restart outside an owner window).
+- `"status_schema_invalid"` — pulled `status.json` failed strict schema validation.
+- `"status_oversize"` — pulled `status.json` exceeded the 16 KB hard cap.
+
+#### Latching and precedence rules (F1, N4)
+
+- **Host-level trigger latch:** Once any armed host-level trigger sets `front_door = "close"`, the
+  watcher MUST latch `front_door = "close"` (with its `front_door_reason` and `update_gate =
+  "blocked"`) in persistent local state across all subsequent pull cycles until cleared by an
+  explicit owner-only unlatch command (root route / `gs-run`). A subsequent clean `status.json`
+  MUST NOT clear `front_door = "close"`.
+- **Bucket-S stop latch:** A Bucket-S mismatch latches `unit_actions[u] = "stop"` for the affected
+  service unit(s) until cleared by the owner's baseline refresh or owner-only unlatch.
+- **`unit_actions` precedence:**
+  1. While `front_door == "close"`, the watcher MUST emit **no `"restart"` actions** for any unit
+     (latched `"stop"` actions remain).
+  2. `"stop"` strictly overrides `"restart"` for the same unit.
+  3. While `heat_guard.tripped == true`, the watcher MUST NEVER emit `"restart"` for `"llm-chat"`.
+  4. On a transient SSH transport failure or `status_stale` pull, the watcher MUST still write a
+     fresh `state.json` (`generated_at = now`, `source_status_at = null`, `update_gate = "blocked"`,
+     `unreviewed_on_castle = true`, preserving any latched `front_door` and `"stop"` actions, and
+     emitting zero `"restart"` actions).
+  5. Otherwise, `"restart"` is emitted only for a listed stack unit whose `active` state is not
+     `"active"` on a fresh, valid pull.
+
+#### Allowed `unit_actions` keys and values
+
+- **Keys** (symbolic unit names; final list confirmed by the owner in steward Settle #1 before
+  freeze):
+  `"stfront"`, `"sillytavern"`, `"spm-proxy"`, `"spm-engine"`, `"spm-postgres"`, `"llm-chat"`,
+  `"llm-embed"`.
+  - **Never allowed:** `"egress-rules"`, `"tailscaled"`, `"sshd"`, `"gpu-tune"`, `"gs-heat-guard"`,
+    `"gsmon-status"`, `"gsmon-hash"`.
+  - Note: symbolic names carry no `@` parameters or paths; the steward's fixed wrapper on AMDServer
+    maps `"llm-chat"` to the active chat unit.
+- **Values:**
+  - `"stop"` — contained-in-place fault (e.g., bucket S hash mismatch in that service's writable
+    paths). Steward invokes its `gs-stop` wrapper for that unit.
+  - `"restart"` — listed unit is unexpectedly inactive/failed (and not suppressed by the precedence
+    rules above). Steward invokes its `gs-restart` wrapper subject to its own local restart count
+    and cooldown (1 restart, then cooldown; steward never trusts watcher counts).
+
+### 1.4 Example
+
+```json
+{
+  "version": 1,
+  "generated_at": "2026-12-29T12:15:02Z",
+  "source_status_at": "2026-12-29T12:15:00Z",
+  "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+  "update_gate": "clear",
+  "unreviewed_on_castle": false,
+  "front_door": "normal",
+  "front_door_reason": null,
+  "unit_actions": {}
+}
+```
+
+### 1.5 Blast-radius statement
+
+The most a compromised watcher can do through this file is set `update_gate = "blocked"`, set
+`front_door = "close"`, or request `"stop"` / `"restart"` on a listed unit. It cannot pass shell
+arguments, cannot start `gs-update`, cannot clear any unreviewed mark, and cannot bypass the
+steward's own restart cooldown (Seed 2f; stated and accepted).
+
+---
+
+## Interface 2: `gs-update` marks and results on AMDServer (Steward S1 → Watcher W1/W4)
+
+Written by `/usr/local/sbin/gs-update` (root, steward S1) on AMDServer; read by the root status
+writer timer (watcher W1/W4) to populate `status.json` and the owner-only `detail update_packages`
+file.
+
+### 2.1 Directory and permissions
+
+| Path | Owner:Group | Mode | Purpose |
+|---|---|---|---|
+| `/var/lib/gs-update/` | `root:root` | `0755` | Update state directory |
+| `/var/lib/gs-update/unreviewed` | `root:root` | `0644` | Unreviewed mark; presence blocks the next `gs-update` run |
+| `/var/lib/gs-update/last-run.json` | `root:root` | `0644` | Result of the most recent executed (lock-held, non-download-only) `gs-update` run |
+
+Neither `gsmon` nor `gsstew` has write access to `/var/lib/gs-update/`. No `gsstew` wrapper may
+delete `/var/lib/gs-update/unreviewed`.
+
+### 2.2 Unreviewed mark: `/var/lib/gs-update/unreviewed`
+
+- **When written:** Atomically created by `gs-update` (while holding `/run/gs-update.lock`)
+  immediately after an offline `dnf upgrade` changes 1 or more packages (`result ==
+  "ok_installed"`), OR defensively if the offline install exits non-zero after starting (`result ==
+  "failed_install"`).
+- **Post-install hash sync (F3):** Immediately after writing `/var/lib/gs-update/unreviewed` and
+  `last-run.json`, `gs-update` MUST run `systemctl start gsmon-hash.service gsmon-status.service`
+  (if those units exist) so fresh post-update category digests are available before the owner runs
+  baseline refresh.
+- **When NOT written:** `gs-update download` (download-only test), `result == "ok_none"` (0 packages
+  upgraded), or any pre-install refusal/failure (`refused_*`, `failed_download`,
+  `failed_cg_not_empty`).
+- **Enforcement (F7):**
+  - If `/run/gs-update.lock` cannot be acquired (`flock -n`), `gs-update` MUST NOT modify
+    `last-run.json` or `unreviewed`; it logs to the journal, prints only `REFUSED_LOCKED`, and exits
+    `75`.
+  - While holding the lock, before acquiring network access, `gs-update` checks with `lstat` whether
+    `/var/lib/gs-update/unreviewed` exists (including as a symlink). If it exists, `gs-update` MUST
+    refuse to run and **leave `last-run.json` untouched** (preserving the unreviewed run's
+    `packages_count` and `needs_reboot` flags), log to the journal, print only `REFUSED_UNREVIEWED`,
+    and exit `76`.
+- **Schema (`version: 1`, max `65536` bytes):**
+
+| Field | Type | Format / Rule |
+|---|---|---|
+| `version` | int | `1` |
+| `run_id` | string | UTC timestamp when `gs-update` started |
+| `installed_at` | string | UTC timestamp when offline install finished |
+| `packages_count` | int | Non-negative integer (total packages changed) |
+| `packages_truncated` | bool | `true` if `packages_count > 500`, else `false` |
+| `packages` | array of strings | Sorted NEVRA strings, each matching `^[A-Za-z0-9._+:~-]{1,128}$`, at most `500` entries |
+
+### 2.3 Last run result: `/var/lib/gs-update/last-run.json`
+
+- **When written (F7):** Atomically updated by `gs-update` ONLY while holding `/run/gs-update.lock`,
+  at the end of an executed non-download-only run (never on `REFUSED_LOCKED` or
+  `REFUSED_UNREVIEWED`).
+- **Fail-closed read:** If `last-run.json` exists on disk and is malformed or unreadable,
+  `gsmon-status` MUST set `update.unreviewed = true` and `update.last_result = null` so updates stay
+  paused.
+- **Schema (`version: 1`, max `4096` bytes):**
+
+| Field | Type | Format / Rule |
+|---|---|---|
+| `version` | int | `1` |
+| `run_id` | string | UTC timestamp when the run started |
+| `finished_at` | string | UTC timestamp when the run finished |
+| `result` | string | Fixed enum: `"ok_installed"`, `"ok_none"`, `"refused_egress_inactive"`, `"failed_download"`, `"failed_cg_not_empty"`, `"failed_install"` |
+| `packages_count` | int | Non-negative integer (`0` if nothing installed) |
+| `reboot_or_restart_waiting` | bool | `true` if `needs_reboot` is `true` OR `services_waiting_count > 0` |
+| `needs_reboot` | bool | `true` if `dnf needs-restarting -r` exited non-zero |
+| `services_waiting_count` | int | Non-negative integer (count of services from `dnf needs-restarting -s`) |
+
+### 2.4 How the package list reaches the owner (Steward Settle #5)
+
+- `status.json` carries **only** the fixed words, booleans, and counts from `last-run.json` plus
+  `unreviewed: true|false` (never package names).
+- When `last_result == "ok_installed"`, the watcher sends a fixed-word ntfy alert including
+  `packages_count` and `reboot_or_restart_waiting`.
+- The root status writer copies the validated NEVRA lines from `/var/lib/gs-update/unreviewed` to
+  `/var/lib/gsmon/detail/update_packages.txt` (`root:gsmon 0640`, max 64 KB).
+- The owner reads the package list through the owner-only `detail update_packages` pull (or inside
+  the owner's baseline refresh script, Interface 3). It is never pulled automatically and never
+  handed to an agent.
+
+### 2.5 `gs-update` stdout on the steward's SSH channel
+
+On the steward's forced-command SSH channel, `gs-update` prints **only** a single fixed status word
+in upper case (`OK_INSTALLED`, `OK_NONE`, `REFUSED_UNREVIEWED`, `REFUSED_LOCKED`,
+`REFUSED_EGRESS_INACTIVE`, `FAILED_DOWNLOAD`, `FAILED_CG_NOT_EMPTY`, `FAILED_INSTALL`) and exits
+with a deterministic exit code. Full `dnf` output stays in AMDServer's local journal
+(`logger -t gs-update`).
+
+---
+
+## Interface 3: The owner's baseline refresh (owner-only path)
+
+The single owner-only procedure that clears update drift and resumes the weekly update. Neither
+`gs-watch` nor `gs-steward` nor any `gsstew` wrapper can invoke it.
+
+### 3.1 Execution path
+
+- **Before `gs-run` (interim):** run by the owner through the root route on aiserver (`/root/run/`)
+  together with an owner-opened Titan SSH window to AMDServer.
+- **After `gs-run` (B1 steps 4–5):** run by the owner at the `osmonadmin` console via
+  `sudo gs-run refresh-baseline` (for aiserver-side baselines and steward mark) and
+  `gs-run refresh-castle-mark` (for AMDServer's mark over Titan SSH).
+
+### 3.2 Exact order of steps
+
+1. **Verify freshness and inspect (owner-only, never shown to an agent):**
+   - Pull `status` and, if `update.unreviewed == true`, verify that
+     `hashes.generated_at >= unreviewed.installed_at` (F3: prevents saving pre-update digests and
+     triggering a false bucket-U shutdown on the next daily hash run). If hashes are older than the
+     install, refuse and instruct the owner to trigger `gsmon-hash.service` + `gsmon-status.service`
+     first.
+   - Pull `detail update_packages` (if `unreviewed` is set) and display the run timestamp and package
+     list to the owner.
+   - For every category whose live digest differs from `/var/lib/gs-watch/baselines/amdserver.json`,
+     pull `detail <category>`, validate every line against
+     `^[0-9a-f]{64}  /(?:[A-Za-z0-9._/+:@~-]|%[0-9A-F]{2})+$` (rejecting `..` path segments both
+     raw and `%`-decoded), and show the diff of added/removed/changed paths to the owner.
+2. **Confirm:** Prompt the owner (`y/N`) to accept the new digests as the baseline and clear the
+   unreviewed marks (and any Bucket-S `"stop"` latches whose digests are now accepted). If declined,
+   exit without changing anything.
+3. **Update aiserver baseline FIRST:** Atomically write the new category digests to
+   `/var/lib/gs-watch/baselines/amdserver.json` (`root:gs-watch 0640`).
+4. **Clear castle-side mark:** Remove `/var/lib/gs-update/unreviewed` on AMDServer (and remove
+   `/var/lib/gsmon/detail/update_packages.txt`).
+5. **Clear aiserver-side steward mark:** Remove `/var/lib/gs-steward/unreviewed` (exact path
+   confirmed by steward spec).
+6. **Record:** Append a numbers-only audit entry (timestamp, baseline SHA-256, `packages_count`) to
+   the owner's run log (`/var/log/gs-run/` once `gs-run` exists; `/root/run/refresh-baseline.log`
+   until then).
+
+### 3.3 Ordering and failure invariants
+
+- **Baseline before mark removal:** Updating `/var/lib/gs-watch/baselines/amdserver.json` (verified
+  `hashes.generated_at >= installed_at`) before removing `/var/lib/gs-update/unreviewed` ensures
+  that no 15-minute watcher pull can observe an old baseline with `unreviewed == false` and fire a
+  false bucket-U host-level trigger.
+- **Fail closed on partial failure:** If step 4 or step 5 fails, at least one unreviewed mark
+  remains in place, keeping the weekly update paused until the owner resolves it.
+
+---
+
+## Open items for steward review and owner freeze
+
+1. Confirm the exact symbolic unit keys in `unit_actions` (section 1.3) against steward Settle #1.
+2. Confirm `/var/lib/gs-steward/unreviewed` as the steward's aiserver-side unreviewed mark path
+   (Interface 3, step 5).
+3. Confirm Interface 2's `last-run.json` result enum, post-install `gsmon-hash` trigger, lock/no-clobber
+   rules, and `detail update_packages` path against steward Settle #5 and #6.
+4. Freeze as version `1.0` after steward review, D6 review, and owner sign-off, before W7 or S4 code
+   is written.
