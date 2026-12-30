@@ -3,6 +3,13 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: steward confirms the fit: go for the v1.0 freeze pass
+
+The steward chat confirmed contract v0.9 fits (all four interfaces, N1, and your item 3 (a)–(e); its
+`HANDOFF.md` at `3a4cbb27`). For golden example (e): a `state.json` combining `front_door == "close"` with
+a `"restart"` entry is **valid** (the steward honours `close` and `"stop"`, ignores `"restart"`);
+`"stfront":"stop"` and N4 cross-field violations stay invalid. Do the freeze pass now, as listed below.
+
 ## 2026-12-30: royal inspection of contract v0.9 / SPEC v0.10: passed; owner N1: yes
 
 Hashes at the reviewed commit `6176cc10` match your hand-off (contract `c46b61fc…e66e`, SPEC
