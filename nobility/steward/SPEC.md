@@ -1,7 +1,7 @@
 # Steward cell spec
 
 Version 0.6 (draft), 2026-12-29. Format and wording rules: [`docs/specs/README.md`](../../docs/specs/README.md)
-(adapted to machine-specific cell DNA per [`cells/README.md`](../README.md)).
+(adapted to machine-specific cell DNA per [`nobility/README.md`](../README.md)).
 
 ## 1. Purpose and boundary
 
@@ -34,16 +34,16 @@ What is **not** the steward's job:
 
 ### Pre-wipe discovery phase and accepted interim gaps
 
-The steward starts on today's AMDServer before the 9a wipe (`cells/README.md`, "When"). Every file
+The steward starts on today's AMDServer before the 9a wipe (`nobility/README.md`, "When"). Every file
 placed on AMDServer or aiserver comes from a reviewed file in this repo and enters E8 H4's rebuild
 recipe. Operational findings are recorded in section 9 ("Found on the live box").
 
 Because internal testers use today's AMDServer, closing the front door or stopping a unit affects
 live sessions. Build increments S1–S3 are tested in quiet windows the owner picks; S4 (arming the
-weekly timer and automated actions) is enabled only after `cells/CONTRACT_state_file.md` is frozen,
+weekly timer and automated actions) is enabled only after `nobility/CONTRACT_state_file.md` is frozen,
 watcher W7 is deployed, and the watcher's idle-counter week (W6) completes.
 
-Accepted pre-wipe gaps (from `cells/README.md`) and what closes each before go-live:
+Accepted pre-wipe gaps (from `nobility/README.md`) and what closes each before go-live:
 
 | # | Gap during pre-wipe phase | Closed by (go-live dependency) |
 |---|---|---|
@@ -60,7 +60,7 @@ Accepted pre-wipe gaps (from `cells/README.md`) and what closes each before go-l
 2. Plan E revision 0.5 ([`docs/plans/drafts/11_plan_E_rev_admin_seat.md`](../../docs/plans/drafts/11_plan_E_rev_admin_seat.md)), sections 3, 5.2, 5.3, 5.8, 5.9, and 8 (governs where it differs from earlier drafts).
 3. E8 controls rev 0.12 ([`docs/plans/drafts/09_plan_E8_controls_v0.1.md`](../../docs/plans/drafts/09_plan_E8_controls_v0.1.md)), H1 (`gs-update`, egress rules), H2 (bucket P, update drift, front-door closure), and H3.
 4. Royal seed 0.8 ([`docs/plans/drafts/nobility_seed.md`](../../docs/plans/drafts/nobility_seed.md)), sections 2a, 2d, 2f step 1(b), and 4.
-5. [`cells/README.md`](../README.md) and [`cells/CONTRACT_state_file.md`](../CONTRACT_state_file.md) (once drafted by the watcher chat, reviewed here, and frozen by the owner).
+5. [`nobility/README.md`](../README.md) and [`nobility/CONTRACT_state_file.md`](../CONTRACT_state_file.md) (once drafted by the watcher chat, reviewed here, and frozen by the owner).
 
 ## 3. Assets and attackers
 
@@ -231,7 +231,7 @@ Accepted pre-wipe gaps (from `cells/README.md`) and what closes each before go-l
     counters).
   - `/etc/ssh/authorized_keys/gsstew`, `/etc/ssh/sshd_config.d/25-gsstew.conf` *(note: E8 rev 0.12
     places `/etc/ssh/` in bucket U; propose a narrow bucket-P override for `25-gsstew.conf` to the
-    royal chat per `cells/README.md`)*, `/etc/sudoers.d/gsstew`,
+    royal chat per `nobility/README.md`)*, `/etc/sudoers.d/gsstew`,
     `/etc/systemd/system/stfront.service.d/20-gs-front-closed.conf`,
     `/usr/local/bin/gsstew-dispatch`, `/usr/local/sbin/gs-update`, `/usr/local/sbin/gs-stop-front`,
     and `/usr/local/sbin/gs-svc` MUST all sit in H2's bucket P (project-only; any unexpected change
@@ -267,7 +267,7 @@ Accepted pre-wipe gaps (from `cells/README.md`) and what closes each before go-l
     `RuntimeMaxSec=3000` (50 min), `StandardOutput=journal`, and `StandardError=journal` (NO
     `| logger` pipeline so `wait "$!"` returns `systemd-run`'s exact exit code directly). *(Note:
     replacing `--pipe` with stdout polling and lowering `RuntimeMaxSec` from `3600` to `3000` are
-    proposed E8 H1 edits sent to the royal chat per `cells/README.md`.)* Because OpenSSH without a
+    proposed E8 H1 edits sent to the royal chat per `nobility/README.md`.)* Because OpenSSH without a
     PTY delivers no `SIGHUP` on disconnect, while `gs-update-dl.service` runs in the background,
     `gs-update` MUST poll stdout (fd 1) every 5 seconds for `POLLERR` or `POLLHUP` (and repeat the
     check once more immediately before starting the offline install). On `POLLERR` or `POLLHUP`, it
@@ -503,7 +503,7 @@ Every increment is verified against the checks below and recorded in an expressi
 
 ## 6. Interfaces
 
-1. **Watcher -> Steward state file (Interface 1):** Defined in `cells/CONTRACT_state_file.md`
+1. **Watcher -> Steward state file (Interface 1):** Defined in `nobility/CONTRACT_state_file.md`
    (drafted by the watcher chat, reviewed by this chat, frozen by the owner before S4). Fixed words
    only; located at `/var/lib/gstories/cell-state/steward_state.json` (`gs-watch:gs-steward 0640`,
    explicitly `chmod 0640` after atomic write inside `2750` `setgid` dir). Required fields:
@@ -515,7 +515,7 @@ Every increment is verified against the checks below and recorded in an expressi
    excluded from `units["stfront"].desired == "stop"` (front-door closure uses `front_door_action`
    exclusively).
 2. **`gs-update` / `gs-stop-front` -> Watcher status writer (Interface 2):** Defined in
-   `cells/CONTRACT_state_file.md` (section 2). Read by Watcher's root status writer (W1/W4):
+   `nobility/CONTRACT_state_file.md` (section 2). Read by Watcher's root status writer (W1/W4):
    - `/var/lib/gs-update/installing` (`root:root 0644`): present while offline install is running;
      H2 treats it like `unreviewed` for bucket-U update drift and reports `installing_age_sec`
      (int or null) in `status.json`.
@@ -537,7 +537,7 @@ Every increment is verified against the checks below and recorded in an expressi
 
 ## 7. Proposed build increments
 
-Detailed build, verification, and rollback procedures live in [`cells/steward/PLAN.md`](PLAN.md)
+Detailed build, verification, and rollback procedures live in [`nobility/steward/PLAN.md`](PLAN.md)
 (v0.5). Each increment gets one independent review (Claude, using
 `.claude/agents/security-architect.md`) and the owner's go before building. All root-route scripts
 on aiserver follow the `apply` / `check` / `rollback` pattern

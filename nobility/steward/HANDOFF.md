@@ -20,14 +20,14 @@ No shell, no ntfy token. Results show in the watcher's next status pull.
 ### Progress update (2026-12-30, Steward chat — Antigravity/Gemini)
 
 - **Spec and build plan complete — Claude Opus D6 clean `LGTM`.** No code has been built or deployed.
-  - [`cells/steward/SPEC.md`](SPEC.md) **v0.6** (`sha256: e669c7f47348a245badc6630d2d0da421ddcfff360f6e2413bc53e0f97a4e799`)
-  - [`cells/steward/PLAN.md`](PLAN.md) **v0.5** (`sha256: 01725db50a78f54d2daddb3713739f150809eae33e639a6461f1180004a1b789`)
+  - [`nobility/steward/SPEC.md`](SPEC.md) **v0.6** (`sha256: aadda86e020adc4fe98d665f1f655de3e75c76cfd5dc88af2ad547224b6f7ea6`, path-updated from `cells/` after `fb62bef`)
+  - [`nobility/steward/PLAN.md`](PLAN.md) **v0.5** (`sha256: a223ffe48713c809e449218d61617769917b8bebe8719b6cdb81e4341d12f0ed`, path-updated from `cells/` after `fb62bef`)
 - **Audit trail (all in `docs/audits/`):**
   - Gemini Carbon (High) internal pre-review → folded into v0.2.
   - Hermes (`gufo-flash`): `LGTM with minor notes` (`docs/audits/steward_spec_0.2_review_hermes.md`).
   - Claude Opus D6 (5 rounds): `steward_spec_0.{2,3,4,5,6}_review_claude.md`, ending in **clean `LGTM`** at Round 5 (`docs/audits/steward_spec_0.6_review_claude.md`). *(Note: `claude-goldfish` runs in `--safe-mode` without a shell, so the owner verifies the `sha256sum` values above directly per Plan E rev 0.5 §8 gap 2.)*
 - **Next steps before starting S1 (after directory reorganization):**
-  1. **Review Watcher's draft contract:** `cells/CONTRACT_state_file.md` v0.7 (with Claude D6 clean `LGTM`) now exists on branch `watcher_spec_and_contract` (`39d0818`). Steward chat reviews Interfaces 1, 2, and 3 against `PLAN.md`'s 14-point contract checklist before the owner freezes it.
+  1. **Review Watcher's draft contract:** `nobility/CONTRACT_state_file.md` (drafted as v0.7 with Claude D6 clean `LGTM` on branch `watcher_spec_and_contract` at `39d0818`, once moved to `nobility/`). Steward chat reviews Interfaces 1, 2, and 3 against `PLAN.md`'s 14-point contract checklist before the owner freezes it.
   2. **Owner settles the 5 open decisions** in `SPEC.md §8` (unit allowlist, 24 h restart cooldown, Sunday 04:00 weekly timer, no auto-reboot/restart after updates, Option A package-list delivery; Claude agreed with all five recommendations).
   3. **Royal chat sign-off** on the proposed E8 edits (`25-gsstew.conf` in bucket P; `gs-update` stdout polling in place of `--pipe` and `RuntimeMaxSec=3000`).
   4. **Owner verifies hashes and gives the go** for increment S1.

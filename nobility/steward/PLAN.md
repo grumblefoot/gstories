@@ -1,6 +1,6 @@
 # Steward cell build & verification plan (S1–S4)
 
-Version 0.5 (draft), 2026-12-29. Companion to [`cells/steward/SPEC.md`](SPEC.md) (v0.6).
+Version 0.5 (draft), 2026-12-29. Companion to [`nobility/steward/SPEC.md`](SPEC.md) (v0.6).
 **Nothing here is built.** Each increment requires an independent D6 review (Claude, using
 `.claude/agents/security-architect.md`) and the owner's explicit go before any file is deployed.
 
@@ -208,20 +208,20 @@ rollback && sudo bash /root/s2_build.sh unprep`:
 ## Increment S3 — `gs-steward` account, keygen, root-owned code, `run-update` tests, & disabled timer (aiserver + `update.pub` to AMDServer)
 
 ### Repo files
-- **Create:** `cells/steward/src/steward.py` (stdlib-only Python 3.15): S3 entrypoints
+- **Create:** `nobility/steward/src/steward.py` (stdlib-only Python 3.15): S3 entrypoints
   `check-config` and `run-update` implementing `ST-R12` and `ST-R17` (`update-inflight` pre-write +
   promotion, hardened `ssh -F /dev/null ...` with `3900 s` subprocess timeout, 256 B stdout cap,
   ST-R10 exit-code/word table verification, fail-closed `unreviewed` marking). Because
-  `cells/CONTRACT_state_file.md` is not frozen until S4, S3's `run-update` does NOT implement the
+  `nobility/CONTRACT_state_file.md` is not frozen until S4, S3's `run-update` does NOT implement the
   ST-R13 state-file reader yet and always refuses live runs with `skip_state_missing` (wiring the
   ST-R13 reader in S4 once the contract is frozen).
-- **Create:** `cells/steward/tests/test_steward.py` (S3 offline `unittest` suite with mock `ssh`
+- **Create:** `nobility/steward/tests/test_steward.py` (S3 offline `unittest` suite with mock `ssh`
   and a test-only gate living strictly in `test_steward.py` — never as a flag or env var in
   `steward.py` — covering `update-inflight` promotion, oversized/hostile stdout, SSH exit `255`,
   and ST-R10 exit-code/result mismatch `ST-C13`; `ST-C10` state-file validation tests are added in
   S4 alongside the ST-R13 reader).
-- **Create:** `cells/steward/systemd/gs-steward-update.service` (`TimeoutStartSec=4500`, full
-  `ST-R18` hardening) and `cells/steward/systemd/gs-steward-update.timer` (Open Decision 3
+- **Create:** `nobility/steward/systemd/gs-steward-update.service` (`TimeoutStartSec=4500`, full
+  `ST-R18` hardening) and `nobility/steward/systemd/gs-steward-update.timer` (Open Decision 3
   schedule, `RandomizedDelaySec=1800`, `Persistent=false`, installed **disabled**).
 - **Create:** `aiserver/steward/gs_steward_s3.sh` (`apply | check | rollback`):
   - Reads `AMDSERVER_IP` and `AMDSERVER_HOSTKEY` (obtained from AMDServer's console or verified
@@ -240,7 +240,7 @@ rollback && sudo bash /root/s2_build.sh unprep`:
     `/etc/systemd/system/gs-steward-update.service.d/10-addr.conf` (`IPAddressDeny=any`,
     `IPAddressAllow=<AMDSERVER_IP>/32`), and systemd units (asserting `gs-steward-update.timer`
     stays `disabled` and `inactive`).
-- **Record:** `cells/steward/records/s3_expression_record.md` + `amdserver/AGENT.md`.
+- **Record:** `nobility/steward/records/s3_expression_record.md` + `amdserver/AGENT.md`.
 
 ### Deployment route & prerequisites
 - **Route:** Owner root route on aiserver (verify script SHA-256 against independent Claude D6
@@ -249,7 +249,7 @@ rollback && sudo bash /root/s2_build.sh unprep`:
 - **Prerequisites:** S1 & S2 ready; Open Decisions 3, 4, 5 settled; owner's go for S3.
 
 ### Checks (`ST-C9`, `ST-C8` aiserver half, `ST-C13` update half, `ST-C14` update unit, live `ST-C2`)
-1. Run `python3 -m unittest cells/steward/tests/test_steward.py` verifying all S3 `run-update`
+1. Run `python3 -m unittest nobility/steward/tests/test_steward.py` verifying all S3 `run-update`
    offline failure/promotion/mismatch (`ST-C13`) cases pass before deployment.
 2. `ST-C9`: As `osmon`, `ls`/`cat` on `/var/lib/gs-steward/`, `/var/lib/gs-steward/keys/`,
    `/etc/gstories/steward.*` fail `EACCES`; `osmon` cannot write `/usr/local/lib/gs-steward/` or
@@ -273,7 +273,7 @@ rollback && sudo bash /root/s2_build.sh unprep`:
 ## Increment S4 — State-file reader, front-door & unit actions, and arming (aiserver + action pubkeys)
 
 ### Repo files
-- **Modify:** `cells/steward/src/steward.py` — **replace S3's `skip_state_missing` stub in
+- **Modify:** `nobility/steward/src/steward.py` — **replace S3's `skip_state_missing` stub in
   `run-update` with the ST-R13 reader and ST-R12 alerts-open gate**, and add the `act` entrypoint
   implementing `ST-R13`–`ST-R17` (`O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC` + `fstat`/`st_nlink==1`/
   `(mode & 0o027)==0`/`<=4096 B`, strict JSON schema, `timestamp_epoch` freshness `<= 2700 s` /
@@ -283,10 +283,10 @@ rollback && sudo bash /root/s2_build.sh unprep`:
   action and before exit, `acted.json` + `restarts.json` pruning/corrupt-state handling, budget
   refund on refusals `77`/`78`/`79`, stop-at-limit for looping units, ST-R7 exit-code/word
   verification).
-- **Create:** `cells/steward/systemd/gs-steward-act.{service,path,timer}` (`TimeoutStartSec=600`,
+- **Create:** `nobility/steward/systemd/gs-steward-act.{service,path,timer}` (`TimeoutStartSec=600`,
   `PathChanged=/var/lib/gstories/cell-state/steward_state.json`, 5-min fallback timer, full
   `ST-R18` hardening + `/etc/systemd/system/gs-steward-act.service.d/10-addr.conf`).
-- **Modify:** `cells/steward/tests/test_steward.py` — extend offline `unittest` suite for **both
+- **Modify:** `nobility/steward/tests/test_steward.py` — extend offline `unittest` suite for **both
   `run-update` and `act`**: `ST-C10` (all invalid state-file cases against both entrypoints),
   `ST-C11` (`close` + requested and at-limit unit `stop`, `mark=failed` retry, mid-restart `close`,
   `pull_id` change, corrupt state), `ST-C12` (`spm-engine` before `spm-proxy`, `refused_dependency`
@@ -294,20 +294,20 @@ rollback && sudo bash /root/s2_build.sh unprep`:
   `ST-C15` (under-limit restart deferral under `update.lock`, plus at-limit stop still executing
   under `update.lock` and during `close`).
 - **Create:** `aiserver/steward/gs_steward_s4.sh` (`apply | check | disarm | rollback`).
-- **Record:** `cells/steward/records/s4_expression_record.md` + `amdserver/AGENT.md`.
+- **Record:** `nobility/steward/records/s4_expression_record.md` + `amdserver/AGENT.md`.
 
 ### Deployment route & prerequisites
 - **Route:** Royal chat installs `/root/run/gsstew_authorized_keys.s4` (all 13 keys) onto AMDServer
   `/etc/ssh/authorized_keys/gsstew` in a Titan window; Owner deploys S4 on aiserver via root route.
 - **Prerequisites:**
-  - `cells/CONTRACT_state_file.md` reviewed by both cells and **frozen** by the owner.
+  - `nobility/CONTRACT_state_file.md` reviewed by both cells and **frozen** by the owner.
   - Owner settles Open Decision 2 (restart cooldown window).
   - Watcher milestones live: **W1–W4** (status, ntfy, update drift, baseline refresh), **W6 + 1
     full week of idle drop counters**, and **W7** (actively writing `steward_state.json`).
   - Owner's go for S4.
 
 ### Checks (`ST-C10`–`ST-C15`)
-1. **Offline tests:** Run `python3 -m unittest cells/steward/tests/test_steward.py` proving all
+1. **Offline tests:** Run `python3 -m unittest nobility/steward/tests/test_steward.py` proving all
    `ST-C10`, `ST-C11` edge cases, `ST-C12` edge cases, `ST-C13`, and `ST-C15` assertions pass.
 2. **`ST-C14` (act unit):** `systemctl show gs-steward-act.service` verifies all `ST-R18` directives
    and `gs-steward-act.service.d/10-addr.conf`.
@@ -347,7 +347,7 @@ rollback && sudo bash /root/s2_build.sh unprep`:
 
 ---
 
-## Contract coordination checklist (for reviewing Watcher's `cells/CONTRACT_state_file.md`)
+## Contract coordination checklist (for reviewing Watcher's `nobility/CONTRACT_state_file.md`)
 
 Verify all **14 points** before the owner freezes the contract:
 1. **Neutral `setgid` path & explicit `chmod 0640`:** `/var/lib/gstories/cell-state/steward_state.json`
