@@ -293,23 +293,168 @@ def test_gsmon_dump_refuses_symlink_and_fifo(tmp_path: Path) -> None:
     assert buf2.getvalue() == b""
 
 
-# --- 2. spm-postgres 3 s timeout, 4096 B cap, and adversarial NRestarts (W-R4, B2) --------------
+# --- 2. spm-postgres cgroup2 reader (W1.4), system unit clamping, and runner cap ---------------
 
 
-def test_spm_postgres_timeout_and_garbage_clamping() -> None:
+def _make_spm_cgroup(tmp_path: Path, uid: int = 986) -> tuple[Path, Path, Path]:
+    cg_root = tmp_path / "cgroup"
+    user_mgr = cg_root / "user.slice" / f"user-{uid}.slice" / f"user@{uid}.service"
+    unit_dir = user_mgr / "app.slice" / "spm-postgres.service"
+    return (cg_root, user_mgr, unit_dir)
+
+
+def test_spm_postgres_cgroup_mapping_all_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """W1.4: verify every row of the cgroup2 mapping + fail-closed cases without D-Bus."""
     fake_pw = pwd.struct_passwd(("spm", "x", 986, 986, "", "/var/lib/spm", "/usr/sbin/nologin"))
-    seen_timeouts: list[float] = []
-    seen_caps: list[int | None] = []
 
-    def timeout_runner(cmd, *, timeout=5.0, max_stdout_bytes=None, **kwargs):
-        seen_timeouts.append(timeout)
-        seen_caps.append(max_stdout_bytes)
-        raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
+    # 1. populated 1 -> active/running, restarts=0 (no runner invoked at all).
+    cg_root, user_mgr, unit_dir = _make_spm_cgroup(tmp_path / "c1")
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "cgroup.events").write_text("populated 1\nfrozen 0\n", encoding="ascii")
+    assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root) == {
+        "active": "active",
+        "sub": "running",
+        "restarts": 0,
+    }
 
-    res = status_mod.query_spm_postgres(timeout_runner, spm_pw=fake_pw)
-    assert seen_timeouts == [3.0]
-    assert seen_caps == [4096]
-    assert res == {"active": "failed", "sub": "unknown", "restarts": 0}
+    # 2. Directory present, populated 0 -> inactive/dead.
+    cg_root2, _, unit_dir2 = _make_spm_cgroup(tmp_path / "c2")
+    unit_dir2.mkdir(parents=True)
+    (unit_dir2 / "cgroup.events").write_text("populated 0\nfrozen 0\n", encoding="ascii")
+    assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root2) == {
+        "active": "inactive",
+        "sub": "dead",
+        "restarts": 0,
+    }
+
+    # 3. spm-postgres.service absent while user@986.service is active (populated 1) -> inactive/dead.
+    cg_root3, user_mgr3, _ = _make_spm_cgroup(tmp_path / "c3")
+    user_mgr3.mkdir(parents=True)
+    (user_mgr3 / "cgroup.events").write_text("populated 1\nfrozen 0\n", encoding="ascii")
+    assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root3) == {
+        "active": "inactive",
+        "sub": "dead",
+        "restarts": 0,
+    }
+
+    # 4. Both unit dir and user@986.service absent -> failed/unknown.
+    cg_root4, _, _ = _make_spm_cgroup(tmp_path / "c4")
+    assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root4) == {
+        "active": "failed",
+        "sub": "unknown",
+        "restarts": 0,
+    }
+
+    # 5. Unit dir absent and user@986.service populated 0 -> failed/unknown.
+    cg_root5, user_mgr5, _ = _make_spm_cgroup(tmp_path / "c5")
+    user_mgr5.mkdir(parents=True)
+    (user_mgr5 / "cgroup.events").write_text("populated 0\nfrozen 0\n", encoding="ascii")
+    assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root5) == {
+        "active": "failed",
+        "sub": "unknown",
+        "restarts": 0,
+    }
+
+    # 6. spm user absent -> not-found/dead.
+    def _missing_spm(_name: str):
+        raise KeyError("spm")
+
+    monkeypatch.setattr(pwd, "getpwnam", _missing_spm)
+    assert status_mod.query_spm_postgres(cgroup_root=cg_root) == {
+        "active": "not-found",
+        "sub": "dead",
+        "restarts": 0,
+    }
+
+    # 7. Malformed / missing populated line -> failed/unknown.
+    cg_root7, _, unit_dir7 = _make_spm_cgroup(tmp_path / "c7")
+    unit_dir7.mkdir(parents=True)
+    (unit_dir7 / "cgroup.events").write_text("frozen 0\n", encoding="ascii")
+    assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root7) == {
+        "active": "failed",
+        "sub": "unknown",
+        "restarts": 0,
+    }
+
+    # 8a. Symlinked cgroup.events -> failed/unknown.
+    cg_root8, _, unit_dir8 = _make_spm_cgroup(tmp_path / "c8")
+    unit_dir8.mkdir(parents=True)
+    real_ev = tmp_path / "real_events"
+    real_ev.write_text("populated 1\n", encoding="ascii")
+    (unit_dir8 / "cgroup.events").symlink_to(real_ev)
+    assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root8) == {
+        "active": "failed",
+        "sub": "unknown",
+        "restarts": 0,
+    }
+
+    # 8b. Symlinked unit_dir (exercises _read_cgroup_populated symlink guard) -> failed/unknown.
+    cg_root8b, _, unit_dir8b = _make_spm_cgroup(tmp_path / "c8b")
+    unit_dir8b.parent.mkdir(parents=True)
+    real_dir = tmp_path / "real_unit_dir"
+    real_dir.mkdir()
+    (real_dir / "cgroup.events").write_text("populated 1\n", encoding="ascii")
+    unit_dir8b.symlink_to(real_dir)
+    assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root8b) == {
+        "active": "failed",
+        "sub": "unknown",
+        "restarts": 0,
+    }
+
+    # 8c. Unit dir exists with no cgroup.events -> falls through to user@<uid>.service check.
+    cg_root8c, user_mgr8c, unit_dir8c = _make_spm_cgroup(tmp_path / "c8c")
+    unit_dir8c.mkdir(parents=True)
+    (user_mgr8c / "cgroup.events").write_text("populated 1\nfrozen 0\n", encoding="ascii")
+    assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root8c) == {
+        "active": "inactive",
+        "sub": "dead",
+        "restarts": 0,
+    }
+
+    # W1.4.1 item 5: leftover SPM_STDOUT_CAP_BYTES removed.
+    assert not hasattr(status_mod, "SPM_STDOUT_CAP_BYTES")
+
+    # 9. Oversized cgroup.events (> 512 B) -> failed/unknown.
+    cg_root9, _, unit_dir9 = _make_spm_cgroup(tmp_path / "c9")
+    unit_dir9.mkdir(parents=True)
+    (unit_dir9 / "cgroup.events").write_text("populated 1\n" + "x" * 600, encoding="ascii")
+    assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root9) == {
+        "active": "failed",
+        "sub": "unknown",
+        "restarts": 0,
+    }
+
+    # 10. Unreadable cgroup.events (EACCES, non-root) -> failed/unknown.
+    if os.geteuid() != 0:
+        cg_root10, _, unit_dir10 = _make_spm_cgroup(tmp_path / "c10")
+        unit_dir10.mkdir(parents=True)
+        ev10 = unit_dir10 / "cgroup.events"
+        ev10.write_text("populated 1\n", encoding="ascii")
+        ev10.chmod(0o000)
+        try:
+            assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root10) == {
+                "active": "failed",
+                "sub": "unknown",
+                "restarts": 0,
+            }
+        finally:
+            ev10.chmod(0o600)
+
+    # 11. Live kernel cgroup2 virtual file (st_size == 0) smoke test if present on host.
+    live_user_mgr = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service")
+    if (live_user_mgr / "cgroup.events").exists():
+        assert status_mod._read_cgroup_populated(live_user_mgr) in ("0", "1")
+
+
+def test_system_unit_access_denied_fails_closed() -> None:
+    """W1.4: Access denied (exit 1) on unit query fails closed to failed/unknown."""
+    def denied_runner(cmd, **kwargs):
+        return subprocess.CompletedProcess(
+            cmd, 1, stdout="", stderr="Failed to get properties: Access denied\n"
+        )
+
+    batch = status_mod._query_system_units_batch(denied_runner)
+    assert batch["stfront"] == {"active": "failed", "sub": "unknown", "restarts": 0}
 
 
 @pytest.mark.parametrize(
@@ -322,9 +467,7 @@ def test_spm_postgres_timeout_and_garbage_clamping() -> None:
         "-1",              # negative
     ],
 )
-def test_spm_postgres_rejects_adversarial_nrestarts(bad_nrestarts: str) -> None:
-    fake_pw = pwd.struct_passwd(("spm", "x", 986, 986, "", "/var/lib/spm", "/usr/sbin/nologin"))
-
+def test_system_unit_rejects_adversarial_nrestarts(bad_nrestarts: str) -> None:
     def hostile_runner(cmd, **kwargs):
         return subprocess.CompletedProcess(
             cmd,
@@ -333,19 +476,11 @@ def test_spm_postgres_rejects_adversarial_nrestarts(bad_nrestarts: str) -> None:
             stderr="",
         )
 
-    assert status_mod.query_spm_postgres(hostile_runner, spm_pw=fake_pw) == {
-        "active": "failed",
-        "sub": "unknown",
-        "restarts": 0,
-    }
-    # System unit parser must also clamp cleanly without crashing.
     sys_res = status_mod._query_system_unit("stfront.service", hostile_runner)
     assert sys_res["restarts"] == 0
 
 
-def test_spm_postgres_valid_max_uint32_and_oversized_stdout() -> None:
-    fake_pw = pwd.struct_passwd(("spm", "x", 986, 986, "", "/var/lib/spm", "/usr/sbin/nologin"))
-
+def test_system_unit_max_uint32_and_runner_stdout_cap() -> None:
     def max_runner(cmd, **kwargs):
         return subprocess.CompletedProcess(
             cmd,
@@ -354,7 +489,7 @@ def test_spm_postgres_valid_max_uint32_and_oversized_stdout() -> None:
             stderr="",
         )
 
-    assert status_mod.query_spm_postgres(max_runner, spm_pw=fake_pw) == {
+    assert status_mod._query_system_unit("stfront.service", max_runner) == {
         "active": "active",
         "sub": "running",
         "restarts": 4294967295,
@@ -367,18 +502,6 @@ def test_spm_postgres_valid_max_uint32_and_oversized_stdout() -> None:
             timeout=3.0,
             max_stdout_bytes=4096,
         )
-
-    # Oversized stdout returned by a mock runner also fails closed.
-    def huge_runner(cmd, **kwargs):
-        return subprocess.CompletedProcess(
-            cmd, 0, stdout="LoadState=loaded\nActiveState=active\nSubState=running\n" + "X" * 5000, stderr=""
-        )
-
-    assert status_mod.query_spm_postgres(huge_runner, spm_pw=fake_pw) == {
-        "active": "failed",
-        "sub": "unknown",
-        "restarts": 0,
-    }
 
 
 # --- 3. nft canonical rendering, dynamic cgroup checks, and retry (W-R4, R2-S3, R3-B1) ----------
@@ -576,23 +699,21 @@ def test_bounded_run_timeout_and_truncate_on_cap() -> None:
     assert len(cp.stdout) == 128
 
 
-def test_collect_units_batched_systemctl_show(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_collect_units_batched_systemctl_show(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls: list[list[str]] = []
     fake_pw = pwd.struct_passwd(("spm", "x", 986, 986, "", "/var/lib/spm", "/sbin/nologin"))
     monkeypatch.setattr(status_mod.pwd, "getpwnam", lambda name: fake_pw)
+    cg_root, _, unit_dir = _make_spm_cgroup(tmp_path)
+    unit_dir.mkdir(parents=True)
+    (unit_dir / "cgroup.events").write_text("populated 1\nfrozen 0\n", encoding="ascii")
 
     def fake_runner(cmd, **kwargs):
         calls.append(list(cmd))
         if cmd[0] == "/usr/bin/systemctl" and "llm-chat@*.service" in cmd:
             return subprocess.CompletedProcess(
                 cmd, 0, stdout="Id=llm-chat@hauhau.service\nActiveState=active\n", stderr=""
-            )
-        if cmd[0] == "/usr/bin/systemctl" and "--user" in cmd:
-            return subprocess.CompletedProcess(
-                cmd,
-                0,
-                stdout="LoadState=loaded\nActiveState=active\nSubState=running\nNRestarts=1\n",
-                stderr="",
             )
         if cmd[0] == "/usr/bin/systemctl" and "show" in cmd:
             blocks = []
@@ -609,14 +730,15 @@ def test_collect_units_batched_systemctl_show(monkeypatch: pytest.MonkeyPatch) -
             return subprocess.CompletedProcess(cmd, 0, stdout="\n\n".join(blocks) + "\n", stderr="")
         return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
 
-    units = status_mod.collect_units(fake_runner)
-    # 1 batched call for all 15 SYSTEM_UNITS + 1 llm-chat discover + 1 llm-chat show + 1 spm-postgres
-    assert len(calls) == 4
+    units = status_mod.collect_units(fake_runner, cgroup_root=cg_root)
+    # 1 batched call for all 15 SYSTEM_UNITS + 1 llm-chat discover + 1 llm-chat show (spm-postgres uses cgroup2, no --user call)
+    assert len(calls) == 3
+    assert not any("--user" in c for c in calls)
+    assert units["spm-postgres"] == {"active": "active", "sub": "running", "restarts": 0}
     assert units["egress-rules"] == {"active": "active", "sub": "running", "restarts": 2}
     assert units["gsmon-status.timer"] == {"active": "active", "sub": "waiting", "restarts": 0}
     assert units["gatehouse-home"] == {"active": "not-found", "sub": "dead", "restarts": 0}
     assert units["llm-chat"] == {"active": "active", "sub": "running", "restarts": 2}
-    assert units["spm-postgres"] == {"active": "active", "sub": "running", "restarts": 1}
 
 
 def test_discover_llm_chat_unit_contract_v1_0_rules(tmp_path: Path) -> None:
@@ -1041,8 +1163,8 @@ restore_or_remove "{untracked}" "untracked.conf"
 def test_w1_build_sh_validate_status_json() -> None:
     import datetime
 
-    def _run_val(doc: dict) -> subprocess.CompletedProcess[str]:
-        script = f'W1_BUILD_LIB_ONLY=1 source "{W1_BUILD_SH}"; validate_status_json'
+    def _run_val(doc: dict, extra_arg: str = "") -> subprocess.CompletedProcess[str]:
+        script = f'W1_BUILD_LIB_ONLY=1 source "{W1_BUILD_SH}"; validate_status_json {extra_arg}'
         return subprocess.run(
             ["bash", "-c", script],
             input=json.dumps(doc),
@@ -1064,6 +1186,12 @@ def test_w1_build_sh_validate_status_json() -> None:
     assert "spm-postgres=" in res_good.stdout
     assert "time_sync=" in res_good.stdout
 
+    # W1.4: --require-spm-active passes when active, fails when failed/inactive/not-found.
+    assert _run_val(good, "--require-spm-active").returncode == 0
+    for bad_state in ("failed", "inactive", "not-found"):
+        bad_spm = dict(good, units={"spm-postgres": {"active": bad_state, "sub": "unknown", "restarts": 0}})
+        assert _run_val(bad_spm, "--require-spm-active").returncode != 0
+
     # Stale generated_at (> 600s old) MUST fail (R2-B1)
     stale = dict(good, generated_at="2020-01-01T00:00:00Z")
     assert _run_val(stale).returncode != 0
@@ -1071,3 +1199,58 @@ def test_w1_build_sh_validate_status_json() -> None:
     # egress_rules_active == False MUST fail (R2-B1)
     bad_egress = dict(good, drops={"egress_rules_active": False})
     assert _run_val(bad_egress).returncode != 0
+
+
+def test_w1_build_sh_check_spm_linger_gate(tmp_path: Path) -> None:
+    """W1.4.1 items 3 & 4: account + linger gate in do_check (explicit [SKIP], [PASS], [FAIL])."""
+    import datetime
+
+    now_str = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    active_doc = json.dumps(
+        {
+            "schema_version": 1,
+            "generated_at": now_str,
+            "drops": {"egress_rules_active": True},
+            "units": {"spm-postgres": {"active": "active", "sub": "running", "restarts": 0}},
+            "time_sync": {"synced": True, "offset_ms": 1},
+        }
+    )
+    failed_doc = json.dumps(
+        {
+            "schema_version": 1,
+            "generated_at": now_str,
+            "drops": {"egress_rules_active": True},
+            "units": {"spm-postgres": {"active": "failed", "sub": "unknown", "restarts": 0}},
+            "time_sync": {"synced": True, "offset_ms": 1},
+        }
+    )
+    linger_file = tmp_path / "spm"
+
+    def _run_gate(raw: str, spm_exists: str, linger: Path) -> subprocess.CompletedProcess[str]:
+        script = (
+            f'export W1_BUILD_LIB_ONLY=1; source "{W1_BUILD_SH}"; '
+            f'raw="$(cat)"; check_spm_linger_gate "$raw" "{spm_exists}" "{linger}"'
+        )
+        return subprocess.run(["bash", "-c", script], input=raw, capture_output=True, text=True)
+
+    # 1. spm account absent -> explicit [SKIP], rc 0.
+    r_absent = _run_gate(failed_doc, "0", linger_file)
+    assert r_absent.returncode == 0
+    assert "[SKIP]" in r_absent.stdout
+
+    # 2. spm exists without linger file -> explicit [SKIP] (never silent), rc 0.
+    r_no_linger = _run_gate(failed_doc, "1", linger_file)
+    assert r_no_linger.returncode == 0
+    assert "[SKIP]" in r_no_linger.stdout
+    assert "without linger" in r_no_linger.stdout
+
+    # 3. spm exists with linger file + spm-postgres active -> [PASS], rc 0.
+    linger_file.write_text("", encoding="ascii")
+    r_pass = _run_gate(active_doc, "1", linger_file)
+    assert r_pass.returncode == 0
+    assert "[PASS]" in r_pass.stdout
+
+    # 4. spm exists with linger file + spm-postgres failed -> [FAIL], rc 1.
+    r_fail = _run_gate(failed_doc, "1", linger_file)
+    assert r_fail.returncode == 1
+    assert "[FAIL]" in r_fail.stderr

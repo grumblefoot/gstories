@@ -569,6 +569,24 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
     the last reviewer says so: the owner's hash check of the installed files still holds.
   - **Look at the audit log, not only the unit's journal.** The SELinux denials came from a `passt`
     run outside the unit, which nothing else would have shown.
+- **Fourth batch (12-31, the W1 + S1 window):**
+  - **A rehearsal tests only what the guest holds.** W1's `spm-postgres` query returned
+    "not-found" in the Proving Ground (no `spm` user) and failed on AMDServer. For each check, ask
+    what it reads in the guest; a "not-found" or skipped path is unrehearsed. Give the guest the
+    accounts and units the step touches (the stack cell, owner 12-31).
+  - **Check from the caller's context.** A query that works from a login (`sudo -u`) can be refused
+    from a system service (SELinux on `spm`'s user manager). Probe with `systemd-run`, as the step
+    will run, and use `--collect` so failed probes leave no units behind.
+  - **Write the rollback rules before the window.** The runbook named which failures roll back; W1
+    was rolled back in 90 seconds with no debate, and the dead-man switch stood behind it.
+  - **`sudo cmd /root/dir/*` expands the glob as the caller.** In a root-only folder it matches
+    nothing. Use `sudo sh -c '…'`, and count the lines of output.
+  - **Check every source is reachable without credentials before the brief.** The owner's SPM repos
+    on GitHub are private; their origin is aiserver's own repos. Read them by commit id with
+    `git archive`: the id pins the content wherever it's read. Set `GIT_ASKPASS=/bin/false` so a
+    failed fetch can't open a login prompt.
+  - **Redact as output arrives.** Pipe window output through `sed` to replace the LAN address before
+    it reaches the transcript or a record.
 
 #### Working with the owner
 - Plain language first; one question where the answer changes what happens, with a recommendation.
@@ -583,6 +601,8 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
 - *(12-30)* Visibility before progress: agents can't read aiserver's journal or audit log, so the
   owner made a numbers-only log status (W8a) a gate before any rehearsal, and chose to expand an existing
   cell (the watcher) rather than start a new one.
+- *(12-31)* Build for where the service is going: it will be on gstories.org, so the watcher is held
+  to the logging standards now (OWASP, NIST AU, CIS 8), while the box is still household-only.
 
 ## 7. Open questions for the owner
 

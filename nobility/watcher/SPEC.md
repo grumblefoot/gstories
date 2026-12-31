@@ -64,7 +64,7 @@ owner's attention (anti-fatigue).
 
 | Attacker | Reaches | Controls |
 |---|---|---|
-| Taken-over service account on AMDServer (`st`, `spm`, `llm`, `stfront`, `gh-home`, `gh-front`) | Its own files, logs, local sockets, `spm` subuids, unprivileged multicast joins | Cannot write `/var/lib/gsmon/`, bucket P/U files, or `gsmon`'s key; text it writes is never read by watcher; `spm` user-bus query is time-bounded and clamped; `spm` subuids `200000-265535` caught in rule 2 (`drop_service`); kernel IGMP/MLD multicast reports caught in `kernel_mcast` (alert only, no latch); bucket S hashed in per-UID capped child (`s_st_perms` contained to `sillytavern`) |
+| Taken-over service account on AMDServer (`st`, `spm`, `llm`, `stfront`, `gh-home`, `gh-front`) | Its own files, logs, local sockets, `spm` subuids, unprivileged multicast joins | Cannot write `/var/lib/gsmon/`, bucket P/U files, or `gsmon`'s key; text it writes is never read by watcher; `spm-postgres` is read from kernel cgroup2 `cgroup.events` (`O_NOFOLLOW`, 512 B cap, availability-only, no user-bus query); `spm` subuids `200000-265535` caught in rule 2 (`drop_service`); kernel IGMP/MLD multicast reports caught in `kernel_mcast` (alert only, no latch); bucket S hashed in per-UID capped child (`s_st_perms` contained to `sillytavern`) |
 | Compromised `osmon` (tricked agent or browser on aiserver) | `osmon`'s files, repo working tree, Royalty export folder | Cannot read `gs-watch`'s key, ntfy token, logs, or Gatehouse mirror; cannot reach ntfy's publish Unix socket or share a loopback IP with the phone (ntfy binds tailnet IP + Unix socket only); cannot write `state.json`, baselines, control files, or watcher code (root-owned); self-watch forks and calls `setgroups([])` + `setresgid`/`setresuid` with `O_NONBLOCK\|O_NOFOLLOW` |
 | Taken-over `gs-watch` on aiserver | `gsmon` read-only SSH, ntfy publish Unix socket, `state.json` | Cannot rewrite its own code, baselines, or control files (parent `/var/lib/gs-watch/` is `root:gs-watch 0750`); cannot run shells or `sudo` on AMDServer; cannot clear unreviewed marks or trigger `gs-update`; worst case through `state.json` is closing front door, stopping/restarting a listed unit, or blocking updates (accepted, Seed 2f) |
 | Hostile payload from AMDServer | `status.json`, `detail`, `output.jsonl` | Hard byte caps, strict JSON schema (numbers/fixed words/64-hex only), `parse_record` chain verification, fixed error codes only (no raw exception strings); refusal is a latched host-level trigger |
@@ -146,11 +146,24 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - It MUST NOT read chats, cards, SPM logs, Postgres tables, unit descriptions, or raw journal
     lines. Kernel error counts (`mce`, `aer`, `gpu_ring_timeout`, `gpu_reset`) MUST filter strictly
     on kernel-sourced journal entries (`_TRANSPORT=kernel`) so no service account can spoof them.
-  - Querying `spm-postgres` (user Quadlet under untrusted service account `spm`, UID 986) MUST run
-    under a hard **3-second timeout** with a sanitized environment and strict enum/int clamping; on
-    timeout or unexpected output, emit `{"active": "failed", "sub": "unknown", "restarts": 0}` so a
-    compromised `spm` user D-Bus socket cannot hang `gsmon-status` or poison `status.json` into a
-    host-level `status_schema_invalid` trigger.
+  - Querying `spm-postgres` (user Quadlet under untrusted service account `spm`, UID 986) MUST NOT
+    invoke `systemctl --user` or drop privileges to `spm` (from a system service, `spm`'s user
+    manager hits an SELinux `service` `status` denial on Quadlet's generator output). Instead, root
+    `gsmon-status` reads `populated` from
+    `/sys/fs/cgroup/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/spm-postgres.service/cgroup.events`
+    (`O_NOFOLLOW`, `S_ISREG`, `512` B cap, symlink check, strict ASCII `^populated ([01])\Z`):
+    `populated 1` → `{"active": "active", "sub": "running", "restarts": 0}`; `populated 0` or unit
+    dir absent while `user@<uid>.service/cgroup.events` has `populated 1` →
+    `{"active": "inactive", "sub": "dead", "restarts": 0}`; `spm` account absent →
+    `{"active": "not-found", "sub": "dead", "restarts": 0}`; anything unreadable, symlinked,
+    malformed, oversized, or manager absent/unpopulated → `{"active": "failed", "sub": "unknown",
+    "restarts": 0}`. **Meaning and limits (W1.4.1):** `populated 1` means "has processes", not
+    "healthy" (a starting unit reads `active`, a crash-looping unit with `Restart=on-failure` can
+    read `active`, and `restarts` is always `0` because cgroup2 does not expose `NRestarts` — no
+    watcher alert may be built on `spm-postgres.restarts`). Because systemd delegates
+    `user@<uid>.service` to `spm`, a compromised `spm` could create a matching cgroup and spoof
+    `active`; treat `units["spm-postgres"]` as availability information only, never as evidence
+    that `spm` is intact.
   - Missing `NRestarts` on `.timer` units defaults to `0`.
   - **Live egress verification every 5 minutes (B6, R2-S3, R3-B1):** `gsmon-status` checks that
     `egress-rules.service` is `active` AND that `nft -j list table inet egress` succeeds with both
@@ -851,7 +864,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 | W-C1 | W-R8, W-R9 | Each threshold (unit down, `gpu_count_mismatch`, disk/mem, time offset, tailscale offline, kernel error from `_TRANSPORT=kernel` only, `cpu_high_60s_at` closing after 1 h, `heat_guard_stale`, `status_stale`, `hashes_stale`) fires on a synthetic test value and reaches the owner's phone via ntfy with fixed words only. |
 | W-C2 | W-R8, W-R10, W-R13, W-R15 | Stopping a `required_units` unit (two fresh pulls → `"restart"`, including a second `llm-chat@*` enabled profile that has failed, while a unit not in `required_units` gets no `"restart"`; S4, F1), `front_closed == true` suppressing `stfront` restart (S7), raising a drop counter (`drop_service`, `drop_other`, `forward`, `spm` subuid `200000-265535` → `drop_service`, `st` multicast join → `kernel_mcast` with `drop_other == 0`, >6 pkt/min still drops in `egress.nft`), flushing `table inet egress` (`egress_rules_active == false` → `live_rules_mismatch` within ~20 min / one status+pull cycle), changing a hashed file in P, U (during and outside an update window), and S (`s_st_perms` stops only `sillytavern`; `s_stfront` emits `front_door = "close"` with `front_door_reason = "stfront_s_mismatch"` and NEVER `unit_actions["stfront"] = "stop"`; `spm-postgres` never appears in `unit_actions`; S7), and changing a live egress rule each produce the exact expected alert and latched state-file word; a subsequent clean pull does NOT unlatch `front_door = "close"` or emit `"restart"` for `stfront`; `steward_update_overdue` neither blocks `update_gate` nor flaps, fires on `run_finished_at == null` after `steward_armed_at + 8 days` with 7 clear days, does not reset `gate_clear_since` on a `< 2 h` block, does not falsely resolve on a gate block once open, and future `steward_armed_at > now + 60 s` alerts `config_invalid_steward_armed_at` (S1, S7, F2); `update_failed` fires on `failed_*`/`refused_egress_inactive`, does not block `update_gate`, and clears only on `ok_*` (F4); `containment_stfront_still_up` (for `active`/`activating`/`reloading`/`deactivating`), `containment_unit_still_up` (including after a reboot while latched), and `containment_mark_missing` evaluate on every fresh pull with `status.generated_at > first_emit + 60s` and close only when cleared or false (S2, S7, F3); `state_file_perm_bad` / `state_file_schema_invalid` / `state_file_write_failed` unlink the temp file and keep `latest_status.json` from showing a latch as cleared (S6, N-b, N-c, R3 Note 4); a planted leftover temp file for `state.json` or `latches.json` does not block subsequent writes (R2-1, R3-1); if saving `latches.json` fails once during a `drop_other` rise, the latch is still present after the next clean pull, and if all disk writes fail, the alert still reaches the phone from memory (R4-2); an Interface 4 hold suppresses all latches without hiding `change_window` alerts; a generated lowercase `latch_id` passes `unlatch.json` validation and clears exactly that one latch. |
 | W-C3 | W-R8, W-R9, W-R15 | Stopping the pull (or freezing `status.json` `generated_at`) for 60 minutes raises `pull_missed` and **reaches the phone** while the pull timer is disabled (via the 10-minute liveness timer delivering the H2 queue itself; R4-1); a pull that hangs after SSH login times out in-process at 20 s and still writes a failed-pull `state.json`; when `/run/gs-ntfy/ntfy.sock` accepts connections and never replies, `state.json` is still written first, delivery stops within the 5 s budget, and alerts stay queued; the daily heartbeat never sends `all_green` when `last_pull_age_min > 60` or any alert is open, and includes `unreviewed_days=D` while `update.unreviewed == true` (R2-1, N4, R3-2, R3-3). |
-| W-C4 | W-R6, W-R8 | An oversize (>16 KB) or malformed `status.json` (or missing hash category after W4) is refused with a fixed-code alert (no raw exception text) and latches `front_door = "close"`; a hung/garbage `spm` user D-Bus clamps cleanly to `spm-postgres` `failed` without poisoning `status.json`. |
+| W-C4 | W-R6, W-R8 | An oversize (>16 KB) or malformed `status.json` (or missing hash category after W4) is refused with a fixed-code alert (no raw exception text) and latches `front_door = "close"`; an unreadable, symlinked, oversized, or malformed `spm-postgres` cgroup2 `cgroup.events` (or down `user@<uid>.service`) clamps cleanly to `spm-postgres` `failed`/`unknown` without poisoning `status.json`. |
 | W-C5 | W-R2, W-R6 | `sshd -T -C user=gsmon,addr=<aiserver>` and `user=amdserveradmin,addr=<aiserver>` both show expected settings; `gsmon` from any other address is refused; `ssh gsmon@ 'id'`, shell, TCP/streamlocal forward, and unknown commands return 0 bytes and non-zero exit; `gsmon` has no `sudo`, no `systemd-journal`, and zero outbound/loopback access. |
 | W-C6 | W-R12 | With a lowered test limit, `gs-heat-guard` writes `/var/lib/gsmon/heat-trip` first, then stops `llm-chat@*.service`; the unit stays stopped after a reboot (`AssertPathExists=!`); `llm-switch.sh` refuses at the top and reports the trip until the owner removes the trip file; `state.json` does NOT emit `"restart"` for `llm-chat` while tripped; an unreadable sensor sample does not reset the 60 s counter; a hung guard triggers `heat_guard_stale`. |
 | W-C7 | W-R8 | A reboot with non-zero drops immediately after raises an alert; a counter decreasing with the same `boot_id` raises `counter_reset_same_boot` (and latches `front_door = "close"` when armed); a `drop_other` rise overlapping an active or finished `gs-update` run alerts `drop_other_during_update` without latching; a brief `egress_rules_active == false` during `update_active` skips counter comparisons and resumes against the last good snapshot without false `counter_reset_same_boot` or post-recovery rise (R4-S2); an update mark 30 s ahead of `status.generated_at` counts as active (R5-S1), while a mark `>= 10800` s old or `> 60` s ahead raises `update_stuck` and stops suppressing latches. |
@@ -931,9 +944,22 @@ from this repo alone (including `p_egress_live` digest before/after an `nftables
 `timeout 120` covers W4 hashing of `/opt` trees per N2, and any churn in
 `.claude/settings.local.json` or `~/.local/bin/`):
 
-- *(None yet — nothing built.)*
+- **2026-12-31 (W1 + S1 window on AMDServer):** `status.json` size was `2746` bytes; `openssh-server`
+  was `10.6p1` (`sshd -T` emits CamelCase keywords); `time_sync` synced at `2` ms; `tailscale` online;
+  `check` 30/30, 0 AVCs. W1 was rolled back because `systemctl --user show spm-postgres.service` from a
+  system service hit a user-manager SELinux `status` denial (`init_t` vs `user_tmp_t` on Quadlet's
+  `/run/user/<uid>/systemd/generator/spm-postgres.service`) — fixed in W1.4 by reading `populated` from
+  `/sys/fs/cgroup/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/spm-postgres.service/cgroup.events`
+  (`restarts` reported as `0` since cgroup2 does not expose `NRestarts`). GPU and CPU sensor labels were
+  not recorded before rollback and will be captured in the next W1 window.
 
 ## 10. Changelog
+
+- `0.14` (2026-12-31, W1.4 / W1.4.1 cgroup2 `spm-postgres` + `adjtimex` docs): Replaced the
+  `systemctl --user` `spm-postgres` query in W-R4 and W-C4 with the kernel cgroup2 `cgroup.events`
+  rule (`app.slice/spm-postgres.service`, `restarts` always `0`), documented its availability-only
+  and crash-loop limits (no alert on `spm-postgres.restarts`; delegated subtree trust boundary),
+  and recorded W1 live-box findings in §9.
 
 - `0.13` (2026-12-30, W8a aiserver log status + Contract v1.1 alignment): Added `W-R19` (W8a
   `gs-aiserver-status.service`/`.timer`, polkit `50-gs-aiserver-status.rules`, numbers-only

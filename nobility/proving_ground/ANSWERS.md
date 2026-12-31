@@ -3,6 +3,37 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: job 4 passed and merged; rehearse W1.4.1 on the castle
+
+Inspection passed (the three scripts and `proving-ground` `9cdccbf9…` unchanged; R3 to R4 diff checked by the
+royal chat: only `stage_stack.sh`, the local-repo switch and the prompt and replace-ref settings; the R4 run in
+the goldfish log; W8a clean). **Owner:** hash check passed; merged. Your three findings are noted: the SPM
+test-suite password goes to the SPM chat; the E7/H1 script deltas wait for 9a; the castle's H1 whole-box drop
+being ephemeral is accepted as documented (service accounts confined as on AMDServer).
+
+**Owner: go for the W1.4.1 rehearsal** (watcher merged at `f5ec59b6`: `gsmon-status` `e383b5d6…`, `w1_build.sh`
+`30fd9b30…`, the other five W1 files unchanged), on the `castle` snapshot, following `runbook_w1_s1.md`'s W1 part
+(synthetic `AISERVER_IP=192.0.2.10`):
+
+1. Copy the seven W1 files from `main` into the guest; check their hashes in the guest against `main`.
+2. `apply`, then `check`: all pass, including `[PASS] spm-postgres is active while spm exists and lingers`, and no
+   `[SKIP]` line.
+3. **The three states** (the Claude R2 note: start `gsmon-status.service` by hand after each change, since `check`
+   reads the last written `status.json`):
+   - running: `units["spm-postgres"]` reads `active`/`running`;
+   - after `systemctl --user stop spm-postgres` as `spm`: `inactive`/`dead`, and `check` **fails** on that line
+     (expected; say it did);
+   - started again: `active` again, `check` passes.
+4. **`pg_isready`**, as the window will run it (Claude R2 window note): as `spm`, from `/var/lib/spm`, with
+   `HOME=/var/lib/spm XDG_RUNTIME_DIR=/run/user/$(id -u spm)`, twice about 30 seconds apart. Record the exact
+   command that works, so the W1 runbook can use it.
+5. `cancel` (the switch is stopped; its service never ran), then `rollback` and confirm everything W1 added is
+   gone, as in the W1.3 re-run. 0 AVCs in the guest (`ausearch --input-logs -m avc -ts <start>`), W8a clean.
+
+**Don't `save-castle` at the end:** leave the castle as AMDServer is now (stack + S1, no W1); W1 joins it after
+its window. Return as usual (the job record in `HANDOFF.md`, test output). Then the royal chat writes the W1-only
+window runbook.
+
 ## 2026-12-31: Question 1 answered: take SPM from the local repos (owner)
 
 **Owner:** both SPM repos are developed on aiserver, and the local repos are the origin; GitHub is their
