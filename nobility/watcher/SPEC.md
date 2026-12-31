@@ -670,8 +670,11 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - **Unit, timer, and polkit:**
     - Root oneshot `gs-aiserver-status.service` (`Type=oneshot`,
       `ExecStart=/usr/local/sbin/gs-aiserver-status`, `#!/usr/bin/python3 -IB`, pure stdlib,
-      `TimeoutStartSec=60s`, `MemoryMax=128M`, `TasksMax=16`, `NoNewPrivileges=yes`,
-      `PrivateNetwork=yes`, `PrivateTmp=yes`, `ProtectSystem=strict`, `ProtectHome=yes`,
+      `TimeoutStartSec=60s`, `MemoryMax=128M`, `TasksMax=16`, `StartLimitIntervalSec=60s`,
+      `StartLimitBurst=12`, `NoNewPrivileges=yes`, `PrivateNetwork=yes`, `PrivateTmp=yes`,
+      `PrivateDevices=yes`, `ProtectSystem=strict`, `ProtectHome=yes`,
+      `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectControlGroups=yes`,
+      `RestrictNamespaces=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes`,
       `ReadWritePaths=/var/lib/gs-aiserver-status`, `ReadOnlyPaths=/var/log/audit /var/lib/proving-ground`).
     - Timer `gs-aiserver-status.timer` (`OnBootSec=1min`, `OnUnitActiveSec=5min`).
     - Polkit rule `/etc/polkit-1/rules.d/50-gs-aiserver-status.rules` (`root:root 0644`): permits
@@ -680,8 +683,10 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   - **Paths and permissions:**
     - `/var/lib/gs-aiserver-status/` (`root:root 0755`)
     - `/var/lib/gs-aiserver-status/status.json` (`root:root 0644`, hard cap `16384` bytes, written
-      atomically with random-suffix `O_CREAT | O_EXCL | O_NOFOLLOW`, `fchmod 0644`, `fsync`,
-      `rename`, parent dir `fsync`). Readable by `osmon`, agents, and `gs-watch`.
+      atomically with random-suffix `O_CREAT | O_EXCL | O_NOFOLLOW` at mode `0600`, `fchmod 0644`,
+      `fsync`, `rename`, parent dir `fsync`; if serialized output exceeds `16384` bytes, fail closed
+      and keep the previous `status.json` rather than writing truncated JSON). Readable by `osmon`,
+      agents, and `gs-watch`.
     - `/var/lib/gs-aiserver-status/state/` (`root:root 0700`, `cursors.json` `root:root 0600`):
       root-only cursor state (`boot_id`, `journal_cursor`, `audit_last_epoch_s`, `audit_last_serial`,
       `last_run_at`, `last_pg_stop`) so `osmon` can neither read nor tamper with cursors.
@@ -710,9 +715,13 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
         root-only `state/cursors.json` across runs.
       - `fence`: when `proving-ground.service` `active ∈ {"active", "activating", "reloading",
         "deactivating"}`, reads `/var/lib/proving-ground/fence.invocation` (`O_RDONLY | O_NOFOLLOW
-        | O_NONBLOCK | O_CLOEXEC`, `S_ISREG`, max `64` bytes, `^[0-9a-f]{32}\Z`) and compares
-        against `InvocationID` → `"verified"` on exact match, else `"unverified"`; when
-        inactive/failed/not-found → `"stopped"`.
+        | O_NONBLOCK | O_CLOEXEC`, `S_ISREG`, max `64` bytes, matching `^[0-9a-f]{32}\n?\Z` after
+        allowing the producer's single trailing newline; S1) and compares the 32-hex ID against
+        `InvocationID` → `"verified"` on exact match, else `"unverified"`; when
+        inactive/failed/not-found → `"stopped"`. *Trust boundary (S3):* because
+        `/var/lib/proving-ground/` is `gs-proving` group-writable (`2770`) and `osmon` is in
+        `gs-proving`, `fence == "verified"` confirms the mark written by `proving-ground` matches
+        the running unit (informational; not proof against a compromised `osmon`).
     - `selinux`: `{ "enforcing": <bool|null>, "avc_since_last": <avc_counts>,
       "avc_since_boot": <avc_counts> }` where `<avc_counts>` is
       `{ "proving_ground": <int>, "system_other": <int>, "user_session": <int>, "other": <int> }`.
@@ -724,13 +733,13 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       everything else → `other`.
     - `journal`: `{ "warn_or_worse_since_last": { <each listed unit>: <int> },
       "ip_filter_unsupported_since_last": <int>, "lines_capped": <bool> }`. Read via
-      `/usr/bin/journalctl -o json --output-fields=__CURSOR,_SYSTEMD_UNIT,PRIORITY,MESSAGE,SYSLOG_IDENTIFIER`
+      `/usr/bin/journalctl -o json --output-fields=__CURSOR,_SYSTEMD_UNIT,_UID,PRIORITY,MESSAGE`
       (with `--after-cursor=<cursor>` when valid, else `-b`), capped at `10000` lines, `4 MiB`
       stdout, and `15 s` timeout per run. Counts per listed unit where `_SYSTEMD_UNIT == <unit>`
       and `PRIORITY ∈ {"0","1","2","3","4"}`; counts `ip_filter_unsupported_since_last` strictly
-      when `(_SYSTEMD_UNIT == "init.scope" or SYSLOG_IDENTIFIER == "systemd")` and `MESSAGE`
-      contains `"IP address filtering not supported"` (never matching untrusted `comm=` or
-      non-systemd entries).
+      when `_SYSTEMD_UNIT == "init.scope"` **AND** `_UID == "0"` and `MESSAGE` contains
+      `"IP address filtering not supported"` (never matching client-forgeable `SYSLOG_IDENTIFIER`
+      or `comm=`; S2).
     - `system`: `{ "failed_units_count": <int>, "auth_failures_since_last": { "sudo": <int>,
       "su": <int>, "other": <int> } }`. `failed_units_count` counts lines from
       `systemctl --failed --no-legend --no-pager --plain`; `auth_failures_since_last` counts
@@ -826,7 +835,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 | W-C12 | W-R16 | Modifying a watched aiserver path (incl. `~/.local/bin`, `~/.bashrc.d`, `~/.ssh/config`, `/usr/local/lib/gatehouse/`) raises `aiserver_selfwatch_mismatch`; a planted FIFO in `~osmon` does not hang self-watch; `gs-watch` cannot read `/etc/ntfy/server.yml` or `/etc/sudoers`. |
 | W-C13 | W-R18 | `gh-tail` rejects non-digits, enforces line/byte/time caps, and signals truncation/overlong lines; tampering or truncation raises `GH-SINGLE: event=copy_tampered`; a network error during `check_prefix` raises non-`OSError` `TransportError` and retries without false `copy_tampered`; stopping Gatehouse watcher for >180 s raises `GH-SINGLE: event=watcher_stopped`; stopping `gs-watch-gh.service` for >10 min raises `gh_collector_stale` and blocks `HEARTBEAT: all_green`; transient sink failures retry without killing the daemon; `single` alerts are not delayed by `summed` bursts, first-in-5m critical events bypass the cap, and repeats roll into per-event overflow counts. |
 | W-C14 | W-R17 | (If W9 ever built) Unknown report names, symlinks, hardlinks (`st_nlink > 1`), oversize requests, and rate-limit excess are refused; `detail <category>` is unreachable via diagnostics. |
-| W-C15 | W-R19 | W8a `gs-aiserver-status` writes valid `status.json` (`root:root 0644`, `<= 16384` B) and keeps `state/` `0700` unreadable to `osmon`; polkit lets `osmon` run `systemctl start gs-aiserver-status.service` only (refuses `stop`/`restart`); hostile journal/audit fixtures (overlong lines, quotes, ANSI escape codes, fake `"graceful powerdown timed out"` or `"IP address filtering not supported"` inside `comm=`, symlinked `fence.invocation`) never crash, never echo raw text, and never spoof counts; `proving_ground.last_stop` distinguishes `graceful`/`forced`/`unknown` and `fence` distinguishes `verified`/`unverified`/`stopped`; `selinux` splits AVCs into `proving_ground`/`system_other`/`user_session`/`other` both since-last and since-boot; `w8a_install.sh` passes `apply`/`check`/`rollback`. |
+| W-C15 | W-R19 | W8a `gs-aiserver-status` writes valid `status.json` (`root:root 0644`, `<= 16384` B) and keeps `state/` `0700` unreadable to `osmon`; polkit lets `osmon` run `systemctl start gs-aiserver-status.service` only (refuses `stop`/`restart`); hostile journal/audit fixtures (overlong lines, quotes, ANSI escape codes, fake `"graceful powerdown timed out"` or `"IP address filtering not supported"` inside `comm=` or a forged user-session entry with `SYSLOG_IDENTIFIER=systemd`, symlinked `fence.invocation`) never crash, never echo raw text, and never spoof counts; `proving_ground.last_stop` distinguishes `graceful`/`forced`/`unknown` and `fence` distinguishes `verified` (with newline-terminated `fence.invocation`), `unverified`, and `stopped`; `selinux` splits AVCs into `proving_ground`/`system_other`/`user_session`/`other` both since-last and since-boot; `w8a_install.sh` passes `apply`/`check`/`rollback`. |
 
 ## 6. Interfaces
 
