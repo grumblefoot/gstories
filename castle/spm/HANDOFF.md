@@ -9,6 +9,35 @@ For each return, give:
 - the review reports (in the SPM repo, or under `docs/audits/` here, named `spm_<topic>_r<N>_<hermes|claude>.md`);
 - anything left uncommitted (there should be nothing).
 
+## 2026-12-31: live_llm tier run on aiserver (2 passed, 2 failed — no fixes made during pause)
+
+- **SPM repo & branch:** `~/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh`, branch `feat/e2e-live-backend`, commit `2cceba1e1da07505f1e330244e82bb6f2e2c2094` (clean; no code edits made during the pause).
+- **Backend & model id reported by `GET http://127.0.0.1:8090/v1/models`:**
+  - `id`: `hauhau-gemma4-26b-q4km` (`owned_by: llamacpp`, `n_ctx: 32768`)
+  - Embeddings backend: Lemonade on `http://127.0.0.1:13305/v1` (`embed-gemma-300m-FLM`)
+- **Command:**
+  ```bash
+  env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u SPM_E2E_LLM_KEY_FILE \
+    RUN_LIVE_LLM_TESTS=1 \
+    SPM_E2E_LLM_URL=http://127.0.0.1:8090/v1 \
+    SPM_E2E_LLM_MODEL=hauhau-gemma4-26b-q4km \
+    SPM_E2E_EMBEDDING_URL=http://127.0.0.1:13305/v1 \
+    SPM_TEST_DB=spm_test_agy \
+    .venv/bin/python -m pytest tests/ -m live_llm -rs -v --durations=0
+  ```
+  (`spm-postgres` started for the run, stopped immediately after.)
+- **Result:** **2 passed, 2 failed, 0 skipped** (2641 deselected) in **13.08s**:
+  1. `tests/test_embeddings_track_b.py::test_live_lemonade_embed_gemma_768_dims` — **PASSED** (10.75s)
+  2. `tests/test_live_llm_e2e.py::test_live_backend_models_and_direct_completion` — **PASSED** (1.42s)
+  3. `tests/test_live_llm_e2e.py::test_live_proxy_synthetic_turn_and_memory` — **FAILED** (<0.01s)
+  4. `tests/test_live_llm_e2e.py::test_live_proxy_gating_no_leak_to_absent_character` — **FAILED** (<0.01s)
+- **Failure cause (both proxy e2e tests, identical):**
+  - `tests/test_live_llm_e2e.py:97` in `_live_stack`: `AttributeError: <proxy.core.llm_scheduler.ScheduledLLMClient object> has no attribute '_explicit_base_url'`.
+  - `routes.lemonade_client` is wrapped in `ScheduledLLMClient`, not a bare `LemonadeLLMClient`, so `_live_stack` needs to configure the wrapper's `base_url` / underlying client instead of `_explicit_base_url`.
+  - Note: `LiveLLMConfig.__repr__` redacted URL/key cleanly in the pytest traceback (`LiveLLMConfig(model='hauhau-gemma4-26b-q4km', key_configured=False, reported_models=('hauhau-gemma4-26b-q4km',))`).
+- **Next step (after pause ends):** fix `_live_stack` in `tests/test_live_llm_e2e.py` (with an offline unit/mock test covering `ScheduledLLMClient` wiring) and run a Hermes review round once `gufo-flash` is back up.
+- **Uncommitted state:** nothing uncommitted in `SovereignPersistanceMesh` or `gstories-worktrees/spm_cell`.
+
 ## 2026-12-31: v0.6.1 tagged locally + `feat/e2e-live-backend` built (AMDBox on hold)
 
 ### Part 1: `v0.6.1` release (tests & docs only, no runtime change)
