@@ -86,9 +86,9 @@ All external fetches run on aiserver in `nobility/proving_ground/stage_stack.sh`
 
 | Component | Source | Pin / Verification |
 |---|---|---|
-| SPM (`v0.6.0`) | `https://github.com/grumblefoot/SovereignPersonaMesh.git` (note: GitHub repo is `SovereignPersonaMesh`, while aiserver dev checkout is `SovereignPersistanceMesh`) | Tag `v0.6.0`, commit `6586fa94735f3649463eb731d346b53d6728919e`; compare against aiserver SPM `v0.6.0` commit (any difference is a finding, not resolved by picking). Commit hash is the invariant (git-archive tarballs need not match E7a's `5008fedc…` gzip bytes). |
+| SPM (`v0.6.0`) | Local origin repo `/home/osmon/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh` via read-only `git archive` by commit ID (owner, Question 1 answer) | Tag `v0.6.0` verified to resolve to commit `6586fa94735f3649463eb731d346b53d6728919e` (`GIT_NO_REPLACE_OBJECTS=1`); never reads working tree/logs/backups/secrets. |
 | SPM Python 3.14 wheels | Exact 24 wheels pinned in `amdserver/e7/staged_hashes.txt` (lines 19–42) | Generate `requirements-py314.lock` deterministically from `staged_hashes.txt` (`<pkg>==<ver> --hash=sha256:<sha>`), download via `python3.14 -m pip download --require-hashes --only-binary=:all:`, verify every wheel SHA-256 against `staged_hashes.txt`, and install offline in guest with `--no-index --require-hashes` (zero PyPI drift). |
-| `SPM-Chat-ID` extension | `st_extension/SPM-Chat-ID` from `git archive 6586fa94…` of the GitHub SPM clone | Placed in `public/scripts/extensions/third-party/SPM-Chat-ID/`; separately clone `https://github.com/grumblefoot/SillyTavern-SPM.git` into temp dir **only** to record file SHA-256 comparison (never installed). |
+| `SPM-Chat-ID` extension | `st_extension/SPM-Chat-ID` from `git archive 6586fa94…` of the local origin SPM repo | Placed in `public/scripts/extensions/third-party/SPM-Chat-ID/`; separately archive local `/home/osmon/Desktop/Experiments/SillyTavern/SillyTavern-SPM` at commit `882c3dc083fe634b88b317d5d5b65c1fbc5943ac` into temp dir **only** to record file SHA-256 comparison (never installed). |
 | Postgres (`pgvector`) | `docker.io/pgvector/pgvector:pg16@sha256:1d533553fefe4f12e5d80c7b80622ba0c382abb5758856f52983d8789179f0fb` | Image ID `5fa1d4c74299c466a1a051ed66ce7a44b69cf27b66444a202f7e5592963ed596`; tagged `localhost/pgvector-pg16:e7a`, saved as OCI archive (`pgvector-pg16.oci.tar`). |
 | SillyTavern `1.20.2` | `https://github.com/SillyTavern/SillyTavern.git` at tag `1.20.2` + release tarball | Commit `ee4bd4fd7bcafc58e35bbad0df2af8b8498859e4` and tarball SHA-256 `f4d373a5…798f` (from `amdserver/e8/apps/st_stage.sh`); `diff -r` git archive vs tarball; verify `package.json` version == `1.20.2`; build with `npm ci --no-audit --no-fund --omit=dev` (Node 26, pinned `package-lock.json`); S8-R6 symlink check. (1.20.1 `OLD_BUILD` update-provenance diff is omitted for this fresh build.) |
 | Guest OS packages | Fedora 45 official `dnf` repos (RPM GPG verified) | `nodejs26`, `python3.14`, `podman`, `sudo` (installed before egress rules; `nftables`, `logrotate`, `audit` already in base image). |
@@ -137,21 +137,42 @@ Built from `clean` as a full from-scratch base (since `p1`/`p3`/`p4` establish t
 
 Updated whenever a passed step is added to the `castle` snapshot (synthetic data only; never live AMDServer data).
 
-- **Base (`clean`):** `Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2` (`50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0`), SELinux `Enforcing`.
-- **Stand-ins (2026-12-31):** accounts `amdserveradmin`, `gsmon`, `spm`; `/var/lib/spm/logs/spm.log` (empty); `/etc/ssh/sshd_config.d/10-e7a-hardening.conf` (`AllowUsers amdserveradmin rehearsal`); enabled `egress-rules.service` loading `/etc/nftables/standin-egress.nft` (`inet egress` `output` + `forward` hooks, `gsmon` drop); synthetic pre-S1 backup at `/root/s1-backup/gs-update.pre-s1` (`4a792658…`).
-- **Watcher W1.3 (installed & checked 30/30, `cancel` OK, 0 AVCs — 2026-12-31):**
-  - `nobility/watcher/w1/w1_build.sh`: `25eabe13fd290b258c2fb1f91f4b9609d338ce8f7c46368c741c7f8d42a8adaf`
-  - `nobility/watcher/w1/gsmon-status`: `9ed20f53ac50ca9a79b9c3bed888787b403f35d2f5a272acbd2ecdcc234a866e`
-  - `nobility/watcher/w1/gsmon-dump`: `1336fc699bb4ef4a715f71255fc5a7c04b33e020487b622d7a0419510a1b0978`
-  - `nobility/watcher/w1/gsmon-status.service`: `32d31455bea6e5fe3e0b0b7b3d727795125cc22a6af04e968e13173d72c32339`
-  - `nobility/watcher/w1/gsmon-status.timer`: `bdde469d4d7be8a4ce97a8d4abe65235defe08db3630b7861f709636f2889e79`
-  - `nobility/watcher/w1/50-gs-caps.conf`: `99390e7f5666862e897845f789e2b95b85d87ec6a32b4b26430297a494790e82`
-  - `nobility/watcher/w1/gs-app-logs.logrotate`: `11676f5d0790f1c9acb49c0e722db85e15fa6e84f28bbecf254c58bfca1779a2`
-- **Steward S1 (installed & checked PASS — 2026-12-31):**
+- **Base (`clean`):** `Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2` (`50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0`), SELinux `Enforcing`, Fedora 45 packages `nodejs26` (`26.15.1`), `python3.14` (`3.14.11`), `podman` (`6.1.3`), `sudo`, `openssl`, `nftables`, `logrotate`, `audit`.
+- **Stack v0.1 (synthetic) — installed from `clean` & verified 2026-12-31:**
+  - Accounts: `amdserveradmin`, `llm`, `spm` (UID `989`, subuid/subgid `200000-265535`, `Linger=yes`), `st`, `stfront`, `gsmon`.
+  - Egress: `egress-rules.service` (`table inet egress`: P1 per-account rules + `gsmon` drop + `forward` policy drop) + fail-closed `user@989.service.d/egress.conf`; `10-e7a-hardening.conf` (keeping `rehearsal` in `AllowUsers`).
+  - LLM stubs: `llm-chat@hauhau.service` (`127.0.0.1:8081`) and `llm-embed.service` (`127.0.0.1:8082`) via `stack_stubs/llm_stub.py` (`ca7c2c61…`, `LoadCredential=` Bearer auth).
+  - SPM `v0.6.0` (`6586fa94735f3649463eb731d346b53d6728919e`, archive `5008fedca2b656be6d747641fbe608c4c951c1d5a05417844d28bf388402cab5`, exact 24 Python 3.14 wheels verified against `amdserver/e7/staged_hashes.txt`), installed via unchanged `amdserver/e7/p3_spm.sh`:
+    - `spm-postgres.service` (lingering **Quadlet user unit** under `user@989`, `127.0.0.1:5432`, `pgvector/pgvector:pg16@sha256:1d533553…`, image ID `5fa1d4c74299c466a1a051ed66ce7a44b69cf27b66444a202f7e5592963ed596`, 27 tables + 20 migrations applied).
+    - `spm-engine.service` (`127.0.0.1:4005`) and `spm-proxy.service` (`127.0.0.1:5050`).
+  - SillyTavern `1.20.2` (`ee4bd4fd7bcafc58e35bbad0df2af8b8498859e4`, tarball `f4d373a5…`, built archive `7cdc8fd04580702f6255105c639590550f61c4ce84ec605ff159713a3339278a`, `SPM-Chat-ID` from SPM `6586fa94…`), `stfront.py` (`ee42239b…`), `stfront_allowlist.json` (`c754bd31…`), Layer-2 `st-lock-content.sh`, synthetic accounts `admin` + `pguser1` (`default-user` disabled) via unchanged `amdserver/e7/p4_setup_accounts.sh`:
+    - `sillytavern.service` (`127.0.0.1:8001`) and `stfront.service` (`127.0.0.1:8000` & `127.0.0.1:5051`).
+- **Steward S1 (installed & checked PASS — 2026-12-31; matches AMDServer live):**
   - `amdserver/e8/s1_gs_update_deploy.sh`: `e195befb427ed143b38c4ac1ca8c8932a03cd24d97edbea4d96cb7dab1a989de`
   - `amdserver/e8/h1/gs-update`: `72187d3e1571259bf205c5f63b9c9b34db6f8d252e9e81d0f4e0397b209df7f2`
+- **Watcher W1:** not installed in `castle` (rolled back on AMDServer; `castle` is ready for W1.4 rehearsal against the live `spm-postgres` Quadlet user unit).
 
 ## Builder's status
+
+### 2026-12-31 — Job 4 complete: Stack v0.1 (synthetic) + S1 built, verified, and saved to `castle`
+
+- **Staging (`stage_stack.sh`, Claude R4 LGTM `docs/audits/proving_ground_stack_stage_r4_claude.md`, plus R4-N1/R4-N2):**
+  - Local SPM `v0.6.0` verified at `6586fa94735f3649463eb731d346b53d6728919e` (`spm-6586fa94735f.tar.gz` SHA-256 `5008fedc…` matches E7a `staged_hashes.txt` byte-for-byte).
+  - `SillyTavern-SPM@882c3dc083fe634b88b317d5d5b65c1fbc5943ac` comparison (not installed): `index.js` (`317f96c0…`) and `manifest.json` (`d00213b8…`) are **exact matches** with `SPM@6586fa94:st_extension/SPM-Chat-ID`; separate repo additionally holds `.gitignore`, `LICENSE`, `README.md`, `test/shadow.test.js`, `test/user.test.js`.
+  - All 24 Python 3.14 wheels verified against `staged_hashes.txt`, `pgvector` image ID `5fa1d4c7…` verified, SillyTavern `1.20.2` (`ee4bd4fd…`, tarball `f4d373a5…`) built with `npm ci --omit=dev` (34 symlinks confined).
+- **Guest install & checks (`install_stack_guest.sh` from `clean`, SELinux `Enforcing`):**
+  - `p3_spm.sh` and `p4_setup_accounts.sh --admin admin pguser1` ran **unchanged**; all 8 units active (including `spm-postgres.service` under `user@989`).
+  - `probe_stfront_live.py --check-stream`: **PASS** (`load_csrf` 200, `load_root` 200, `admin_login` 200, `stream_chat` 200 `chunks=3 bytes=684`, all 13 raw framing/smuggling/double-encoding/`/worlds/` probes `404 [PASS]`).
+  - E7 P1 checks: all 8 ports (`4005`, `5050`, `5051`, `5432`, `8000`, `8001`, `8081`, `8082`) strictly `127.0.0.1`; 17/17 per-account egress probes matched; `spm-postgres` container egress `1.1.1.1:443` `BLOCKED`; ephemeral H1 `egress.nft` `nft -c -f` OK; fail-closed verified (all 7 units stopped when `egress-rules.service` stopped, all 8 recovered after); cold reboot persistence verified (all 8 units auto-started active, health OK); S1 `apply` + `check PASS`.
+  - Guest SELinux AVCs (`ausearch --input-logs -m avc -ts recent`): `<no matches>` (**0 AVCs** before and after reboot).
+  - **Findings recorded (no silent edits):**
+    1. **SPM test suite (`tests/_testdb.py`):** hardcodes `"password": "spm_secure_password"` (does not read `POSTGRES_PASSWORD` or `POSTGRES_PASSWORD_FILE`), so `conftest.py` fails auth against `p3_spm.sh`'s random 48-hex-char `spm_db.password` (and requires `pytest` + `pytest-asyncio`, not in the 24 runtime wheels; temporary Fedora `python3-pytest` / `python3-pytest-asyncio` RPMs were removed after testing).
+    2. **E7/H1 script deltas for 9a / guest:** `p1_host_prep.sh` hardcodes `AllowUsers amdserveradmin` / `enp6s0` / `firewall-cmd`; `p4_sillytavern_stfront.sh` hardcodes SillyTavern `1.20.1` archive & SHA-256 instead of `1.20.2`; `h1_build.sh` expects ROCm/tailscale RPMs, `enp6s0`, and private `ROUTER4` in `/etc/resolv.conf`.
+- **`castle` saved & W8a host status (before / after):**
+  - `proving-ground save-castle` succeeded (`clean` untouched; `status`: `ready: yes`, `castle: yes`, `state: inactive`, `fence: unverified`).
+  - W8a Before (`2026-12-31T17:33:36Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+  - W8a After (`2026-12-31T17:38:50Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+- **Ready for Royalty inspection and W1.4 rehearsal on `castle`.**
 
 ### 2026-12-31 — Job 4: Plan + staging/guest scripts reviewed (clean Claude LGTM R3); blocked on private GitHub repos
 

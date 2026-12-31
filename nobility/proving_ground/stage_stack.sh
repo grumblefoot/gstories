@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Proving Ground Job 4: stage pinned stack v0.1 sources on aiserver (as osmon, non-root).
 #
-# Fetches ONLY from pinned upstream GitHub repos, Docker Hub (digest-pinned), and PyPI
+# Reads SPM and SillyTavern-SPM from the local origin git repos by pinned commit ID ONLY
+# (`git archive`, never working trees/logs/backups/secrets), and fetches SillyTavern 1.20.2
+# (public GitHub HTTPS, no credentials), Docker Hub pgvector (digest-pinned), and PyPI
 # (exact 24 wheels from amdserver/e7/staged_hashes.txt via --require-hashes).
 # Never copies from aiserver's ../SillyTavern/SillyTavern/, SPM logs/qa-logs/backups, or AMDServer.
 #
@@ -10,8 +12,8 @@
 #
 # Optional env vars:
 #   STAGE_DIR       (default: ~/staging/proving-ground-stack-v01)
-#   AISERVER_SPM    (default: ../../SillyTavern/SovereignPersistanceMesh relative to repo root;
-#                    read-only git rev-parse ONLY for commit comparison against GitHub v0.6.0)
+#   SPM_REPO        (default: /home/osmon/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh)
+#   SPM_EXT_REPO    (default: /home/osmon/Desktop/Experiments/SillyTavern/SillyTavern-SPM)
 set -euo pipefail
 umask 027
 
@@ -20,14 +22,14 @@ umask 027
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd -- "${HERE}/../.." && pwd -P)"
 STAGED_HASHES="${REPO_ROOT}/amdserver/e7/staged_hashes.txt"
-AISERVER_SPM="${AISERVER_SPM:-$(cd -- "${REPO_ROOT}/../.." && pwd -P)/SillyTavern/SovereignPersistanceMesh}"
+SPM_REPO="${SPM_REPO:-/home/osmon/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh}"
+SPM_EXT_REPO="${SPM_EXT_REPO:-/home/osmon/Desktop/Experiments/SillyTavern/SillyTavern-SPM}"
 STAGE_DIR="${STAGE_DIR:-${HOME}/staging/proving-ground-stack-v01}"
 
-# --- Pinned upstream sources (ANSWERS.md 2026-12-31) ---
-readonly SPM_GIT="https://github.com/grumblefoot/SovereignPersonaMesh.git"
+# --- Pinned sources (ANSWERS.md 2026-12-31) ---
 readonly SPM_TAG="v0.6.0"
 readonly SPM_COMMIT="6586fa94735f3649463eb731d346b53d6728919e"
-readonly SPM_EXT_GIT="https://github.com/grumblefoot/SillyTavern-SPM.git"
+readonly SPM_EXT_COMMIT="882c3dc083fe634b88b317d5d5b65c1fbc5943ac"
 
 readonly ST_GIT="https://github.com/SillyTavern/SillyTavern.git"
 readonly ST_TAG="1.20.2"
@@ -38,8 +40,11 @@ readonly ST_TARBALL_SHA256="f4d373a5b8f4a644e064204d057304051fbcc9da2cb1fe4cb034
 readonly PG_IMAGE="docker.io/pgvector/pgvector:pg16@sha256:1d533553fefe4f12e5d80c7b80622ba0c382abb5758856f52983d8789179f0fb"
 readonly PG_IMAGE_ID="5fa1d4c74299c466a1a051ed66ce7a44b69cf27b66444a202f7e5592963ed596"
 
-# Disable git credential prompts and hooks for unauthenticated HTTPS clones.
+# Disable all git credential prompts and hooks for unauthenticated HTTPS fetch.
 export GIT_TERMINAL_PROMPT=0
+export GIT_ASKPASS=/bin/false
+export SSH_ASKPASS=/bin/false
+export GIT_NO_REPLACE_OBJECTS=1
 GIT_SAFE=(-c core.hooksPath=/dev/null -c credential.helper= -c protocol.version=2)
 
 TMP=""
@@ -62,51 +67,36 @@ rm -f -- "${STAGE_DIR}/SHA256SUMS"
 TMP="$(mktemp -d)"
 
 # ---------------------------------------------------------------------------
-# 1. SPM from GitHub (tag v0.6.0, commit 6586fa94...) + compare vs aiserver
+# 1. SPM from local origin repo (git archive by commit ID ONLY; never working tree)
 # ---------------------------------------------------------------------------
-echo "[stage] 1/6 Fetching SPM ${SPM_TAG} from GitHub (${SPM_GIT})"
-git "${GIT_SAFE[@]}" clone --quiet --depth 1 --branch "${SPM_TAG}" "${SPM_GIT}" "${TMP}/spm-repo"
-gh_spm_commit="$(git -C "${TMP}/spm-repo" rev-parse "refs/tags/${SPM_TAG}^{commit}")"
-echo "  GitHub ${SPM_TAG} commit: ${gh_spm_commit}"
+echo "[stage] 1/6 Exporting SPM ${SPM_TAG} (${SPM_COMMIT}) from local origin repo via git archive"
+[[ -d "${SPM_REPO}/.git" ]] || die "local SPM repo not found at ${SPM_REPO}"
+local_spm_commit="$(git "${GIT_SAFE[@]}" -C "${SPM_REPO}" rev-parse "refs/tags/${SPM_TAG}^{commit}" 2>/dev/null || echo "MISSING")"
+echo "  local ${SPM_TAG} commit: ${local_spm_commit}"
+[[ "${local_spm_commit}" == "${SPM_COMMIT}" ]] \
+  || die "local SPM tag ${SPM_TAG} resolves to ${local_spm_commit}, expected ${SPM_COMMIT}"
+printf 'source=local_origin_git_archive\ntag=%s\ncommit=%s\nverified=true\n' \
+  "${SPM_TAG}" "${SPM_COMMIT}" > "${STAGE_DIR}/spm_commit_compare.txt"
 
-if [[ -d "${AISERVER_SPM}/.git" ]]; then
-  local_spm_commit="$(git -C "${AISERVER_SPM}" rev-parse "${SPM_TAG}^{commit}" 2>/dev/null || echo "MISSING")"
-  echo "  aiserver ${SPM_TAG} commit: ${local_spm_commit}"
-  printf 'github_tag=%s\ngithub_commit=%s\naiserver_commit=%s\nmatch=%s\n' \
-    "${SPM_TAG}" "${gh_spm_commit}" "${local_spm_commit}" \
-    "$([[ "${gh_spm_commit}" == "${local_spm_commit}" ]] && echo true || echo false)" \
-    > "${STAGE_DIR}/spm_commit_compare.txt"
-  if [[ "${gh_spm_commit}" != "${local_spm_commit}" ]]; then
-    die "FINDING: GitHub ${SPM_TAG} (${gh_spm_commit}) != aiserver ${SPM_TAG} (${local_spm_commit}); report without picking"
-  fi
-  echo "  GitHub ${SPM_TAG} matches aiserver ${SPM_TAG}"
-elif [[ "${SKIP_AISERVER_SPM_COMPARE:-0}" == "1" ]]; then
-  printf 'github_tag=%s\ngithub_commit=%s\naiserver_commit=SKIPPED\nmatch=skipped\n' \
-    "${SPM_TAG}" "${gh_spm_commit}" > "${STAGE_DIR}/spm_commit_compare.txt"
-  echo "  NOTE: skipped aiserver SPM comparison (SKIP_AISERVER_SPM_COMPARE=1)"
-else
-  die "aiserver SPM checkout not found at ${AISERVER_SPM} (set AISERVER_SPM or SKIP_AISERVER_SPM_COMPARE=1)"
-fi
-
-[[ "${gh_spm_commit}" == "${SPM_COMMIT}" ]] \
-  || die "GitHub ${SPM_TAG} commit ${gh_spm_commit} != expected ${SPM_COMMIT}"
-
-git -C "${TMP}/spm-repo" archive --format=tar.gz --prefix=spm/ "${SPM_COMMIT}" \
+git "${GIT_SAFE[@]}" -C "${SPM_REPO}" archive --format=tar.gz --prefix=spm/ "${SPM_COMMIT}" \
   -o "${STAGE_DIR}/spm-${SPM_COMMIT:0:12}.tar.gz"
-git -C "${TMP}/spm-repo" show "${SPM_COMMIT}:requirements.txt" > "${STAGE_DIR}/requirements.txt"
+git "${GIT_SAFE[@]}" -C "${SPM_REPO}" show "${SPM_COMMIT}:requirements.txt" > "${STAGE_DIR}/requirements.txt"
 
 # ---------------------------------------------------------------------------
-# 2. Compare separate SillyTavern-SPM repo vs SPM's st_extension/SPM-Chat-ID
-#    (record hash comparison only; NEVER install the separate repo)
+# 2. Compare separate local SillyTavern-SPM repo (git archive by commit ID)
+#    against SPM's st_extension/SPM-Chat-ID (hash comparison only; NEVER installed)
 # ---------------------------------------------------------------------------
-echo "[stage] 2/6 Comparing ${SPM_EXT_GIT} against SPM's st_extension/SPM-Chat-ID (not installed)"
-mkdir -p "${TMP}/ext-from-spm"
-git -C "${TMP}/spm-repo" archive "${SPM_COMMIT}" st_extension/SPM-Chat-ID \
+echo "[stage] 2/6 Comparing local SillyTavern-SPM@${SPM_EXT_COMMIT:0:12} against SPM st_extension/SPM-Chat-ID (not installed)"
+[[ -d "${SPM_EXT_REPO}/.git" ]] || die "local SillyTavern-SPM repo not found at ${SPM_EXT_REPO}"
+git "${GIT_SAFE[@]}" -C "${SPM_EXT_REPO}" cat-file -e "${SPM_EXT_COMMIT}^{commit}" \
+  || die "commit ${SPM_EXT_COMMIT} not found in ${SPM_EXT_REPO}"
+
+mkdir -p "${TMP}/ext-from-spm" "${TMP}/ext-separate"
+git "${GIT_SAFE[@]}" -C "${SPM_REPO}" archive "${SPM_COMMIT}" st_extension/SPM-Chat-ID \
   | tar -x --strip-components=2 -C "${TMP}/ext-from-spm"
-
-git "${GIT_SAFE[@]}" clone --quiet --depth 1 "${SPM_EXT_GIT}" "${TMP}/ext-separate"
-ext_sep_commit="$(git -C "${TMP}/ext-separate" rev-parse HEAD)"
-echo "  SillyTavern-SPM HEAD: ${ext_sep_commit}"
+git "${GIT_SAFE[@]}" -C "${SPM_EXT_REPO}" archive "${SPM_EXT_COMMIT}" \
+  | tar -x -C "${TMP}/ext-separate"
+echo "  SillyTavern-SPM pinned commit: ${SPM_EXT_COMMIT}"
 
 python3 -I - "${TMP}/ext-from-spm" "${TMP}/ext-separate" "${STAGE_DIR}/spm_extension_compare.txt" <<'PYEOF'
 import hashlib, os, sys
@@ -240,7 +230,7 @@ python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1]))["version"]; sys.e
 
 (cd "${TMP}/st-build" && npm_config_userconfig=/dev/null npm_config_cache="${TMP}/npm-cache" npm ci --no-audit --no-fund --omit=dev)
 
-# Install SPM-Chat-ID extension from the GitHub SPM commit (never from separate repo)
+# Install SPM-Chat-ID extension from the pinned local SPM commit (never from separate repo)
 mkdir -p "${TMP}/st-build/public/scripts/extensions/third-party/SPM-Chat-ID"
 cp -a "${TMP}/ext-from-spm/." "${TMP}/st-build/public/scripts/extensions/third-party/SPM-Chat-ID/"
 
