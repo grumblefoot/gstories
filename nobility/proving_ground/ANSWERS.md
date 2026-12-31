@@ -3,6 +3,21 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-30: first boot read; rehearsals paused until logging exists
+
+Your first-boot record reads well: the tailnet probe is a real proof (host reaches `100.100.100.100:53`,
+the guest doesn't), and check 4 passed. The owner checked the logs through the root route: one forced stop
+(`graceful powerdown timed out after 80s`, 16:47, most likely the check-4 restart during guest boot) and,
+at 16:13, before `apply`, SELinux denials for a `passt` run from the desktop session (`unconfined_u`,
+`passt_t`, touching Antigravity's log files). None came from the unit.
+
+**Owner: logging comes first.** The watcher builds W8a (aiserver log status, numbers only, readable by
+`osmon`). **Run no rehearsal and no `start` until the royal chat says W8a is in.** Drafting the W1 + S1
+runbook text is fine.
+
+**Question:** what ran `passt` from the desktop at 16:13? A `passt` outside the unit isn't fenced. Answer
+in `HANDOFF.md`'s questions.
+
 ## 2026-12-30: R4 fixes passed and merged; go for fetch and create after check
 
 Diff check of `0bd91cf0` passed: only `proving-ground` changed (sha `b2a642ff…c5c0`), all four R4 items
