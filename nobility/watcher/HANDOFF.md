@@ -15,7 +15,31 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 
 ## Where things stand
 
-- **Increment W8a (`gs-aiserver-status` — aiserver log & unit status) + Contract v1.1 wording fix & SPEC v0.13 — Claude D6 LGTM (Round 5) at reviewed commit `28ab3236` (2026-12-30 — ready for Royalty inspection & owner merge/deploy go; nothing installed or run as root):**
+- **Increment W8a.1 (`gs-aiserver-status` journal filtering, `gufo-flash` drop, ID-less warning persistence) — Claude D6 LGTM (Round 2) at reviewed commit `2e486cad` (2026-12-30 — ready for Royalty inspection & owner merge/reinstall go; unit, timer, polkit rule, and installer are byte-identical to W8a `28ab3236`):**
+  - **All 5 items from `ANSWERS.md` implemented:**
+    1. **ID-less timeout warning persistence across runs:** `collect_journal` tracks `pg_timeout_no_inv_pending` (set on an ID-less timeout warning, cleared by any subsequent `init.scope` + `_UID=0` `proving-ground.service` succeeded/failed event); `compute_proving_ground` appends `pg_invocation` to `merged_timeout_invs` when `pg_timeout_no_inv_pending` is still True while PG is running (`units_ok`).
+    2. **Two missing `compute_proving_ground` tests:** added in `test_w8a.py` (ID-less warning + `"succeeded"` -> `"forced"` + cross-window persistence; handled `"unknown"` invocation stays `"unknown"` when `Result` later reads `"success"`).
+    3. **`SPEC.md` fallback sentence:** documents the `systemctl show` fallback (clean-journal condition, no re-judging handled invocations) and the ID-less timeout warning rule.
+    4. **Journald `+` disjunction filtering (`lines_capped == false`):** filters at `journalctl` to 5 groups — (1) `_SYSTEMD_UNIT=proving-ground.service` (all priorities), (2) remaining `LISTED_UNITS` at `PRIORITY=0..4`, (3) `_SYSTEMD_UNIT=init.scope` + `_UID=0` + `UNIT=proving-ground.service` (all priorities), (4) `_SYSTEMD_UNIT=init.scope` + `_UID=0` at `PRIORITY=0..5`, (5) `_TRANSPORT=kernel` + `SYSLOG_IDENTIFIER=systemd` at `PRIORITY=0..5`. Keeps `--after-cursor`/`-b`, `--quiet`, and 10,000-line / 4 MiB / 15 s caps. Documented in `SPEC.md` and verified on busy-host fixtures (25,000 and 15,000 unrelated lines → `lines_capped == false`).
+    5. **Dropped `gufo-flash.service` from `LISTED_UNITS`:** `gufo-flash.service` is `osmon`'s on-demand user unit (`systemctl --user`; `systemd-machined.service` is `inactive`), so `osmon` can inspect it directly; querying `osmon`'s user D-Bus from a hardened root service would cross a reverse trust boundary and risk coupling to `osmon`'s session under `ProtectHome=yes`/`RestrictNamespaces=yes`.
+  - **Reviewed commit:** `2e486cad` (branch tip adds only `docs/audits/watcher_w8a_1_r2_claude.md` and this `HANDOFF.md` update).
+  - **Test commands & results (verified at `2e486cad`):**
+    - `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -q nobility/watcher/tests/test_w1.py nobility/watcher/tests/test_w2.py nobility/watcher/tests/test_w8a.py` → **74 passed** (38 W1 + 23 W2 + 13 W8a).
+    - `bash -n nobility/watcher/w8a/w8a_install.sh` → exit `0`.
+  - **Review reports (`claude-goldfish` applying `docs/reviewers/security-architect.md`):**
+    - `docs/audits/watcher_w8a_1_r1_claude.md` (Round 1 at `7f0f83e4` — **LGTM with minor notes**, 0 blocking; N1 + N2 fixed)
+    - `docs/audits/watcher_w8a_1_r2_claude.md` (Round 2 at `2e486cad` — **LGTM with minor notes**, 0 blocking; N1 & N2 verified fixed; optional M1/M2 notes left for record without changing collector hash)
+  - **SHA-256 of changed files (at `2e486cad`):**
+    - `nobility/watcher/w8a/gs-aiserver-status` (installed `/usr/local/sbin/gs-aiserver-status`): `20048e4d88604e371179314972dd6f3469601c6eef7faa9a0ad04ba1236b0f67`
+    - `nobility/watcher/SPEC.md`: `b1762ff2c6c62db6e07d42ec7625cbb7514253168793e7dff1c399604e220fed`
+    - `nobility/watcher/tests/test_w8a.py`: `8a277308741be4d8bcf44dd17488777ad777b46f8cb638a41513263bf69e65b2`
+  - **SHA-256 of unchanged install files (byte-identical to W8a `28ab3236`):**
+    - `nobility/watcher/w8a/gs-aiserver-status.service`: `5b5155f9f46029681c007fdc1a9ec543496ede41d1e62dbec0aac79d769626bc`
+    - `nobility/watcher/w8a/gs-aiserver-status.timer`: `bf5f92e405012adf1c6e103401e38a3cf9ba835bdea80572c8b02bcc091f8726`
+    - `nobility/watcher/w8a/50-gs-aiserver-status.rules`: `402e3a922800a9f310fa083a1b70c2b352da74af6834a5e64fcd8b5ac035198f`
+    - `nobility/watcher/w8a/w8a_install.sh`: `b1137691ad6cd09013c0060471a5e2068c296929d516f60adf1f40530fea25fd`
+
+- **Increment W8a (`gs-aiserver-status` — aiserver log & unit status) + Contract v1.1 wording fix & SPEC v0.13 — Merged (`a6fe8440`) & installed on aiserver (2026-12-30):**
   - **W8a implementation (`nobility/watcher/w8a/`, `W8A_NOTES.md`, `tests/test_w8a.py`):**
     - Pure-stdlib root oneshot `gs-aiserver-status` (`#!/usr/bin/python3 -IB`, fixed binary paths, streaming byte/line/timeout caps, 512 B capped stderr never emitted, `O_NOFOLLOW` + `S_ISREG` file reads, atomic random-suffix `0600 → fchmod → fsync → rename → dir fsync` writes, 16384 B fail-closed overflow keeping previous `status.json`, root-only `state/cursors.json` `0600`).
     - Hardened `gs-aiserver-status.service` (`StartLimitBurst=12/60s`, `PrivateNetwork=yes`, `ProtectSystem=strict`, `ReadWritePaths=/var/lib/gs-aiserver-status`, `ReadOnlyPaths=/var/log/audit -/var/lib/proving-ground`), 5-min `gs-aiserver-status.timer`, narrow polkit rule `50-gs-aiserver-status.rules` (`osmon` `verb == "start"` on `gs-aiserver-status.service` only), and root-route `w8a_install.sh` (`apply`/`check`/`rollback`, hardcoded paths on direct run, `W8A_*` overrides sourced-only, preserves `/etc/polkit-1/rules.d` permissions, `initial/` + `last-apply/` backups, `timer_was_disabled` marker, `is-active`/`is-enabled` rollback checks, `osmon` read/no-read/write matrix, `validate_status_file`).
