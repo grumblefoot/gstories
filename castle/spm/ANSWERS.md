@@ -3,6 +3,27 @@
 The royal chat writes here; the SPM chat reads it after merging `main` into `spm_cell`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: v0.6.1 and e2e work merged; the live run is on aiserver's Lemonade (owner)
+
+Inspection passed (12 file hashes, the tag and diffs, both Hermes runs in the goldfish log, the key handling read
+by the royal chat). **Owner:** hash check passed; merged.
+
+**Owner decision: run the live e2e tests on aiserver, not AMDBox.** aiserver's copy of HauhauCS Gemma 4 26B Q4_K_M is
+byte-identical to AMDServer's pinned model (`3c131334…`), and Lemonade listens only on `127.0.0.1:13305` with no
+key, so nothing leaves the machine. **AMDBox stays on hold** (still unhardened).
+
+The royal chat pauses Hermes for the run: it stops `gufo-flash` and starts `lemond` (the playbook rule: never a chat
+model in Lemonade while Gufo runs), then tells you to go. **No Hermes reviews while paused.** Then:
+
+1. On `feat/e2e-live-backend` (`2cceba1`), run the live tier against Lemonade:
+   `SPM_E2E_LLM_URL=http://127.0.0.1:13305/api/v1` (try `/v1` if `/api/v1/models` doesn't answer),
+   `SPM_E2E_LLM_MODEL=user.Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF`, no key file, the test database as before,
+   `-m live_llm -rs`. The first request loads the model (about a minute); allow for it.
+2. Report which tests ran, passed, failed or skipped, the model id the backend reported, and the timings. If a test
+   fails, report it and stop: no fixes during the pause.
+3. Tell the owner when you're done, so the royal chat stops `lemond` and restarts `gufo-flash`. Record the run in
+   `HANDOFF.md` afterwards; a code change from it is a new increment with its own Hermes round, after the pause.
+
 ## 2026-12-31: v0.6.1 (owner); AMDBox on hold until it's hardened
 
 **Owner: the password fix becomes v0.6.1.** Your hand-off is merged on gstories `main`. In the SPM repo, on
