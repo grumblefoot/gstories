@@ -144,11 +144,12 @@ fence_check() {
     elif [[ "$rc" -eq 255 ]]; then
         cmd_stop; die "FENCE CHECK ERROR: SSH failed while probing gateway ${gw}:${SSH_PORT}"
     fi
-    local target host_note host_reached=0
+    local target host_note
+    local proven=()
     for target in 100.100.100.100/53 192.168.1.1/80 10.0.0.1/80 169.254.169.254/80; do
         if timeout 1 bash -c "</dev/tcp/${target}" 2>/dev/null; then
             host_note="host reachable"
-            host_reached=1
+            proven+=("$target")
         else
             host_note="host unreachable — inconclusive alone"
         fi
@@ -163,10 +164,10 @@ fence_check() {
     done
     ssh_base 'timeout 15 curl -fsS -o /dev/null https://fedoraproject.org' \
         || { cmd_stop; die "the guest has no internet (DNS or egress)"; }
-    if (( host_reached )); then
-        log "fence: loopback-gw/tailnet/LAN/link-local blocked, internet ok"
+    if [[ ${#proven[@]} -gt 0 ]]; then
+        log "fence: loopback-gw and host-reachable targets (${proven[*]}) blocked, internet ok"
     else
-        log "fence: loopback-gw blocked, internet ok (tailnet/LAN/link-local probes inconclusive alone; unit rules above are authoritative)"
+        log "fence: loopback-gw blocked, internet ok (no other probe target was reachable from the host; unit rules above are authoritative)"
     fi
 }
 
@@ -182,7 +183,8 @@ cmd_start() {
         cmd_stop
         die "stopped unverified VM; run: proving-ground start"
     fi
-    [[ -f "$DISK" && ! -L "$DISK" && -f "$SEED" && ! -L "$SEED" ]] || die "no VM yet; run: proving-ground create"
+    [[ -d "$VM_DIR" && ! -L "$VM_DIR" ]] || die "no VM directory ($VM_DIR missing, e.g. after destroy); run: proving-ground create"
+    [[ -f "$DISK" && ! -L "$DISK" && -f "$SEED" && ! -L "$SEED" ]] || die "no VM disk/seed yet; run: proving-ground create"
     if [[ "$allow_unclean" -eq 0 ]]; then
         [[ -f "$READY_MARK" && ! -L "$READY_MARK" ]] \
             || die "VM create did not complete (missing $READY_MARK); run: proving-ground destroy"
@@ -204,11 +206,14 @@ cmd_start() {
         cmd_stop
         die "VM did not answer SSH within 4 minutes (see $CONSOLE_LOG; journalctl -u $UNIT)"
     fi
+    local inv_before inv_after
+    inv_before="$(unit_invocation)"
+    [[ -n "$inv_before" ]] || { cmd_stop; die "could not read InvocationID for $UNIT"; }
     fence_check
-    local inv
-    inv="$(unit_invocation)"
-    [[ -n "$inv" ]] || { cmd_stop; die "could not read InvocationID for $UNIT"; }
-    printf '%s\n' "$inv" >"$FENCE_MARK"
+    inv_after="$(unit_invocation)"
+    [[ -n "$inv_after" && "$inv_after" == "$inv_before" ]] \
+        || { cmd_stop; die "unit restarted during fence check (InvocationID changed); refusing to mark verified"; }
+    printf '%s\n' "$inv_after" >"$FENCE_MARK"
     if [[ "$allow_unclean" -eq 0 ]]; then STOP_ON_EXIT=0; fi
     log "up"
 }
@@ -223,7 +228,7 @@ cmd_stop() {
 
 cmd_create() {
     preflight
-    [[ -e "$DISK" ]] && die "a VM already exists; use reset, or destroy first"
+    [[ -e "$VM_DIR" || -L "$VM_DIR" ]] && die "VM directory $VM_DIR already exists; use reset, or destroy first"
     local base; base="$(base_image)"
     [[ -n "$base" ]] || die "no verified image; run: proving-ground fetch"
     [[ -f "$base.sha256" ]] || die "missing checksum file $base.sha256; run: proving-ground fetch"
@@ -247,6 +252,7 @@ cmd_create() {
         *) cmd_stop; die "cloud-init failed (exit $rc; see $CONSOLE_LOG; run: proving-ground destroy)" ;;
     esac
     ssh_base 'getenforce; cat /etc/fedora-release' || true
+    active || die "VM stopped unexpectedly before shutdown; refusing to snapshot an unclean disk (run: proving-ground destroy)"
     local stop_t0=$SECONDS
     cmd_stop
     local stop_dt=$(( SECONDS - stop_t0 ))
@@ -266,15 +272,18 @@ cmd_ssh() {
 cmd_reset() {
     [[ -f "$DISK" && ! -L "$DISK" && -f "$READY_MARK" && ! -L "$READY_MARK" ]] || die "no completed VM"
     cmd_stop
+    [[ -f "$DISK" && ! -L "$DISK" && -d "$VM_DIR" && ! -L "$VM_DIR" ]] \
+        || die "VM disk or directory changed to symlink/missing after stop; run: proving-ground destroy"
     qemu-img snapshot -a clean "$DISK"
     log "reset to clean"
 }
 
 cmd_status() {
     echo "image:  $(base_image || true)"
-    echo "disk:   $([[ -f "$DISK" ]] && echo "$DISK" || echo none)"
+    echo "disk:   $([[ -f "$DISK" && ! -L "$DISK" ]] && echo "$DISK" || echo none)"
+    echo "ready:  $([[ -f "$READY_MARK" && ! -L "$READY_MARK" ]] && echo yes || echo no)"
     echo "state:  $(systemctl is-active "$UNIT" 2>/dev/null || true) (ssh 127.0.0.1:${SSH_PORT})"
-    if [[ -f "$DISK" ]] && ! active; then qemu-img snapshot -l "$DISK" | tail -n +3 || true; fi
+    echo "fence:  $(fence_verified && echo verified || echo unverified)"
 }
 
 cmd_destroy() {
