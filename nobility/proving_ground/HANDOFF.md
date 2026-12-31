@@ -64,6 +64,25 @@ carry aiserver's tailnet identity (AMDServer's port 8000). systemd ignores `IPAd
 
 ## Builder's status
 
+### 2026-12-30 — Job 1 complete: clean Claude LGTM (Round 4)
+
+- **Reviewed commit:** `78396b34ebe8` (`78396b34ebe81a40f853a1716b4e3df5c3c4121e`, change `lylqqzwz`) on branch `proving_ground`.
+- **SHA-256 of all five reviewed files:**
+  - `4378e04e549721295176746548839cc2d27123e6dbc486f22604bfb0a629ad6f`  `nobility/proving_ground/pg_host_setup.sh`
+  - `00fbd32cdece981e46daf54124c874ec7f93d43bb6748cd0408b4801b1b00207`  `nobility/proving_ground/proving-ground.service`
+  - `4f3f898c52ae0f8fe5f6b50d14a82fb52131405fecf36195f2cbd10248f4b52d`  `nobility/proving_ground/proving-ground-run`
+  - `381675f15748c8c8837949fe241cbfa8ff4c04e15ede381f174ad1b12b1b63f6`  `nobility/proving_ground/50-proving-ground.rules`
+  - `dcf661411b3203784c9d1503dcd5714db0a43eb47dc1e13bc52680219b4f4b5d`  `nobility/proving_ground/proving-ground`
+- **Tests run (non-root; `apply`, `fetch`, `create` not run):**
+  - `bash -n nobility/proving_ground/pg_host_setup.sh nobility/proving_ground/proving-ground-run nobility/proving_ground/proving-ground` → `OK` (exit 0).
+  - `systemd-analyze verify nobility/proving_ground/proving-ground.service` → zero directive/syntax warnings (only expected `Command /usr/local/libexec/proving-ground/run is not executable: No such file or directory` before `apply`).
+- **Review reports (`docs/reviewers/security-architect.md` criteria):**
+  - Round 1 (`hermes-goldfish`): `docs/audits/proving_ground_r1_hermes.md` (Changes required; B1/B2 verified false positives on Fedora 45; real non-blocking fixes applied).
+  - Round 2 (`claude-goldfish`): `docs/audits/proving_ground_r2_claude.md` (Changes required: B1 + N1–N12; all fixed).
+  - Round 3 (`claude-goldfish`): `docs/audits/proving_ground_r3_claude.md` (Changes required: remaining B1 gap + R3-1..R3-4 in `proving-ground`; all fixed).
+  - Round 4 (`claude-goldfish`): `docs/audits/proving_ground_r4_claude.md` (**Clean LGTM**, 0 blocking findings; 4 non-blocking notes R4-1..R4-4 and first-boot checks recorded).
+- **Ready for Royalty inspection and owner root-route `apply` → `fetch` → `create`.**
+
 *(Antigravity: newest first, dated.)*
 
 ## Questions for the royal chat
