@@ -154,6 +154,38 @@ Updated whenever a passed step is added to the `castle` snapshot (synthetic data
 
 ## Builder's status
 
+### 2026-12-31 — W1.4.1 rehearsal on `castle` (Stack v0.1 + S1): PASS (31/31 check, 3 `spm-postgres` states, `pg_isready` x2, `cancel` + `rollback`, 0 AVCs)
+
+- **Starting / ending snapshot:** `castle` (`proving-ground reset --castle` before and after; **did not** `save-castle` — `castle` remains Stack v0.1 + S1 with no W1, matching AMDServer live).
+- **W1.4.1 files copied from `main` and hash-verified inside guest (7/7 `OK`):**
+  - `w1_build.sh`: `30fd9b30e9b0a85ccddcef38ac2a63aa13941b5b8b53517f3f9ccc81e1b0f7b9`
+  - `gsmon-status`: `e383b5d630e34732cf0eb9375647214b0559b03664cfa26186ce4ee73c456338`
+  - `gsmon-dump`: `1336fc699bb4ef4a715f71255fc5a7c04b33e020487b622d7a0419510a1b0978`
+  - `gsmon-status.service`: `32d31455bea6e5fe3e0b0b7b3d727795125cc22a6af04e968e13173d72c32339`
+  - `gsmon-status.timer`: `bdde469d4d7be8a4ce97a8d4abe65235defe08db3630b7861f709636f2889e79`
+  - `50-gs-caps.conf`: `99390e7f5666862e897845f789e2b95b85d87ec6a32b4b26430297a494790e82`
+  - `gs-app-logs.logrotate`: `11676f5d0790f1c9acb49c0e722db85e15fa6e84f28bbecf254c58bfca1779a2`
+- **Fence proof on start:** `100.100.100.100/53: blocked (host reachable)`, `lan-gateway/80: blocked (host reachable)` → `internet ok`.
+- **`apply` & initial `check` (`AISERVER_IP=192.0.2.10`, SELinux `Enforcing`):**
+  - `apply`: exit 0 (`sshd -t passed`, dead-man switch set).
+  - `check`: exit 0 (**31/31 ALL PASS**, **0 `[SKIP]` lines**, `status.json` 2525 B, `[PASS] spm-postgres is active while spm exists and lingers`, `time_sync={'synced': True, 'offset_ms': 4}`, `0 recent SELinux AVCs`).
+- **Three `spm-postgres` states (with manual `systemctl start gsmon-status.service` after each change):**
+  1. Running: `units["spm-postgres"] = {'active': 'active', 'sub': 'running', 'restarts': 0}`.
+  2. Stopped (`systemctl --user stop spm-postgres.service` as `spm`): `units["spm-postgres"] = {'active': 'inactive', 'sub': 'dead', 'restarts': 0}`; `w1_build.sh check` **failed as expected** (exit 1) on `[FAIL] spm-postgres is not active while spm exists and lingers`.
+  3. Started again (`systemctl --user start spm-postgres.service` as `spm`): `units["spm-postgres"] = {'active': 'active', 'sub': 'running', 'restarts': 0}`; `w1_build.sh check` **passed** (exit 0, `CHECK: ALL PASS`).
+- **`pg_isready` x2 (for W1 window runbook):**
+  - Exact command: `sudo -u spm -H bash -c 'cd /var/lib/spm && HOME=/var/lib/spm XDG_RUNTIME_DIR="/run/user/$(id -u)" podman exec spm-postgres pg_isready -U spm_user -d spm'`
+  - Run 1 (`17:46:44Z`): `/var/run/postgresql:5432 - accepting connections` (exit 0).
+  - Run 2 (`17:47:38Z`, +54 s): `/var/run/postgresql:5432 - accepting connections` (exit 0).
+- **`cancel`, `rollback`, & guest AVCs:**
+  - `cancel`: exit 0 (`31/31 ALL PASS`, `dead-man's switch cancelled; W1.1 kept`); `w1-deadman.timer=inactive`, `w1-deadman.service=inactive`, `ExecMainStartTimestampMonotonic=0` (never ran).
+  - `rollback`: exit 0; all 8 W1 files removed (`20-gsmon.conf`, `authorized_keys/gsmon`, `gsmon-dump`, `gsmon-status`, `gsmon-status.service`, `gsmon-status.timer`, `50-gs-caps.conf`, `gs-app-logs`), `gsmon` shell restored to `/usr/sbin/nologin`, `sshd -t` OK.
+  - Guest SELinux AVCs (`ausearch --input-logs -m avc -ts 17:46:42`): `<no matches>` (**0 AVCs**).
+- **W8a host status (before / after):**
+  - Before (`2026-12-31T17:45:55Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+  - After (`2026-12-31T17:47:42Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+- **Ready for W1-only AMDServer window runbook.**
+
 ### 2026-12-31 — Job 4 complete: Stack v0.1 (synthetic) + S1 built, verified, and saved to `castle`
 
 - **Staging (`stage_stack.sh`, Claude R4 LGTM `docs/audits/proving_ground_stack_stage_r4_claude.md`, plus R4-N1/R4-N2):**
