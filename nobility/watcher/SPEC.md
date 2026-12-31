@@ -204,7 +204,12 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     == false`, counters report `0` and `egress_rules_active` triggers `live_rules_mismatch`.)
   - `kernel_errors`: `{ "mce": <int>, "aer": <int>, "gpu_ring_timeout": <int>, "gpu_reset": <int> }`
     (current boot counts only, `_TRANSPORT=kernel`).
-  - `time_sync`: `{ "synced": <bool>, "offset_ms": <int|null> }`.
+  - `time_sync`: `{ "synced": <bool>, "offset_ms": <int|null> }` (read via read-only kernel
+    `adjtimex(2)` with `modes=0` to keep `NoNewPrivileges=yes` without SELinux `nnp_transition` on
+    `chronyc`: `offset_ms` is a non-negative upper bound on the clock error, `max(|offset|,
+    esterror)` in ms, `null` when unsynced — it errs high relative to the measured offset so the
+    `1000` ms alert still fires safely, and `synced` requires chrony's `rtcsync` to clear
+    `STA_UNSYNC`).
   - `tailscale`: `{ "online": <bool>, "key_expiry_disabled": <bool|null> }`.
   - `update`: `{ "unreviewed": <bool>, "active_run_started_at": <UTC|null>, "installing_since":
     <UTC|null>, "run_started_at": <UTC|null>, "run_finished_at": <UTC|null>, "installed_at":

@@ -3,6 +3,75 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: stack cell sources: the GitHub repos (owner)
+
+**Owner:** for a rebuild, take SPM and SillyTavern from their GitHub repos, not from aiserver's dev copies
+(SPM and its extension are developed on aiserver; GitHub holds what's published). This replaces the "from
+the SPM repo's git history" source in point 2 of the entry below:
+
+- **SPM:** `https://github.com/grumblefoot/SovereignPersonaMesh.git`, checked out at the commit AMDServer
+  runs (`6586fa94…`, tag `v0.6.0`, unless `amdserver/AGENT.md` says newer). Check the clone's commit id and
+  tag against that, and record whether GitHub's `v0.6.0` is the same commit as aiserver's; a difference is a
+  finding to report, not something to pick between.
+- **The SPM SillyTavern extension:** AMDServer's build takes `SPM-Chat-ID` from that same SPM commit
+  (`st_extension/SPM-Chat-ID`, `amdserver/e8/apps/st_stage.sh` step 5/6), so do the same. The separate
+  extension repo, `https://github.com/grumblefoot/SillyTavern-SPM.git`, is not what AMDServer runs: record
+  only whether its files match `st_extension/SPM-Chat-ID` at that commit (hashes), and don't install it.
+- **SillyTavern:** `https://github.com/SillyTavern/SillyTavern.git` at the `1.20.2` tag, whose commit must be
+  `ee4bd4f…` as in `st_stage.sh`; `st_stage.sh` already checks the release archive against that commit, so
+  either source gives the same tree. Built with the pinned `package-lock.json` and `npm ci`, as there.
+
+The fetches run on aiserver in the staging script (its `claude-goldfish` round covers them), with git over
+HTTPS and no credentials; the guest stays fenced.
+
+## 2026-12-31: the window, W1.4, and a new cell: the v0.1 stack with synthetic data (owner)
+
+**The window:** S1 is live on AMDServer; W1 was rolled back (`amdserver/AGENT.md`, 2026-12-31). `gsmon-status`
+misread `spm-postgres`, a lingering Quadlet **user** unit of `spm`: `spm`'s user manager refuses a status
+query from a system service (SELinux `tclass=service`, `user_tmp_t` on the generator's unit file). Your
+guest has no `spm` user, so the rehearsal couldn't see it. Not your miss: the guest didn't hold that piece.
+
+**Owner decision (2026-12-31): bring the stack into the Proving Ground, fresh, with no user data.** SPM and
+SillyTavern are separate services; their bare installs hold no user data and SPM has its own tests. Fresh
+installs of both make the guest match AMDServer much more closely. **Go to plan and build it inside the VM**,
+as a new section of the castle, in this order:
+
+1. **Plan first, in `HANDOFF.md`** (a short job entry; Hermes round on it before building): what you install,
+   from where, and how it maps to AMDServer's layout. The recipe is AMDServer's own, plan E step 7:
+   `amdserver/e7/` (`p1_host_prep.sh`, `p3_spm.sh`, `p4_setup_accounts.sh`, `p4_sillytavern_stfront.sh`,
+   `spm_install_notes.md`, `expression_record.md`) plus H1 (`amdserver/e8/h1/h1_build.sh`). Use those scripts
+   unchanged where you can; every place they need a change for the guest is a finding to record, not a
+   silent edit.
+2. **Pinned sources only, fetched on aiserver, checked, then copied into the guest** (the guest keeps its
+   fence; it never reaches the internet):
+   - SPM at the tag AMDServer runs (`expression_record.md`: `6586fa94…`, `v0.6.0`; check `amdserver/AGENT.md`
+     for anything newer), from the SPM repo's git history, with the hashed Python lock (`--require-hashes`);
+   - Postgres: the pinned `pgvector/pgvector:pg16@sha256:1d533553…` image, loaded from an OCI archive;
+   - SillyTavern **1.20.2** from the upstream archive pinned in `amdserver/e8/apps/st_stage.sh`, built the
+     same way. **Never** copy from `../SillyTavern/SillyTavern/` (that is the household's install and
+     `data/`), from SPM's `logs/`, `qa-logs/` or `backups/`, or anything from AMDServer;
+   - `nodejs26` and `python3.14` from Fedora's repos, as on AMDServer.
+3. **Same shape as AMDServer:** accounts `llm`, `spm`, `st`, `stfront` (`nologin`, `spm` lingering with its
+   subuid range), `spm-postgres` as `spm`'s **Quadlet user unit**, `spm-engine`, `spm-proxy`, `sillytavern`,
+   `stfront` as system units on `127.0.0.1` with the same ports, H1's `egress-rules`, SELinux enforcing.
+   **No GPUs:** `llm-chat@<name>` and `llm-embed` become clearly named stubs (same unit names, ports and
+   `/health`, a fixed short reply), so discovery and health checks behave like AMDServer's. Say which
+   checks the stubs can't stand in for.
+4. **Synthetic only:** test accounts and secrets generated inside the guest, thrown away with it; no real
+   keys, no household names, no chats but synthetic ones. Nothing from the guest goes into git except
+   numbers and pass/fail.
+5. **Checks:** SPM's own test suite inside the guest; `amdserver/e7/probe_stfront_live.py --check-stream`
+   against the guest's `stfront` (with the stub model); the E7 expression record's P1 checks that apply
+   (listeners on `127.0.0.1` only, per-account egress, fail-closed with `egress-rules` stopped, persistence
+   over a reboot); 0 AVCs. Then `save-castle`, and add "stack v0.1 (synthetic)" to "Castle contents".
+6. **Then rehearse W1.4** on it when the watcher returns it (`nobility/watcher/ANSWERS.md`, 2026-12-31): W1's
+   `check` must read `spm-postgres` as `active`, and `inactive` after you stop it.
+7. **Review:** Hermes rounds on the plan and scripts; the aiserver-side staging script fetches from the
+   internet, so it gets a `claude-goldfish` final round before it runs. Return to the royal chat as usual
+   (hashes, test output, reports).
+
+The full rehearsal from `clean` before the rebuild (9a) now includes this layer too.
+
 ## 2026-12-31: W1.3 passed; the castle snapshot (owner: middle way)
 
 Your W1.3 re-run is confirmed against the royal chat's own read of `status.json` (fence stopped, last stop
