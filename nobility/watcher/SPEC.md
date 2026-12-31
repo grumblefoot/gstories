@@ -931,7 +931,14 @@ from this repo alone (including `p_egress_live` digest before/after an `nftables
 `timeout 120` covers W4 hashing of `/opt` trees per N2, and any churn in
 `.claude/settings.local.json` or `~/.local/bin/`):
 
-- *(None yet — nothing built.)*
+- **2026-12-31 (W1 + S1 window on AMDServer):** `status.json` size was `2746` bytes; `openssh-server`
+  was `10.6p1` (`sshd -T` emits CamelCase keywords); `time_sync` synced at `2` ms; `tailscale` online;
+  `check` 30/30, 0 AVCs. W1 was rolled back because `systemctl --user show spm-postgres.service` from a
+  system service hit a user-manager SELinux `status` denial (`init_t` vs `user_tmp_t` on Quadlet's
+  `/run/user/<uid>/systemd/generator/spm-postgres.service`) — fixed in W1.4 by reading `populated` from
+  `/sys/fs/cgroup/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/spm-postgres.service/cgroup.events`
+  (`restarts` reported as `0` since cgroup2 does not expose `NRestarts`). GPU and CPU sensor labels were
+  not recorded before rollback and will be captured in the next W1 window.
 
 ## 10. Changelog
 

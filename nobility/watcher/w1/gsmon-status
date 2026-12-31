@@ -50,6 +50,10 @@ DEFAULT_FRONT_CLOSED_PATH = Path("/var/lib/gs-front/closed")
 DEFAULT_SYS_PCI = Path("/sys/bus/pci/devices")
 DEFAULT_SYS_HWMON = Path("/sys/class/hwmon")
 DEFAULT_WANTS_DIR = Path("/etc/systemd/system/multi-user.target.wants")
+DEFAULT_CGROUP_ROOT = Path("/sys/fs/cgroup")
+
+CGROUP_EVENTS_MAX_BYTES = 512
+CGROUP_POPULATED_RE = re.compile(r"^populated ([01])\Z")
 
 # Absolute command paths (N1). chronyc is intentionally NOT executed: under SELinux enforcing
 # with NoNewPrivileges=yes, unconfined_service_t -> chronyc_t triggers nnp_transition denial
@@ -560,12 +564,40 @@ def _discover_llm_chat_unit(
     return None
 
 
+def _read_cgroup_populated(cgroup_dir: Path) -> str | None:
+    """Read `populated <0|1>` from cgroup_dir/cgroup.events safely (O_NOFOLLOW, S_ISREG, 512 B cap).
+
+    Returns "1", "0", or None if the cgroup directory/file does not exist (FileNotFoundError).
+    Raises OSError/ValueError on permission error, symlink, oversize, or malformed content.
+    """
+    if cgroup_dir.is_symlink():
+        raise OSError("cgroup_dir_symlink")
+    events_path = cgroup_dir / "cgroup.events"
+    try:
+        raw = read_regular_bytes(events_path, CGROUP_EVENTS_MAX_BYTES)
+    except FileNotFoundError:
+        return None
+    text = raw.decode("ascii", errors="strict")
+    for line in text.splitlines():
+        m = CGROUP_POPULATED_RE.match(line.strip())
+        if m is not None:
+            return m.group(1)
+    raise ValueError("missing_populated_field")
+
+
 def query_spm_postgres(
-    runner: CommandRunner,
+    _runner: CommandRunner | None = None,
     *,
     spm_pw: pwd.struct_passwd | None = None,
+    cgroup_root: Path = DEFAULT_CGROUP_ROOT,
 ) -> dict[str, Any]:
-    """Query spm's user Quadlet under a 3 s timeout, 4096 B cap, and strict clamping (W-R4, B2)."""
+    """Read spm-postgres.service state from kernel cgroup2 without user-manager D-Bus (W1.4).
+
+    Avoids running systemctl --user as spm (which hits SELinux service status denial on Quadlet's
+    /run/user/<uid>/systemd/generator/spm-postgres.service from system services).
+    restarts is reported as 0 because cgroup2 does not expose systemd's NRestarts counter
+    (Contract v1.0/v1.1 and w2/schema.py require non-negative int restarts).
+    """
     failed_triple = {"active": "failed", "sub": "unknown", "restarts": 0}
     try:
         pw = spm_pw if spm_pw is not None else pwd.getpwnam("spm")
@@ -574,59 +606,25 @@ def query_spm_postgres(
     except Exception:
         return failed_triple
 
-    runtime_dir = f"/run/user/{pw.pw_uid}"
-    env = {
-        "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
-        "LC_ALL": "C",
-        "XDG_RUNTIME_DIR": runtime_dir,
-        "DBUS_SESSION_BUS_ADDRESS": f"unix:path={runtime_dir}/bus",
-    }
-    try:
-        use_drop = os.geteuid() == 0
-        cp = runner(
-            [
-                BIN_SYSTEMCTL,
-                "--user",
-                "show",
-                "-p",
-                "LoadState",
-                "-p",
-                "ActiveState",
-                "-p",
-                "SubState",
-                "-p",
-                "NRestarts",
-                "spm-postgres.service",
-            ],
-            timeout=3.0,
-            env=env,
-            user=pw.pw_uid if use_drop else None,
-            group=pw.pw_gid if use_drop else None,
-            extra_groups=[] if use_drop else None,
-            max_stdout_bytes=SPM_STDOUT_CAP_BYTES,
-        )
-        if cp.returncode != 0:
-            return failed_triple
-        if len(cp.stdout.encode("utf-8", errors="replace")) > SPM_STDOUT_CAP_BYTES:
-            return failed_triple
+    uid = pw.pw_uid
+    user_mgr_dir = (
+        cgroup_root / "user.slice" / f"user-{uid}.slice" / f"user@{uid}.service"
+    )
+    unit_dir = user_mgr_dir / "app.slice" / "spm-postgres.service"
 
-        props: dict[str, str] = {}
-        for line in cp.stdout.splitlines():
-            if "=" in line:
-                k, v = line.split("=", 1)
-                props[k.strip()] = v.strip()
-        if props.get("LoadState") == "not-found":
-            return {"active": "not-found", "sub": "dead", "restarts": 0}
-        raw_active = props.get("ActiveState", "").strip()
-        raw_sub = props.get("SubState", "").strip().lower()
-        parsed_restarts = _parse_restarts(props.get("NRestarts", "0"))
-        if (
-            raw_active not in VALID_ACTIVE_STATES
-            or not SUB_STATE_RE.match(raw_sub)
-            or parsed_restarts is None
-        ):
-            return failed_triple
-        return {"active": raw_active, "sub": raw_sub, "restarts": parsed_restarts}
+    try:
+        unit_pop = _read_cgroup_populated(unit_dir)
+        if unit_pop == "1":
+            return {"active": "active", "sub": "running", "restarts": 0}
+        if unit_pop == "0":
+            return {"active": "inactive", "sub": "dead", "restarts": 0}
+
+        # spm-postgres.service cgroup absent: if user@<uid>.service is active (populated 1),
+        # the unit is stopped (inactive/dead); otherwise fail closed (failed/unknown).
+        mgr_pop = _read_cgroup_populated(user_mgr_dir)
+        if mgr_pop == "1":
+            return {"active": "inactive", "sub": "dead", "restarts": 0}
+        return failed_triple
     except Exception:
         return failed_triple
 
@@ -699,6 +697,7 @@ def collect_units(
     runner: CommandRunner,
     *,
     wants_dir: Path = DEFAULT_WANTS_DIR,
+    cgroup_root: Path = DEFAULT_CGROUP_ROOT,
 ) -> dict[str, dict[str, Any]]:
     units = _query_system_units_batch(runner)
     chat_unit = _discover_llm_chat_unit(runner, wants_dir=wants_dir)
@@ -706,7 +705,7 @@ def collect_units(
         units["llm-chat"] = {"active": "not-found", "sub": "dead", "restarts": 0}
     else:
         units["llm-chat"] = _query_system_unit(chat_unit, runner)
-    units["spm-postgres"] = query_spm_postgres(runner)
+    units["spm-postgres"] = query_spm_postgres(cgroup_root=cgroup_root)
     return units
 
 
@@ -1594,6 +1593,7 @@ def build_status(
     sys_pci: Path = DEFAULT_SYS_PCI,
     sys_hwmon: Path = DEFAULT_SYS_HWMON,
     wants_dir: Path = DEFAULT_WANTS_DIR,
+    cgroup_root: Path = DEFAULT_CGROUP_ROOT,
     runner: CommandRunner = _default_runner,
     adjtimex_reader: AdjtimexReader = _read_kernel_timex,
     now_ts: float | None = None,
@@ -1605,7 +1605,7 @@ def build_status(
     gsmon_gid = _lookup_gsmon_gid()
 
     try:
-        units = collect_units(runner, wants_dir=wants_dir)
+        units = collect_units(runner, wants_dir=wants_dir, cgroup_root=cgroup_root)
     except Exception:
         units = _default_failed_units()
 
