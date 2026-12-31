@@ -76,7 +76,36 @@ synthetic data. Three limits apply:
    denials, a fence failure, or W8a oddities), run `proving-ground destroy` and report; do not read
    its logs or `console.log` into a tool-using session.
 
+## Castle contents
+
+Updated whenever a passed step is added to the `castle` snapshot (synthetic data only; never live AMDServer data).
+
+- **Base (`clean`):** `Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2` (`50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0`), SELinux `Enforcing`.
+- **Stand-ins (2026-12-31):** accounts `amdserveradmin`, `gsmon`, `spm`; `/var/lib/spm/logs/spm.log` (empty); `/etc/ssh/sshd_config.d/10-e7a-hardening.conf` (`AllowUsers amdserveradmin rehearsal`); enabled `egress-rules.service` loading `/etc/nftables/standin-egress.nft` (`inet egress` `output` + `forward` hooks, `gsmon` drop); synthetic pre-S1 backup at `/root/s1-backup/gs-update.pre-s1` (`4a792658…`).
+- **Watcher W1.3 (installed & checked 30/30, `cancel` OK, 0 AVCs — 2026-12-31):**
+  - `nobility/watcher/w1/w1_build.sh`: `25eabe13fd290b258c2fb1f91f4b9609d338ce8f7c46368c741c7f8d42a8adaf`
+  - `nobility/watcher/w1/gsmon-status`: `9ed20f53ac50ca9a79b9c3bed888787b403f35d2f5a272acbd2ecdcc234a866e`
+  - `nobility/watcher/w1/gsmon-dump`: `1336fc699bb4ef4a715f71255fc5a7c04b33e020487b622d7a0419510a1b0978`
+  - `nobility/watcher/w1/gsmon-status.service`: `32d31455bea6e5fe3e0b0b7b3d727795125cc22a6af04e968e13173d72c32339`
+  - `nobility/watcher/w1/gsmon-status.timer`: `bdde469d4d7be8a4ce97a8d4abe65235defe08db3630b7861f709636f2889e79`
+  - `nobility/watcher/w1/50-gs-caps.conf`: `99390e7f5666862e897845f789e2b95b85d87ec6a32b4b26430297a494790e82`
+  - `nobility/watcher/w1/gs-app-logs.logrotate`: `11676f5d0790f1c9acb49c0e722db85e15fa6e84f28bbecf254c58bfca1779a2`
+- **Steward S1 (installed & checked PASS — 2026-12-31):**
+  - `amdserver/e8/s1_gs_update_deploy.sh`: `e195befb427ed143b38c4ac1ca8c8932a03cd24d97edbea4d96cb7dab1a989de`
+  - `amdserver/e8/h1/gs-update`: `72187d3e1571259bf205c5f63b9c9b34db6f8d252e9e81d0f4e0397b209df7f2`
+
 ## Builder's status
+
+### 2026-12-31 — Job 3: `castle` snapshot support added and first `castle` built (W1.3 + S1)
+
+- **Tool change (`proving-ground`):** added `save-castle` and `reset --castle` (keeping `reset` as `clean` by default, `castle` marker at `$BASE/castle.ok`, `status` prints `castle: yes|no`, `READY_MARK`/fence/80s-shutdown/symlink rules enforced). New `proving-ground` SHA-256: `9cdccbf9a6541a355488eb3130df6b9a2d24d8d109d9921b26de466da262ecc6` (`bash -n`: OK). All four `apply`-installed files remain byte-for-byte unchanged.
+- **First `castle` build (from `clean`, no `rollback`):**
+  - W1.3 `apply` + `check` (**30/30 PASS**, `status.json` 2526 B) + `cancel` (dead-man cancelled); S1 `apply` + `check` (`check PASS`, SHA-256 `72187d3e…`); final guest AVC check `<no matches>` (**0 AVCs**).
+  - Saved with `proving-ground save-castle` (`clean` untouched), verified `proving-ground reset --castle` (`status`: `ready: yes`, `castle: yes`, `state: inactive`, `fence: unverified`).
+- **W8a host status (before / after `castle` build):**
+  - Before (`2026-12-31T08:58:26Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+  - After (`2026-12-31T08:59:38Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+- **Runbook updated:** `nobility/proving_ground/runbook_w1_s1.md` now states starting snapshot (`clean`) and includes a "Stand-Ins and What They Don't Prove" table.
 
 ### 2026-12-31 — W1.3 rehearsal re-run: PASS (30/30 check, cancel OK, 0 AVCs)
 

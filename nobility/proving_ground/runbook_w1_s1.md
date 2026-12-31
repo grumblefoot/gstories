@@ -1,8 +1,25 @@
 # Rehearsal Runbook: Watcher W1.1 + Steward S1
 
-Rehearses **Watcher W1.1** (`nobility/watcher/w1/`) and **Steward S1** (`amdserver/e8/s1_gs_update_deploy.sh` + `amdserver/e8/h1/gs-update`) on the disposable Fedora 45 Proving Ground VM (SELinux enforcing, tailnet/LAN fenced) before the AMDServer Titan deploy window.
+Rehearses **Watcher W1.3** (`nobility/watcher/w1/`) and **Steward S1** (`amdserver/e8/s1_gs_update_deploy.sh` + `amdserver/e8/h1/gs-update`) on the disposable Fedora 45 Proving Ground VM (SELinux enforcing, tailnet/LAN fenced) before the AMDServer Titan deploy window.
+
+- **Starting snapshot:** `clean` (`proving-ground reset`).
+- **Castle build mode:** after both pass rehearsal, re-run from `clean` without `rollback` and save with `proving-ground save-castle` to produce the first `castle` snapshot (subsequent step runbooks start from `castle` via `proving-ground reset --castle`).
 
 A failed rehearsal is a finding for the owning build chat (`AGENTS.md` step 6): record it and stop; do not edit W1 or S1 code in this cell.
+
+---
+
+## 0. Stand-Ins and What They Don't Prove
+
+| Missing on VM | Stand-in used in guest | What this rehearsal does NOT prove |
+|---|---|---|
+| AMD GPUs (`0c`, `0f`) & `k10temp` sensors | None (`hwmon` absent) | Real GPU temperature/VRAM/reset telemetry and `sensors_ok: true` on AMDServer |
+| Model server (`llm-chat@*.service`) | None | `llm-chat@*.service` unit discovery or model-backed checks |
+| Live v0.1 stack (`spm-postgres`, SillyTavern, live SPM) | Synthetic `spm` user + empty `/var/lib/spm/logs/spm.log` | `spm-postgres` user-bus query under `NoNewPrivileges=yes`, live SPM log volume |
+| `tailscale` / `tailscaled` | Not installed in guest | `gsmon-status` `tailscale` CLI call under SELinux `NoNewPrivileges=yes` (check in AMDServer window) |
+| Real H1 `egress-rules.service` + full nftables ruleset | Minimal `/etc/nftables/standin-egress.nft` (`output` + `forward` hooks, `gsmon` drop) + enabled `egress-rules.service` | Real `cgroupsv2` `tailscaled_cg` set JSON canonicalization and full drop counter splits |
+| Real `/etc/ssh/sshd_config.d/10-e7a-hardening.conf` | Synthetic drop-in with `AllowUsers amdserveradmin rehearsal` | Live Titan YubiKey login as `amdserveradmin` |
+| Real pre-S1 `/usr/local/sbin/gs-update` | Synthetic placeholder script (`0755`) | Pre-S1 `gs-update` runtime behavior (only backup/restore/SHA-256 verification is proved) |
 
 ---
 
@@ -60,14 +77,36 @@ Run inside the guest via `proving-ground ssh`:
    sudo chmod 0600 /etc/ssh/sshd_config.d/10-e7a-hardening.conf
    sudo sshd -t && sudo systemctl reload sshd
    ```
-4. Create stand-in H1 `inet egress` nftables table (both `output` and `forward` hooks, dropping `gsmon` outbound) and a stand-in active `egress-rules.service` (`gsmon-status` checks both):
+4. Create persistent stand-in H1 `inet egress` nftables table (both `output` and `forward` hooks, dropping `gsmon` outbound) and an enabled `egress-rules.service` (`gsmon-status` checks both, and enabling it keeps `castle` boot-ready):
    ```bash
-   sudo nft add table inet egress
-   sudo nft add chain inet egress output '{ type filter hook output priority 0; policy accept; }'
-   sudo nft add chain inet egress forward '{ type filter hook forward priority 0; policy drop; }'
-   sudo nft add rule inet egress output skuid "gsmon" counter drop
-   printf '[Unit]\nDescription=Stand-in egress-rules\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/bin/true\n' | sudo tee /etc/systemd/system/egress-rules.service >/dev/null
-   sudo systemctl daemon-reload && sudo systemctl start egress-rules.service
+   sudo install -d -o root -g root -m 0755 /etc/nftables
+   sudo tee /etc/nftables/standin-egress.nft >/dev/null <<'NFT'
+   table inet egress {
+       chain output {
+           type filter hook output priority 0; policy accept;
+           meta skuid "gsmon" counter drop
+       }
+       chain forward {
+           type filter hook forward priority 0; policy drop;
+       }
+   }
+   NFT
+   sudo chmod 0644 /etc/nftables/standin-egress.nft
+   sudo tee /etc/systemd/system/egress-rules.service >/dev/null <<'UNIT'
+   [Unit]
+   Description=Proving Ground stand-in egress-rules (inet egress)
+   Before=gsmon-status.service
+
+   [Service]
+   Type=oneshot
+   RemainAfterExit=yes
+   ExecStart=/usr/sbin/nft -f /etc/nftables/standin-egress.nft
+
+   [Install]
+   WantedBy=multi-user.target
+   UNIT
+   sudo chmod 0644 /etc/systemd/system/egress-rules.service
+   sudo systemctl daemon-reload && sudo systemctl enable --now egress-rules.service
    ```
 5. Create synthetic pre-S1 `/usr/local/sbin/gs-update` so S1 `apply` and `rollback` exercise backup and SHA-256 restore:
    ```bash
