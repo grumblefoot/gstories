@@ -179,6 +179,25 @@
       "note": "v1.1 (forebuilding S12-R20): forebuilding in required_units allows restart under steward 1-per-24h cooldown."
     },
     {
+      "name": "valid_forebuilding_stop_with_close_and_other_stop",
+      "accepted": true,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:11:02Z",
+        "source_status_at": "2026-12-30T14:11:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "close",
+        "front_door_reason": "bucket_p_mismatch",
+        "unit_actions": {
+          "forebuilding": "stop",
+          "llm-chat": "stop"
+        }
+      },
+      "note": "v1.1: forebuilding=stop combined with another latched stop and front_door=close is valid."
+    },
+    {
       "name": "invalid_forebuilding_bad_action",
       "accepted": false,
       "payload": {
@@ -195,6 +214,24 @@
         }
       },
       "note": "v1.1 (N-1): forebuilding unit_actions value must be stop or restart, never reload."
+    },
+    {
+      "name": "invalid_unknown_unit_key",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:13:02Z",
+        "source_status_at": "2026-12-30T14:13:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {
+          "unknown-unit": "restart"
+        }
+      },
+      "note": "v1.1: unknown unit_actions key must be rejected."
     },
     {
       "name": "invalid_stfront_stop",

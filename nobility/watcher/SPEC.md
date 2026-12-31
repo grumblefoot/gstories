@@ -1,9 +1,9 @@
 # Watcher cell spec (`gs-watch` / `gsmon`)
 
-Version 0.12 (draft — Contract v1.1 forebuilding alignment), 2026-12-30 (aligned with Contract
-v1.1 draft and `castle/forebuilding/SPEC.md` §1.6: `forebuilding` unit, per-account drop counter,
-`forebuilding.cred_mismatch_total` alert, Buckets P/S, and `unit_actions`). Format and wording
-rules: `docs/specs/README.md`.
+Version 0.13 (draft — W8a aiserver log status + Contract v1.1 alignment), 2026-12-30 (adds W8a
+aiserver log status `W-R19` / `W-C15` for Proving Ground and aiserver units; aligns Contract v1.1
+non-blocking `fb_cred_mismatch` / `fb_counters_invalid`). Format and wording rules:
+`docs/specs/README.md`.
 
 ## 1. Purpose and boundary
 
@@ -314,8 +314,8 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
         after new `boot_id` → alert, and if armed (and no valid hold), latch `front_door = "close"`.
     - For `drop_service` and `kernel_mcast`: treat rises as events that close automatically on the
       next pull without a rise; deliver `drop_service` as a 4-hour summary and do NOT let
-      `drop_service`, `kernel_mcast`, `steward_update_overdue`, or `update_failed` (S1, F4) latch
-      `front_door` or block `update_gate`.
+      `drop_service`, `kernel_mcast`, `steward_update_overdue`, `update_failed`, `fb_cred_mismatch`,
+      or `fb_counters_invalid` (S1, F4, v1.1) latch `front_door` or block `update_gate`.
   - **Thresholds & alert closing (R2-S3, R3-S4, Note 4, S1, S2, F2–F4):** Raise alerts on: any
     `required_units` entry not `active`; `len(gpus) != 2` (`gpu_count_mismatch`); `root_used_pct >=
     85` or `models_used_pct >= 90` or `mem_used_pct >= 90`; `sensors_ok == false`; `time_sync.synced
@@ -661,6 +661,85 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     owner-refreshed via root route), sending `ALERT: aiserver_selfwatch_mismatch cat=<name>` on any
     mismatch.
 
+- **W-R19 (W8a: aiserver log status — numbers-only local health & Proving Ground visibility):**
+  - **Purpose & boundary:** Gives `osmon`, agents, and later `gs-watch` a safe, numbers-only view
+    of aiserver unit health, Proving Ground stop/fence status, SELinux AVC denials, unit journal
+    warnings, and auth failures without giving `osmon` read access to the journal or audit log.
+    W8a has **no dependency on W1–W3, no network access, and no ntfy alerting** (W3 adds alerts
+    from this file later; W8's digest timer may share the unit later).
+  - **Unit, timer, and polkit:**
+    - Root oneshot `gs-aiserver-status.service` (`Type=oneshot`,
+      `ExecStart=/usr/local/sbin/gs-aiserver-status`, `#!/usr/bin/python3 -IB`, pure stdlib,
+      `TimeoutStartSec=60s`, `MemoryMax=128M`, `TasksMax=16`, `NoNewPrivileges=yes`,
+      `PrivateNetwork=yes`, `PrivateTmp=yes`, `ProtectSystem=strict`, `ProtectHome=yes`,
+      `ReadWritePaths=/var/lib/gs-aiserver-status`, `ReadOnlyPaths=/var/log/audit /var/lib/proving-ground`).
+    - Timer `gs-aiserver-status.timer` (`OnBootSec=1min`, `OnUnitActiveSec=5min`).
+    - Polkit rule `/etc/polkit-1/rules.d/50-gs-aiserver-status.rules` (`root:root 0644`): permits
+      `osmon` to run `verb == "start"` on `gs-aiserver-status.service` ONLY (same pattern as
+      `nobility/proving_ground/50-proving-ground.rules`; never `stop` or `restart`).
+  - **Paths and permissions:**
+    - `/var/lib/gs-aiserver-status/` (`root:root 0755`)
+    - `/var/lib/gs-aiserver-status/status.json` (`root:root 0644`, hard cap `16384` bytes, written
+      atomically with random-suffix `O_CREAT | O_EXCL | O_NOFOLLOW`, `fchmod 0644`, `fsync`,
+      `rename`, parent dir `fsync`). Readable by `osmon`, agents, and `gs-watch`.
+    - `/var/lib/gs-aiserver-status/state/` (`root:root 0700`, `cursors.json` `root:root 0600`):
+      root-only cursor state (`boot_id`, `journal_cursor`, `audit_last_epoch_s`, `audit_last_serial`,
+      `last_run_at`, `last_pg_stop`) so `osmon` can neither read nor tamper with cursors.
+  - **Numbers and fixed words only (E-D4):** MUST NEVER emit raw log lines, `comm=`, file paths,
+    usernames, or free-form messages. Anything outside fixed enums counts as `other`.
+  - **Exact `status.json` v1 schema (`schema_version: 1`, max `16384` bytes):**
+    - `schema_version`: `1`
+    - `generated_at`: UTC `YYYY-MM-DDThh:mm:ssZ`
+    - `boot_id`: UUID from `/proc/sys/kernel/random/boot_id`
+    - `window`: `{ "since_at": <UTC|null>, "cursor_reset": <bool> }` (`cursor_reset == true` on
+      first run, reboot, or corrupt cursor file).
+    - `units`: object keyed by fixed, root-owned unit list (`proving-ground.service`,
+      `gs-watch-pull.service`, `gs-watch-pull.timer`, `gs-watch-liveness.service`,
+      `gs-watch-liveness.timer`, `gufo-flash.service`, `gs-aiserver-status.timer`), each
+      `{ "active": <enum>, "sub": <enum>, "result": <enum>, "restarts": <int>,
+      "last_start_at": <UTC|null>, "last_stop_at": <UTC|null> }` (strictly clamped enums,
+      `0 <= restarts <= 4294967295`; timestamps from `ActiveEnterTimestampUSec` /
+      `InactiveEnterTimestampUSec`).
+    - `proving_ground`: `{ "last_stop": <"graceful"|"forced"|"unknown">,
+      "fence": <"verified"|"unverified"|"stopped"> }`:
+      - `last_stop`: inspects `proving-ground.service` journal entries for its latest stop;
+        `"forced"` if a `proving-ground.service` journal entry has exact fixed prefix
+        `proving-ground-run: warning: graceful powerdown timed out` or unit `result` is
+        `"timeout"`/`"signal"`; `"graceful"` if `last_stop_at` is non-null with `result ==
+        "success"` and no timeout warning in that invocation; else `"unknown"`. Persisted in
+        root-only `state/cursors.json` across runs.
+      - `fence`: when `proving-ground.service` `active ∈ {"active", "activating", "reloading",
+        "deactivating"}`, reads `/var/lib/proving-ground/fence.invocation` (`O_RDONLY | O_NOFOLLOW
+        | O_NONBLOCK | O_CLOEXEC`, `S_ISREG`, max `64` bytes, `^[0-9a-f]{32}\Z`) and compares
+        against `InvocationID` → `"verified"` on exact match, else `"unverified"`; when
+        inactive/failed/not-found → `"stopped"`.
+    - `selinux`: `{ "enforcing": <bool|null>, "avc_since_last": <avc_counts>,
+      "avc_since_boot": <avc_counts> }` where `<avc_counts>` is
+      `{ "proving_ground": <int>, "system_other": <int>, "user_session": <int>, "other": <int> }`.
+      `enforcing` reads `/sys/fs/selinux/enforce` (`"1"` → `true`, `"0"` → `false`, absent/error →
+      `null`). Audit AVC records are matched strictly by fixed `type=AVC`, `msg=audit(<sec>.<ms>:<serial>):`,
+      and `scontext=<user>:<role>:<type>:<level>` fields (NEVER `comm=` or `path=`):
+      `system_u` + `type ∈ {"passt_t", "svirt_t", "svirt_tcg_t", "virt_qemu_ga_t", "qemu_t"}` →
+      `proving_ground`; other `system_u` → `system_other`; `unconfined_u` → `user_session`;
+      everything else → `other`.
+    - `journal`: `{ "warn_or_worse_since_last": { <each listed unit>: <int> },
+      "ip_filter_unsupported_since_last": <int>, "lines_capped": <bool> }`. Read via
+      `/usr/bin/journalctl -o json --output-fields=__CURSOR,_SYSTEMD_UNIT,PRIORITY,MESSAGE,SYSLOG_IDENTIFIER`
+      (with `--after-cursor=<cursor>` when valid, else `-b`), capped at `10000` lines, `4 MiB`
+      stdout, and `15 s` timeout per run. Counts per listed unit where `_SYSTEMD_UNIT == <unit>`
+      and `PRIORITY ∈ {"0","1","2","3","4"}`; counts `ip_filter_unsupported_since_last` strictly
+      when `(_SYSTEMD_UNIT == "init.scope" or SYSLOG_IDENTIFIER == "systemd")` and `MESSAGE`
+      contains `"IP address filtering not supported"` (never matching untrusted `comm=` or
+      non-systemd entries).
+    - `system`: `{ "failed_units_count": <int>, "auth_failures_since_last": { "sudo": <int>,
+      "su": <int>, "other": <int> } }`. `failed_units_count` counts lines from
+      `systemctl --failed --no-legend --no-pager --plain`; `auth_failures_since_last` counts
+      `USER_AUTH` audit records with `res=failed` classified strictly by exact `exe="/usr/bin/sudo"`
+      → `sudo`, `exe="/usr/bin/su"` → `su`, else `other` (never `comm=`).
+    - `collector_health`: `{ "status": <"ok"|"degraded">, "parse_errors": <int>,
+      "collector_errors": <int> }`. Every collector is isolated; malformed/hostile lines increment
+      `parse_errors` and set `status = "degraded"` without crashing or echoing input.
+
 ### Optional diagnostics (W9 — deferred)
 
 - **W-R17 (Read-only named diagnostics — deferred, owner 2026-12-29):** Not built in this cycle;
@@ -747,6 +826,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 | W-C12 | W-R16 | Modifying a watched aiserver path (incl. `~/.local/bin`, `~/.bashrc.d`, `~/.ssh/config`, `/usr/local/lib/gatehouse/`) raises `aiserver_selfwatch_mismatch`; a planted FIFO in `~osmon` does not hang self-watch; `gs-watch` cannot read `/etc/ntfy/server.yml` or `/etc/sudoers`. |
 | W-C13 | W-R18 | `gh-tail` rejects non-digits, enforces line/byte/time caps, and signals truncation/overlong lines; tampering or truncation raises `GH-SINGLE: event=copy_tampered`; a network error during `check_prefix` raises non-`OSError` `TransportError` and retries without false `copy_tampered`; stopping Gatehouse watcher for >180 s raises `GH-SINGLE: event=watcher_stopped`; stopping `gs-watch-gh.service` for >10 min raises `gh_collector_stale` and blocks `HEARTBEAT: all_green`; transient sink failures retry without killing the daemon; `single` alerts are not delayed by `summed` bursts, first-in-5m critical events bypass the cap, and repeats roll into per-event overflow counts. |
 | W-C14 | W-R17 | (If W9 ever built) Unknown report names, symlinks, hardlinks (`st_nlink > 1`), oversize requests, and rate-limit excess are refused; `detail <category>` is unreachable via diagnostics. |
+| W-C15 | W-R19 | W8a `gs-aiserver-status` writes valid `status.json` (`root:root 0644`, `<= 16384` B) and keeps `state/` `0700` unreadable to `osmon`; polkit lets `osmon` run `systemctl start gs-aiserver-status.service` only (refuses `stop`/`restart`); hostile journal/audit fixtures (overlong lines, quotes, ANSI escape codes, fake `"graceful powerdown timed out"` or `"IP address filtering not supported"` inside `comm=`, symlinked `fence.invocation`) never crash, never echo raw text, and never spoof counts; `proving_ground.last_stop` distinguishes `graceful`/`forced`/`unknown` and `fence` distinguishes `verified`/`unverified`/`stopped`; `selinux` splits AVCs into `proving_ground`/`system_other`/`user_session`/`other` both since-last and since-boot; `w8a_install.sh` passes `apply`/`check`/`rollback`. |
 
 ## 6. Interfaces
 
@@ -769,6 +849,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 | W6 | Named drop counters (`drop_service` / `drop_other`, `spm` subuid `200000-265535` rule, `kernel_mcast`, standalone rate-limited log rule, destination classes, `kernel_ts_rs`, `gsmon`/`gsstew` → `drop_other`), 7-day arming week (with required operational + multicast tests) | AMDServer (`egress.nft`, bucket P) | Royal chat (coordinate `gsstew` UID with S2) | W3 |
 | W7 | State file writer (`2750` setgid dir, `fchmod 0640` + `fstat` check, latches + precedence + Interface 4 hold/unlatch, validated against v1.0 golden `state.json` examples; N9) for steward; Royalty read-only export folder | aiserver | Owner | W3, frozen `CONTRACT_state_file.md` |
 | W8 | aiserver self-watch root timer (`Persistent=true`, `RandomizedDelaySec=1h`, forked `setgroups([])` + `setresuid` for `~osmon`) + digest comparison | aiserver | Owner | W3 |
+| W8a | aiserver log status (`gs-aiserver-status.service`/`.timer`, polkit `start`-only rule for `osmon`, numbers-only `/var/lib/gs-aiserver-status/status.json`, root-only `state/` cursors, Proving Ground stop/fence + SELinux AVC split + unit journal warnings + auth failures) | aiserver | Owner (root route) | — (no dependency on W1–W3) |
 | W9 | *(Deferred, owner 2026-12-29)* Read-only named diagnostics | Both | Both | W7 |
 | WG | Gatehouse collector: `gsmon` in `gh-watcher` read-only group + `gh-tail` in `gsmon-dump`, persistent 60 s `WatcherCollector` daemon (`StartLimitBurst=5`), daily `check_prefix()` with non-`OSError` `TransportError`, durable-queue + first-in-5m critical-event ntfy Unix-socket sink | Both | Royal chat + Owner | W3, Gatehouse G1 |
 
@@ -817,6 +898,13 @@ from this repo alone (including `p_egress_live` digest before/after an `nftables
 - *(None yet — nothing built.)*
 
 ## 10. Changelog
+
+- `0.13` (2026-12-30, W8a aiserver log status + Contract v1.1 alignment): Added `W-R19` (W8a
+  `gs-aiserver-status.service`/`.timer`, polkit `50-gs-aiserver-status.rules`, numbers-only
+  `/var/lib/gs-aiserver-status/status.json`, root-only `state/` cursors, Proving Ground `last_stop`
+  and `fence`, SELinux AVC split, unit journal warnings + IP-filter-unsupported count, failed units
+  and `sudo`/`su` auth failures), `W-C15`, and W8a increment row in §7; aligned Contract v1.1
+  non-blocking `fb_cred_mismatch` and `fb_counters_invalid` in W-R8.
 
 - `0.12` (2026-12-30, Contract v1.1 draft): Aligned with `CONTRACT_state_file.md` v1.1 draft and
   `castle/forebuilding/SPEC.md` §1.6: added `forebuilding` to `units`, `drops.per_account`
