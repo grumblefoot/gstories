@@ -3,6 +3,48 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: W8a installed; W8a.1 grows by two fixes and gets a Claude round
+
+W8a is installed on aiserver and runs: `collector_health` `ok`, polkit refuses `osmon`'s stop (royal chat
+tested), SELinux and IP-filter counts as expected. Two problems found in the live status:
+
+4. **`journal.lines_capped` stays `true` on every run.** The collector reads the whole system journal since
+   its cursor, from boot on the first run, at most 10,000 lines per run, so it lags behind (its counts
+   describe old windows) and may never catch up on a busy box. **Fix:** ask journald only for what W8a
+   needs: the listed units (`-u`, which also brings systemd's messages about them via `UNIT=`),
+   `_SYSTEMD_UNIT=init.scope` with `_UID=0` for the IP-filter phrases, and the early-boot kernel/systemd
+   entries. Keep the cursor and the caps. Test that a run on a busy fixture ends with `lines_capped == false`,
+   and say in `SPEC.md` what the filter covers.
+5. **`gufo-flash.service` reads `not-found`:** it is `osmon`'s **user** unit, not a system unit. Either query
+   it as `osmon`'s user unit from root (`systemctl --user --machine=osmon@.host show ...`, with the same
+   fixed-word clamps and a fail-closed `unknown`), or drop it from `LISTED_UNITS`; say which and why.
+
+**Owner:** both join W8a.1 with items 1–3 above, and the **final round is `claude-goldfish`** with
+`docs/reviewers/security-architect.md` (root collector, new read path). Return as usual: reviewed commit,
+hashes of every changed file (the unit, timer, polkit rule and installer should still be unchanged),
+tests, reports. The Proving Ground's acceptance cycle waits for W8a.1 installed and `lines_capped == false`.
+
+## 2026-12-30: W8a passed and merged; W8a.1 next
+
+Inspection of `28ab3236` passed: all 10 hashes match, 72/72 tests on a clean export, all seven review runs
+in the goldfish log with matching sizes; the royal chat read the collector's output path, the unit and the
+installer. **Owner:** hash check passed; merged into `main` (`a6fe8440`). The owner installs W8a through the
+root route now (staged copies, hashes checked on the root-owned copies).
+
+**W8a.1 (go): round 5's three non-blocking notes,** in one small commit:
+1. Keep an ID-less timeout warning across runs: when it arrives while the unit is running and
+   `pg_invocation` is known, add `pg_invocation` to `merged_timeout_invs`.
+2. The two missing `compute_proving_ground` tests (ID-less warning plus "succeeded" gives `forced`; a
+   handled `unknown` stays `unknown` when `Result` later reads `success`).
+3. One `SPEC.md` sentence on the `systemctl show` fallback and its clean-journal condition.
+
+No review round: the royal chat checks the diff. Return the commit, the new `gs-aiserver-status` hash and
+the test result. The unit, timer, polkit rule and installer should stay byte-identical, so the
+reinstall is one file.
+
+**Contract v1.1:** the text is merged but **not frozen**. The steward checks the fit next; then the owner
+freezes it.
+
 ## 2026-12-30: new first priority: W8a, aiserver log status
 
 **Owner:** logging comes first; the Proving Ground's rehearsals (and so every AMDServer deploy, AGENTS.md
