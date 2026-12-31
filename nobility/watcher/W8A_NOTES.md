@@ -35,7 +35,8 @@ Runtime paths created by `apply`:
 4. Run one Proving Ground start/stop cycle (`proving-ground start && systemctl start gs-aiserver-status.service`,
    then `proving-ground stop && systemctl start gs-aiserver-status.service`) and confirm
    `status.json` reports `proving_ground.fence == "verified"` while running, `last_stop == "graceful"`,
-   `selinux.avc_since_last.proving_ground == 0`, and `journal.ip_filter_unsupported_since_last == 0`.
+   `selinux.avc_since_last.proving_ground == 0`, `journal.ip_filter_unsupported_since_boot == 0`,
+   and `journal.lines_capped == false`.
 
 ## 3. Rollback
 

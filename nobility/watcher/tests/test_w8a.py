@@ -64,6 +64,13 @@ def _systemctl_show_output(
                 f"Result={pg_result}\nNRestarts=0\nActiveEnterTimestamp={start_val}\n"
                 f"InactiveEnterTimestamp={stop_val}\nInvocationID={pg_inv}"
             )
+        elif u.endswith(".timer"):
+            # Real systemd .timer units do NOT emit NRestarts (R3-B1).
+            blocks.append(
+                f"Id={u}\nLoadState=loaded\nActiveState=active\nSubState=waiting\n"
+                f"Result=success\nActiveEnterTimestamp=@1798632000\n"
+                f"InactiveEnterTimestamp=\nInvocationID="
+            )
         else:
             blocks.append(
                 f"Id={u}\nLoadState=loaded\nActiveState=active\nSubState=running\n"
@@ -330,6 +337,7 @@ def test_hostile_journal_and_audit_fixtures_no_spoof_no_echo(tmp_path: Path) -> 
     doc = json.loads(raw_text)
     assert doc["proving_ground"]["last_stop"] == "forced"
     assert doc["journal"]["ip_filter_unsupported_since_last"] == 1
+    assert doc["journal"]["ip_filter_unsupported_since_boot"] == 1
     assert doc["journal"]["warn_or_worse_since_last"]["proving-ground.service"] == 1
     assert doc["journal"]["warn_or_worse_since_last"]["gufo-flash.service"] == 1
     assert doc["journal"]["warn_or_worse_since_last"]["gs-watch-pull.service"] == 1
@@ -363,8 +371,11 @@ def test_hostile_journal_and_audit_fixtures_no_spoof_no_echo(tmp_path: Path) -> 
         "other": 1,
     }
     assert doc2["system"]["auth_failures_since_last"] == {"sudo": 0, "su": 0, "other": 0}
-    # NB2: second run uses incremental --start <MM/DD/YYYY> <HH:MM:SS> instead of --start boot.
-    assert "boot" not in seen_ausearch_cmds[1]
+    # R3-B4: ip_filter_unsupported_since_boot persists even when since_last has no new warning.
+    assert doc2["journal"]["ip_filter_unsupported_since_boot"] == 2  # fixture replays same journal
+    # R3-B3: second run uses exact 2-digit year --start MM/DD/YY HH:MM:SS (LC_ALL=C %x + TZ=UTC).
+    # Last AVC in fixture is epoch 1798632004 -> 2026-12-30 12:00:04 UTC -> 12/30/26 12:00:04.
+    assert seen_ausearch_cmds[1][-3:] == ["--start", "12/30/26", "12:00:04"]
 
 
 def test_overflow_fails_closed_preserving_previous_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -697,7 +708,7 @@ def test_r2_b2_split_window_forced_stop_and_crash_after_graceful(tmp_path: Path)
     doc1 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
     assert doc1["proving_ground"]["last_stop"] == "forced"
 
-    # Run 2: PG finishes stopping with Result=success and SD_MESSAGE_UNIT_STOPPED for inv_a,
+    # Run 2: PG finishes stopping with Result=success and Unit succeeded (7ad2d189...) for inv_a,
     # with NO warning in this second window -> MUST stay forced!
     j_stop_a = (
         json.dumps(
@@ -707,9 +718,9 @@ def test_r2_b2_split_window_forced_stop_and_crash_after_graceful(tmp_path: Path)
                 "_UID": "0",
                 "UNIT": "proving-ground.service",
                 "INVOCATION_ID": inv_a,
-                "MESSAGE_ID": w8a_mod.SD_MESSAGE_UNIT_STOPPED,
+                "MESSAGE_ID": "7ad2d189f7e94e70a38c781354912448",
                 "PRIORITY": "6",
-                "MESSAGE": "Stopped Proving Ground VM.",
+                "MESSAGE": "proving-ground.service: Deactivated successfully.",
             }
         )
         + "\n"
@@ -728,7 +739,7 @@ def test_r2_b2_split_window_forced_stop_and_crash_after_graceful(tmp_path: Path)
     doc2 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
     assert doc2["proving_ground"]["last_stop"] == "forced"
 
-    # Run 3: New clean invocation inv_b stops gracefully even if unit was unloaded (empty timestamps).
+    # Run 3: New clean invocation inv_b deactivates cleanly even if unit was unloaded (empty timestamps).
     j_stop_b = (
         json.dumps(
             {
@@ -737,9 +748,9 @@ def test_r2_b2_split_window_forced_stop_and_crash_after_graceful(tmp_path: Path)
                 "_UID": "0",
                 "UNIT": "proving-ground.service",
                 "INVOCATION_ID": inv_b,
-                "MESSAGE_ID": w8a_mod.SD_MESSAGE_UNIT_STOPPED,
+                "MESSAGE_ID": "7ad2d189f7e94e70a38c781354912448",
                 "PRIORITY": "6",
-                "MESSAGE": "Stopped Proving Ground VM.",
+                "MESSAGE": "proving-ground.service: Deactivated successfully.",
             }
         )
         + "\n"
@@ -758,19 +769,37 @@ def test_r2_b2_split_window_forced_stop_and_crash_after_graceful(tmp_path: Path)
     doc3 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
     assert doc3["proving_ground"]["last_stop"] == "graceful"
 
-    # Run 4: Subsequent crash (exit-code / SD_MESSAGE_UNIT_FAILED) for inv_c -> unknown (not graceful).
+    # Run 4: Crash during stop (Unit failed d9b373ed... with UNIT_RESULT=exit-code, followed by
+    # stop-job finished 9d1aaa27...) for inv_c -> MUST be unknown (never false graceful!).
     j_fail_c = (
-        json.dumps(
-            {
-                "__CURSOR": "s=1;i=103",
-                "_SYSTEMD_UNIT": "init.scope",
-                "_UID": "0",
-                "UNIT": "proving-ground.service",
-                "INVOCATION_ID": inv_c,
-                "MESSAGE_ID": w8a_mod.SD_MESSAGE_UNIT_FAILED,
-                "PRIORITY": "3",
-                "MESSAGE": "proving-ground.service: Failed with result 'exit-code'.",
-            }
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "__CURSOR": "s=1;i=103",
+                        "_SYSTEMD_UNIT": "init.scope",
+                        "_UID": "0",
+                        "UNIT": "proving-ground.service",
+                        "INVOCATION_ID": inv_c,
+                        "MESSAGE_ID": "d9b373ed55a64feb8242e02dbe79a49c",
+                        "UNIT_RESULT": "exit-code",
+                        "PRIORITY": "3",
+                        "MESSAGE": "proving-ground.service: Failed with result 'exit-code'.",
+                    }
+                ),
+                json.dumps(
+                    {
+                        "__CURSOR": "s=1;i=104",
+                        "_SYSTEMD_UNIT": "init.scope",
+                        "_UID": "0",
+                        "UNIT": "proving-ground.service",
+                        "INVOCATION_ID": inv_c,
+                        "MESSAGE_ID": "9d1aaa27d60140bd96365438aad20286",
+                        "PRIORITY": "6",
+                        "MESSAGE": "Stopped proving-ground.service.",
+                    }
+                ),
+            ]
         )
         + "\n"
     ).encode("utf-8")

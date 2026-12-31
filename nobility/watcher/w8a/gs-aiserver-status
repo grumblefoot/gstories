@@ -104,19 +104,22 @@ IP_FILTER_UNSUPPORTED_PHRASES: tuple[str, ...] = (
     "BPF firewalling not supported",
     "does not support BPF/cgroup",
 )
-SD_MESSAGE_UNIT_STOPPED = "9d1aaa27d60140bd96365443afd25d50"
-SD_MESSAGE_UNIT_FAILED = "be02cf6855d2428ba40df7e9d022f03d"
+# Exact catalog IDs verified via `journalctl --list-catalog` on aiserver:
+#   7ad2d189f7e94e70a38c781354912448 systemd: Unit succeeded ("Deactivated successfully")
+#   d9b373ed55a64feb8242e02dbe79a49c systemd: Unit failed ("Failed with result ...")
+SD_MESSAGE_UNIT_SUCCEEDED = "7ad2d189f7e94e70a38c781354912448"
+SD_MESSAGE_UNIT_FAILED = "d9b373ed55a64feb8242e02dbe79a49c"
 
-EXPECTED_LOADED_UNIT_PROPS = frozenset(
+EXPECTED_UNIT_PROPS = frozenset(
     {
         "ActiveState",
         "SubState",
         "Result",
-        "NRestarts",
         "ActiveEnterTimestamp",
         "InactiveEnterTimestamp",
     }
 )
+EXPECTED_SERVICE_PROPS = EXPECTED_UNIT_PROPS | frozenset({"NRestarts"})
 
 SUB_STATE_RE = re.compile(r"^[a-z0-9_-]{1,24}\Z")
 ASCII_UINT_RE = re.compile(r"^[0-9]{1,10}\Z")
@@ -485,7 +488,12 @@ def collect_units(
             uid = props.get("Id", "")
             if uid in results:
                 if props.get("LoadState") == "loaded":
-                    if not EXPECTED_LOADED_UNIT_PROPS.issubset(props.keys()):
+                    expected = (
+                        EXPECTED_SERVICE_PROPS
+                        if uid.endswith(".service")
+                        else EXPECTED_UNIT_PROPS
+                    )
+                    if not expected.issubset(props.keys()):
                         missing_prop = True
                 results[uid] = _clamp_unit_props(props)
                 if uid == "proving-ground.service":
@@ -509,7 +517,7 @@ def collect_journal(
     bool,
     list[str],
     bool,
-    list[tuple[str | None, str]],
+    list[tuple[str | None, str, str]],
     str | None,
     int,
     bool,
@@ -518,22 +526,24 @@ def collect_journal(
 
     Returns (warn_counts, ip_filter_count, lines_capped, pg_timeout_invs,
              pg_timeout_no_inv, pg_stop_events, new_cursor, parse_errors, ok_bool).
+    pg_stop_events contains (inv_id_or_None, "succeeded"|"failed", unit_result_str).
     """
     warn_counts = {u: 0 for u in LISTED_UNITS}
     ip_filter_count = 0
     pg_timeout_invs: list[str] = []
     pg_timeout_no_inv = False
-    pg_stop_events: list[tuple[str | None, str]] = []
+    pg_stop_events: list[tuple[str | None, str, str]] = []
     parse_errors = 0
     new_cursor = after_cursor
 
     cmd = [
         BIN_JOURNALCTL,
+        "--quiet",
         "-o",
         "json",
         "--no-pager",
         "--output-fields=__CURSOR,_SYSTEMD_UNIT,_UID,PRIORITY,MESSAGE,"
-        "_SYSTEMD_INVOCATION_ID,INVOCATION_ID,UNIT,MESSAGE_ID",
+        "_SYSTEMD_INVOCATION_ID,INVOCATION_ID,UNIT,MESSAGE_ID,UNIT_RESULT",
     ]
     if after_cursor is not None and CURSOR_RE.match(after_cursor) and not after_cursor.startswith("-"):
         cmd.append(f"--after-cursor={after_cursor}")
@@ -611,7 +621,7 @@ def collect_journal(
             else:
                 pg_timeout_no_inv = True
 
-        # B2: ground PG stop/fail events in unforgeable init.scope + _UID=0 systemd messages.
+        # B2: ground PG per-invocation result events in unforgeable init.scope + _UID=0 messages.
         if is_root_init and entry.get("UNIT") == "proving-ground.service":
             msg_id = entry.get("MESSAGE_ID")
             raw_ev_inv = entry.get("INVOCATION_ID")
@@ -620,10 +630,12 @@ def collect_journal(
                 if isinstance(raw_ev_inv, str) and INVOCATION_RE.match(raw_ev_inv.lower())
                 else None
             )
-            if msg_id == SD_MESSAGE_UNIT_STOPPED:
-                pg_stop_events.append((ev_inv, "stopped"))
+            raw_ur = entry.get("UNIT_RESULT")
+            unit_res = raw_ur if isinstance(raw_ur, str) and raw_ur in VALID_UNIT_RESULTS else ""
+            if msg_id == SD_MESSAGE_UNIT_SUCCEEDED:
+                pg_stop_events.append((ev_inv, "succeeded", "success"))
             elif msg_id == SD_MESSAGE_UNIT_FAILED:
-                pg_stop_events.append((ev_inv, "failed"))
+                pg_stop_events.append((ev_inv, "failed", unit_res))
 
     return (
         warn_counts,
@@ -645,7 +657,7 @@ def compute_proving_ground(
     units_ok: bool,
     pg_timeout_invs: list[str],
     pg_timeout_no_inv: bool,
-    pg_stop_events: list[tuple[str | None, str]],
+    pg_stop_events: list[tuple[str | None, str, str]],
     prev_last_stop: str,
     prev_stop_at: str | None,
     prev_stop_inv: str | None,
@@ -678,22 +690,24 @@ def compute_proving_ground(
     last_stop = prev_last_stop if prev_last_stop in ("graceful", "forced", "unknown") else "unknown"
     next_stop_inv = prev_stop_inv
 
-    # 1. Process authoritative systemd stop/fail events from init.scope + _UID=0 in order.
+    # 1. Process authoritative per-invocation systemd result events (init.scope + _UID=0) in order.
     if pg_stop_events:
-        for ev_inv, kind in pg_stop_events:
+        for ev_inv, kind, unit_res in pg_stop_events:
             if ev_inv is not None and ev_inv in timeout_set:
                 last_stop = "forced"
-            elif (
-                ev_inv is not None
-                and ev_inv == pg_invocation
-                and pg_unit.get("result") in ("timeout", "signal")
-            ):
-                last_stop = "forced"
             elif kind == "failed":
-                last_stop = "unknown"
+                if unit_res in ("timeout", "signal") or (
+                    ev_inv is not None
+                    and ev_inv == pg_invocation
+                    and pg_unit.get("result") in ("timeout", "signal")
+                ):
+                    last_stop = "forced"
+                else:
+                    last_stop = "unknown"
             elif pg_timeout_no_inv and ev_inv is None:
                 last_stop = "forced"
             else:
+                # kind == "succeeded" ("Deactivated successfully", result == success)
                 last_stop = "graceful"
             if ev_inv is not None:
                 next_stop_inv = ev_inv
@@ -761,12 +775,12 @@ def _classify_avc_scontext(user: str, selinux_type: str) -> str:
 
 
 def _ausearch_start_args(prev_cursor: tuple[int, int] | None, cursor_reset: bool) -> list[str]:
-    """Use --start <MM/DD/YYYY> <HH:MM:SS> (UTC via TZ=UTC) when cursor exists, else --start boot."""
+    """Use --start <MM/DD/YY> <HH:MM:SS> (LC_ALL=C %x + TZ=UTC) when cursor exists, else boot."""
     if cursor_reset or prev_cursor is None:
         return ["--start", "boot"]
     try:
         dt = datetime.datetime.fromtimestamp(prev_cursor[0], datetime.UTC)
-        return ["--start", dt.strftime("%m/%d/%Y"), dt.strftime("%H:%M:%S")]
+        return ["--start", dt.strftime("%m/%d/%y"), dt.strftime("%H:%M:%S")]
     except (OverflowError, OSError, ValueError):
         return ["--start", "boot"]
 
@@ -1040,6 +1054,10 @@ def build_aiserver_status(
     prev_timeout_invs = (
         _extract_inv_list(prev_state, "pg_timeout_invocations") if not cursor_reset else []
     )
+    raw_prev_ipf = prev_state.get("ip_filter_unsupported_since_boot", 0) if not cursor_reset else 0
+    prev_ip_filter_boot = (
+        raw_prev_ipf if (isinstance(raw_prev_ipf, int) and not isinstance(raw_prev_ipf, bool) and raw_prev_ipf >= 0) else 0
+    )
 
     parse_errors = 0
     collector_errors = 0
@@ -1105,6 +1123,7 @@ def build_aiserver_status(
 
     health_status = "ok" if (parse_errors == 0 and collector_errors == 0) else "degraded"
 
+    ip_filter_since_boot = prev_ip_filter_boot + ip_filter_count
     status = {
         "schema_version": 1,
         "generated_at": now_utc,
@@ -1119,6 +1138,7 @@ def build_aiserver_status(
         "journal": {
             "warn_or_worse_since_last": warn_counts,
             "ip_filter_unsupported_since_last": ip_filter_count,
+            "ip_filter_unsupported_since_boot": ip_filter_since_boot,
             "lines_capped": lines_capped,
         },
         "system": {
@@ -1144,6 +1164,7 @@ def build_aiserver_status(
         "journal_cursor": new_j_cursor,
         "avc_cursor": list(new_avc_cursor) if new_avc_cursor is not None else None,
         "avc_since_boot": selinux_info["avc_since_boot"],
+        "ip_filter_unsupported_since_boot": ip_filter_since_boot,
         "auth_cursor": list(new_auth_cursor) if new_auth_cursor is not None else None,
         "last_pg_stop": pg_info["last_stop"],
         "last_pg_stop_at": next_pg_stop_at,
