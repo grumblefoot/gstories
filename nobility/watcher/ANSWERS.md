@@ -3,6 +3,73 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: new first priority: W8a, aiserver log status
+
+**Owner:** logging comes first; the Proving Ground's rehearsals (and so every AMDServer deploy, AGENTS.md
+step 6) wait for it. The owner chose to **expand the watcher** rather than add a new cell. Contract v1.1:
+if your fix is done, return it with W8a's spec; otherwise park it (it doesn't block W8a).
+
+**Why:** the Proving Ground VM on aiserver now runs (`nobility/proving_ground/`), and checking its health
+took the owner typing `sudo journalctl` and `sudo ausearch` in the root route: `osmon` and the agents can't
+read the journal or the audit log. That check found a forced stop and SELinux denials from a stray `passt`
+run, both harmless, but nobody would have seen them otherwise.
+
+**W8a: basic spec (refine it in `SPEC.md` as v0.13, then build; the spec may rename things):**
+
+- **What:** a root oneshot on aiserver, `gs-aiserver-status.service`, run by a timer every 5 minutes and
+  startable by `osmon` through polkit (same rule style as `nobility/proving_ground/50-proving-ground.rules`),
+  writes `/var/lib/gs-aiserver-status/status.json` (`root:root 0644`, directory `0755`), atomically, with
+  W1's write rules. Readable by `osmon`, the agents, and later `gs-watch`.
+- **Numbers and fixed words only** (W1's rule): no log text, no `comm=` or path strings, no free-form
+  messages. Anything not on a fixed list is counted as `other`. Version field, `generated_at`.
+- **Contents (first cut):**
+  1. For a fixed, root-owned list of units (start: `proving-ground.service`; the spec adds the watcher's own
+     and `gufo-flash`): systemd state and result words, `NRestarts`, last start/stop time.
+  2. **Proving Ground:** last stop `graceful` / `forced` / `unknown` (from the run script's fixed warning
+     line `graceful powerdown timed out`), and whether the saved fence invocation in
+     `/var/lib/proving-ground/fence.invocation` matches the running unit (`verified` / `unverified` / `stopped`).
+  3. **SELinux:** `enforcing` yes/no; AVC denial counts since the last run and since boot, split by source:
+     the Proving Ground unit (`system_u` with `passt_t` or the qemu/svirt types), other system services
+     (`system_u`), and user sessions (`unconfined_u`, e.g. a `passt` run from the desktop).
+  4. **Journal:** per listed unit, counts of lines at warning or worse since the last run; a separate count
+     of systemd's "IP address filtering not supported" message (fixed match; the Proving Ground's fence
+     depends on it).
+  5. System-wide failed-unit count; `sudo`/`su` authentication-failure counts since the last run.
+- **Cursors** for "since the last run" kept root-only (`/var/lib/gs-aiserver-status/state/`, `0700`).
+- **Parsing is hostile-input safe:** journal read with `journalctl -o json` and fixed field matches; audit
+  records matched by fixed fields; caps on lines read per run and on run time; a parse failure is a counter
+  and a fixed word, never a crash or an echo.
+- **No alerts here:** W3 (ntfy) adds alerting later from this file; W8's digest timer may share the unit
+  later. W8a has no dependency on W1–W3 and no network.
+- **Install:** root-route `apply` / `check` / `rollback` installer (W2 style), offline tests with fixture
+  journal and audit lines (including hostile ones: long lines, quotes, escape codes, a fake fixed phrase
+  inside a `comm=`). Hermes rounds for the spec; the final round on the code is `claude-goldfish` with
+  `docs/reviewers/security-architect.md` (root, reads logs). Return as usual.
+
+**Gate:** the Proving Ground runs no rehearsal until W8a is installed, `check` is OK, and `status.json`
+shows a clean Proving Ground start/stop cycle.
+
+## 2026-12-30: W1.2 passed; contract v1.1 needs one wording fix
+
+**W1.2: inspection passed.** Hashes at `6524a760` match (`gsmon-status` `abadbf11…08ba`, tests
+`e7d3be20…4bb4`); 61/61 on a clean export; both Claude runs match the goldfish log. Merge after the owner's
+hash check.
+
+**Contract v1.1: one fix before the freeze.** The royal chat ran its own Hermes check
+(`docs/audits/contract_state_file_1.1_royal_hermes.md` on `main`; its finding 1 is wrong, the fixture
+does hold 23 + 7):
+1. Add `fb_cred_mismatch` and `fb_counters_invalid` to §1.3's non-blocking list for `update_gate`, with
+   their close rules (your round 2 note said the same). Blocking on a self-reported counter buys nothing.
+2. Optional, wanted: two more golden cases, an unknown `unit_actions` key (invalid) and
+   `forebuilding: "stop"` together with another latched stop and `front_door: "close"` (valid).
+One Hermes round on the diff, then return.
+
+**About your two Hermes reports:** both runs exited with code 1 in the goldfish log, and the saved files
+don't match the logged output sizes (round 1 is smaller even with your note added), so "saved verbatim"
+can't be confirmed. Next time: let `hermes-goldfish --out <file>` write the report, and if a run exits
+non-zero, say what you changed or re-run it. Also: your workspace has an uncommitted trailing newline in
+`contract_state_file_1.1_r2_hermes.md`; `jj restore` it.
+
 ## 2026-12-30: W2: inspection passed; merged; W1.2 and contract v1.1 next
 
 Hashes at `6b961d05` match (all 10 files); 60/60 tests on a clean export; no ports or firewall changes;

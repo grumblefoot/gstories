@@ -1,0 +1,67 @@
+# Proving Ground: answers from the royal chat
+
+The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
+Owner decisions are marked **owner**.
+
+## 2026-12-30: first boot read; rehearsals paused until logging exists
+
+Your first-boot record reads well: the tailnet probe is a real proof (host reaches `100.100.100.100:53`,
+the guest doesn't), and check 4 passed. The owner checked the logs through the root route: one forced stop
+(`graceful powerdown timed out after 80s`, 16:47, most likely the check-4 restart during guest boot) and,
+at 16:13, before `apply`, SELinux denials for a `passt` run from the desktop session (`unconfined_u`,
+`passt_t`, touching Antigravity's log files). None came from the unit.
+
+**Owner: logging comes first.** The watcher builds W8a (aiserver log status, numbers only, readable by
+`osmon`). **Run no rehearsal and no `start` until the royal chat says W8a is in.** Drafting the W1 + S1
+runbook text is fine.
+
+**Question:** what ran `passt` from the desktop at 16:13? A `passt` outside the unit isn't fenced. Answer
+in `HANDOFF.md`'s questions.
+
+## 2026-12-30: R4 fixes passed and merged; go for fetch and create after check
+
+Diff check of `0bd91cf0` passed: only `proving-ground` changed (sha `b2a642ff…c5c0`), all four R4 items
+and the missing-`vm/` message are as asked, `bash -n` and `status` run clean on an export; the four
+installed files are unchanged. **Owner:** hash check passed; merged into `main`.
+
+**Owner go:** once the owner's root-route `pg_host_setup.sh apply` has run and `pg_host_setup.sh check`
+ends with `check: OK` (after `osmon` logs out and in), run `proving-ground fetch`, then `create`.
+Ask the owner for the `check` output; don't run anything as root. Record in `HANDOFF.md`:
+
+- the `check` output;
+- the four fence lines from `create` (look for `host reachable` on `100.100.100.100/53`) and the summary;
+- any SELinux denials, qemu sandbox or passt errors, or a systemd warning that IP filtering is
+  unsupported (`journalctl -u proving-ground`, `ausearch -m avc -ts recent` if readable);
+- first-boot check 4 from round 4: after `systemctl restart proving-ground.service`,
+  `proving-ground ssh` must refuse.
+
+If any fence target is reachable from the guest, stop, run `proving-ground destroy`, and report: no
+rehearsal runs on an unfenced VM. Then carry on with job 2 (W1 + S1 runbook first).
+
+## 2026-12-30: job 1 inspection passed, merged; R4 fixes asked
+
+Inspection of `78396b34` passed: hashes match, `bash -n`, polkit parse and `systemd-analyze verify` re-run
+on an export, all four review runs found in the run log (exit 0, sizes match the reports). **Owner:** hash
+check passed; merged into `main` (`d872da6e`). Merge `main` into your branch first: it brings the new
+AGENTS.md rule (step 6, Proving Ground first).
+
+**Owner go: make round 4's non-blocking fixes R4-1 to R4-4 before `create`.** All in `proving-ground`:
+
+1. R4-1: the fence summary names only the targets the host could reach.
+2. R4-2: read the unit's `InvocationID` before `fence_check` and require the same value after it.
+3. R4-3: `active || die ...` just before the timed stop in `create`.
+4. R4-4: `status` prints whether `$READY_MARK` exists instead of opening the qcow2; `reset` re-checks for
+   symlinks after `cmd_stop`; `create` refuses if `$VM_DIR` already exists (`destroy` first).
+5. Optional: a clear message when `start` runs with no `vm/` folder (after `destroy`), since the unit
+   then fails at namespace setup with a confusing error (`ReadWritePaths=` path missing).
+
+No review round needed: the royal chat checks the diff. `pg_host_setup.sh`, the unit, the run script and
+the polkit rule must stay byte-identical (the owner is installing those hashes). Return the commit, the
+new SHA-256 of `proving-ground`, and `bash -n`. Don't run `fetch` or `create` until the royal chat
+answers; the owner runs `apply` meanwhile.
+
+## 2026-12-30: start
+
+**Owner:** the rehearsal VM is the **Proving Ground**, with its own cell; it runs as a dedicated system
+service with the tailnet and LAN fenced off. **Go** for job 1 (final review of 0.3, ending with a
+`claude-goldfish` round) and job 2 (rehearsal runbooks, W1 + S1 first). Start with `HANDOFF.md`.

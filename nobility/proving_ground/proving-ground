@@ -1,0 +1,306 @@
+#!/usr/bin/bash
+# Proving Ground: rehearsal VM for AMDServer deploys: operator tool (run as osmon). Version 0.3.
+#
+# The VM runs in proving-ground.service as the gs-proving account, fenced off from the tailnet and LAN
+# (see that unit). This tool prepares its files in /var/lib/proving-ground (osmon is in the group) and
+# starts/stops the unit (polkit allows osmon exactly that). SSH: 127.0.0.1:2222, user "rehearsal".
+#
+#   proving-ground fetch     download the Fedora 45 Cloud Base image; verify it against Fedora's signed CHECKSUM
+#   proving-ground create    make the VM disk, first boot, take the "clean" snapshot
+#   proving-ground start | stop | reset | status | destroy
+#   proving-ground ssh [cmd] SSH in as "rehearsal" (passwordless sudo inside the guest)
+#
+# Settings: /var/lib/proving-ground/vm.env (MEM_MB, CPUS, SSH_PORT; integers), written by `create`.
+set -euo pipefail
+umask 007
+
+readonly FEDORA_VER=45
+readonly IMG_URL_BASE="https://download.fedoraproject.org/pub/fedora/linux/releases/${FEDORA_VER}/Cloud/x86_64/images"
+readonly BASE=/var/lib/proving-ground UNIT=proving-ground.service
+readonly IMG_DIR="$BASE/images" VM_DIR="$BASE/vm"
+readonly DISK="$VM_DIR/disk.qcow2" SEED="$VM_DIR/seed.img" CONSOLE_LOG="$VM_DIR/console.log"
+readonly READY_MARK="$BASE/created.ok" FENCE_MARK="$BASE/fence.invocation"
+readonly KNOWN_HOSTS="$HOME/.ssh/proving_ground_known_hosts" SSH_KEY="$HOME/.ssh/proving_ground_ed25519"
+# vm.env (written by create) wins over the defaults, so start/ssh/status use the VM's real settings.
+envval() { [[ -f "$BASE/vm.env" ]] || return 0; sed -nE "s/^$1=([0-9]{1,6})$/\1/p" "$BASE/vm.env" | tail -n 1; }
+MEM_MB="$(envval MEM_MB)"; MEM_MB="${MEM_MB:-${GS_RV_MEM_MB:-6144}}"
+CPUS="$(envval CPUS)"; CPUS="${CPUS:-${GS_RV_CPUS:-4}}"
+SSH_PORT="$(envval SSH_PORT)"; SSH_PORT="${SSH_PORT:-${GS_RV_SSH_PORT:-2222}}"
+readonly MEM_MB CPUS SSH_PORT DISK_GB="${GS_RV_DISK_GB:-40}"
+
+TMP=""
+STOP_ON_EXIT=0
+cleanup() {
+    if (( STOP_ON_EXIT )); then
+        systemctl stop "$UNIT" 2>/dev/null || true
+        rm -f -- "$FENCE_MARK"
+    fi
+    [[ -n "$TMP" ]] && rm -rf -- "$TMP"
+    return 0
+}
+trap cleanup EXIT
+die() { echo "proving-ground: $*" >&2; exit 1; }
+log() { echo "proving-ground: $*" >&2; }
+[[ "$(id -u)" -ne 0 ]] || die "run as osmon, not root"
+[[ "$MEM_MB" =~ ^[0-9]+$ && "$CPUS" =~ ^[0-9]+$ && "$DISK_GB" =~ ^[0-9]+$ && "$SSH_PORT" =~ ^[0-9]+$ ]] \
+    || die "GS_RV_* settings must be integers"
+
+preflight() {
+    local t
+    for t in qemu-img curl gpg gpgv sha256sum mkfs.vfat mcopy ssh ssh-keygen systemctl; do
+        command -v "$t" >/dev/null || die "required tool missing: $t"
+    done
+    [[ -d "$BASE" && -w "$BASE" ]] || die "$BASE not writable: run pg_host_setup.sh apply (root route), then log out and in"
+    systemctl cat "$UNIT" >/dev/null 2>&1 || die "$UNIT not installed (root route)"
+}
+fedora_key() {
+    local k
+    for k in /usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-${FEDORA_VER}-primary \
+             /usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-${FEDORA_VER}-primary \
+             /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-${FEDORA_VER}-primary; do
+        [[ -r "$k" ]] && { echo "$k"; return 0; }
+    done
+    die "Fedora ${FEDORA_VER} signing key not found on this host"
+}
+active() { [[ "$(systemctl is-active "$UNIT" 2>/dev/null || true)" =~ ^(active|activating|deactivating|reloading)$ ]]; }
+unit_invocation() { systemctl show -p InvocationID --value "$UNIT" 2>/dev/null || true; }
+fence_verified() {
+    local cur saved
+    active || return 1
+    [[ -f "$FENCE_MARK" && ! -L "$FENCE_MARK" ]] || return 1
+    cur="$(unit_invocation)"
+    saved="$(cat "$FENCE_MARK" 2>/dev/null || true)"
+    [[ -n "$cur" && "$cur" == "$saved" ]]
+}
+base_image() { { ls -1 "$IMG_DIR"/Fedora-Cloud-Base-Generic-${FEDORA_VER}-*.x86_64.qcow2 2>/dev/null || true; } | sort -V | tail -n 1; }
+ssh_opts=(-F none -i "$SSH_KEY" -p "$SSH_PORT" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KNOWN_HOSTS"
+          -o StrictHostKeyChecking=accept-new -o ForwardAgent=no -o ClearAllForwardings=yes -o LogLevel=ERROR)
+ssh_base() { ssh "${ssh_opts[@]}" rehearsal@127.0.0.1 "$@"; }
+ssh_probe() { ssh "${ssh_opts[@]}" -o ConnectTimeout=2 -o BatchMode=yes rehearsal@127.0.0.1 true; }
+
+cmd_fetch() {
+    preflight
+    install -d -m 2770 "$IMG_DIR"
+    TMP="$(mktemp -d)"
+    curl -fsSL --proto '=https' --tlsv1.2 --max-filesize 1048576 "$IMG_URL_BASE/" -o "$TMP/index.html"
+    # The listing only names the CHECKSUM file; the image name comes from the *signed* payload.
+    local sums
+    sums="$(grep -oE "Fedora-Cloud-${FEDORA_VER}-[0-9.]+-x86_64-CHECKSUM" "$TMP/index.html" | sort -uV | tail -n 1 || true)"
+    [[ -n "$sums" ]] || die "no CHECKSUM file named in the listing"
+    curl -fsSL --proto '=https' --tlsv1.2 --max-filesize 65536 "$IMG_URL_BASE/$sums" -o "$TMP/CHECKSUM"
+    gpg --batch --quiet --homedir "$TMP" --dearmor <"$(fedora_key)" >"$TMP/fedora.gpg"
+    gpgv --homedir "$TMP" --keyring "$TMP/fedora.gpg" --output "$TMP/CHECKSUM.verified" "$TMP/CHECKSUM" 2>"$TMP/gpgv.err" \
+        || { cat "$TMP/gpgv.err" >&2; die "CHECKSUM signature did not verify"; }
+    local line img want
+    line="$(grep -E "^SHA256 \(Fedora-Cloud-Base-Generic-${FEDORA_VER}-[0-9.]+\.x86_64\.qcow2\) = [0-9a-f]{64}$" "$TMP/CHECKSUM.verified" | sort -V | tail -n 1 || true)"
+    [[ -n "$line" ]] || die "no qcow2 image in the signed CHECKSUM"
+    img="$(sed -E 's/^SHA256 \(([^)]+)\) = .*/\1/' <<<"$line")"
+    want="${line##* = }"
+    if [[ -f "$IMG_DIR/$img" ]] && echo "$want  $IMG_DIR/$img" | sha256sum -c --quiet 2>/dev/null; then
+        echo "$want  $img" >"$IMG_DIR/$img.sha256"
+        log "already have verified $img"; return 0
+    fi
+    log "downloading $img"
+    curl -fL --proto '=https' --tlsv1.2 --max-filesize 4294967296 "$IMG_URL_BASE/$img" -o "$TMP/$img"
+    echo "$want  $TMP/$img" | sha256sum -c --quiet || die "image SHA-256 mismatch"
+    install -m 0440 "$TMP/$img" "$IMG_DIR/$img"
+    echo "$want  $img" >"$IMG_DIR/$img.sha256"
+    log "verified $img ($want)"
+}
+
+make_seed() {
+    [[ -f "$SSH_KEY" ]] || ssh-keygen -q -t ed25519 -N '' -C "proving-ground" -f "$SSH_KEY"
+    TMP="$(mktemp -d)"
+    printf 'instance-id: proving-ground-1\nlocal-hostname: amdserver-rehearsal\n' >"$TMP/meta-data"
+    {
+        echo "#cloud-config"
+        echo "disable_root: true"
+        echo "ssh_pwauth: false"
+        echo "users:"
+        echo "  - name: rehearsal"
+        echo "    groups: [wheel]"
+        echo "    sudo: 'ALL=(ALL) NOPASSWD:ALL'"
+        echo "    lock_passwd: true"
+        echo "    ssh_authorized_keys:"
+        echo "      - $(cat "$SSH_KEY.pub")"
+    } >"$TMP/user-data"
+    rm -f -- "$SEED"
+    mkfs.vfat -C -n CIDATA "$SEED" 2048 >/dev/null
+    mcopy -i "$SEED" "$TMP/meta-data" "$TMP/user-data" ::
+    chmod 0660 "$SEED"
+}
+
+fence_check() {
+    log "fence check (unit rules + guest probes: loopback-gw/tailnet/LAN/link-local must fail, internet must work)"
+    systemctl show -p IPAddressAllow -p IPAddressDeny "$UNIT"
+    local gw rc
+    gw="$(ssh_base "ip -4 route show default | awk '{print \$3; exit}'" 2>/dev/null || true)"
+    [[ "$gw" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+        || { cmd_stop; die "FENCE CHECK ERROR: could not determine guest default gateway"; }
+    rc=0
+    ssh_base "timeout 3 bash -c '</dev/tcp/${gw}/${SSH_PORT}'" 2>/dev/null || rc=$?
+    if [[ "$rc" -eq 0 ]]; then
+        cmd_stop; die "FENCE FAILED: guest reached host loopback via gateway ${gw}:${SSH_PORT} (--no-map-gw failed)"
+    elif [[ "$rc" -eq 255 ]]; then
+        cmd_stop; die "FENCE CHECK ERROR: SSH failed while probing gateway ${gw}:${SSH_PORT}"
+    fi
+    local target host_note
+    local proven=()
+    for target in 100.100.100.100/53 192.168.1.1/80 10.0.0.1/80 169.254.169.254/80; do
+        if timeout 1 bash -c "</dev/tcp/${target}" 2>/dev/null; then
+            host_note="host reachable"
+            proven+=("$target")
+        else
+            host_note="host unreachable — inconclusive alone"
+        fi
+        rc=0
+        ssh_base "timeout 3 bash -c '</dev/tcp/${target}'" 2>/dev/null || rc=$?
+        if [[ "$rc" -eq 0 ]]; then
+            cmd_stop; die "FENCE FAILED: the guest reached ${target}"
+        elif [[ "$rc" -eq 255 ]]; then
+            cmd_stop; die "FENCE CHECK ERROR: SSH failed while probing ${target}"
+        fi
+        log "fence probe ${target}: blocked (${host_note})"
+    done
+    ssh_base 'timeout 15 curl -fsS -o /dev/null https://fedoraproject.org' \
+        || { cmd_stop; die "the guest has no internet (DNS or egress)"; }
+    if [[ ${#proven[@]} -gt 0 ]]; then
+        log "fence: loopback-gw and host-reachable targets (${proven[*]}) blocked, internet ok"
+    else
+        log "fence: loopback-gw blocked, internet ok (no other probe target was reachable from the host; unit rules above are authoritative)"
+    fi
+}
+
+cmd_start() {
+    local allow_unclean="${1:-0}"
+    preflight
+    if active; then
+        if [[ "$allow_unclean" -eq 0 && -f "$READY_MARK" && ! -L "$READY_MARK" ]] && fence_verified; then
+            log "already running (fence verified)"
+            return 0
+        fi
+        log "unit is running without a verified fence or completed create; stopping it"
+        cmd_stop
+        die "stopped unverified VM; run: proving-ground start"
+    fi
+    [[ -d "$VM_DIR" && ! -L "$VM_DIR" ]] || die "no VM directory ($VM_DIR missing, e.g. after destroy); run: proving-ground create"
+    [[ -f "$DISK" && ! -L "$DISK" && -f "$SEED" && ! -L "$SEED" ]] || die "no VM disk/seed yet; run: proving-ground create"
+    if [[ "$allow_unclean" -eq 0 ]]; then
+        [[ -f "$READY_MARK" && ! -L "$READY_MARK" ]] \
+            || die "VM create did not complete (missing $READY_MARK); run: proving-ground destroy"
+    fi
+    local avail_mb
+    avail_mb=$(( $(awk '/^MemAvailable:/{print $2}' /proc/meminfo) / 1024 ))
+    (( avail_mb >= MEM_MB + 2048 )) || die "only ${avail_mb} MiB available; need ${MEM_MB} + 2048 (stop a model server or lower MEM_MB in $BASE/vm.env)"
+    rm -f -- "$FENCE_MARK"
+    STOP_ON_EXIT=1
+    systemctl start "$UNIT" || die "could not start $UNIT (polkit rule installed? group applied after re-login?)"
+    log "booting; waiting for SSH on 127.0.0.1:${SSH_PORT}"
+    local up=0
+    for _ in $(seq 120); do
+        if ssh_probe 2>/dev/null; then up=1; break; fi
+        active || break
+        sleep 2
+    done
+    if [[ "$up" -eq 0 ]]; then
+        cmd_stop
+        die "VM did not answer SSH within 4 minutes (see $CONSOLE_LOG; journalctl -u $UNIT)"
+    fi
+    local inv_before inv_after
+    inv_before="$(unit_invocation)"
+    [[ -n "$inv_before" ]] || { cmd_stop; die "could not read InvocationID for $UNIT"; }
+    fence_check
+    inv_after="$(unit_invocation)"
+    [[ -n "$inv_after" && "$inv_after" == "$inv_before" ]] \
+        || { cmd_stop; die "unit restarted during fence check (InvocationID changed); refusing to mark verified"; }
+    printf '%s\n' "$inv_after" >"$FENCE_MARK"
+    if [[ "$allow_unclean" -eq 0 ]]; then STOP_ON_EXIT=0; fi
+    log "up"
+}
+
+cmd_stop() {
+    systemctl stop "$UNIT" 2>/dev/null || true
+    for _ in $(seq 10); do active || break; sleep 1; done
+    active && die "$UNIT still running; not touching its disk"
+    rm -f -- "$FENCE_MARK"
+    log "stopped"
+}
+
+cmd_create() {
+    preflight
+    [[ -e "$VM_DIR" || -L "$VM_DIR" ]] && die "VM directory $VM_DIR already exists; use reset, or destroy first"
+    local base; base="$(base_image)"
+    [[ -n "$base" ]] || die "no verified image; run: proving-ground fetch"
+    [[ -f "$base.sha256" ]] || die "missing checksum file $base.sha256; run: proving-ground fetch"
+    (cd "$IMG_DIR" && sha256sum -c --quiet "$(basename "$base.sha256")") \
+        || die "base image SHA-256 verification failed ($base)"
+    STOP_ON_EXIT=1
+    rm -f -- "$READY_MARK" "$FENCE_MARK"
+    install -d -m 2770 "$VM_DIR"
+    printf 'MEM_MB=%s\nCPUS=%s\nSSH_PORT=%s\n' "$MEM_MB" "$CPUS" "$SSH_PORT" >"$BASE/vm.env"
+    make_seed
+    qemu-img create -q -f qcow2 -b "$base" -F qcow2 "$DISK" "${DISK_GB}G"
+    chmod 0660 "$DISK"
+    rm -f -- "$KNOWN_HOSTS"
+    cmd_start 1
+    log "waiting for cloud-init to finish"
+    local rc=0
+    ssh_base sudo cloud-init status --wait >/dev/null || rc=$?
+    case "$rc" in
+        0) ;;
+        2) log "cloud-init finished with recoverable warnings (exit 2); continuing" ;;
+        *) cmd_stop; die "cloud-init failed (exit $rc; see $CONSOLE_LOG; run: proving-ground destroy)" ;;
+    esac
+    ssh_base 'getenforce; cat /etc/fedora-release' || true
+    active || die "VM stopped unexpectedly before shutdown; refusing to snapshot an unclean disk (run: proving-ground destroy)"
+    local stop_t0=$SECONDS
+    cmd_stop
+    local stop_dt=$(( SECONDS - stop_t0 ))
+    (( stop_dt < 80 )) || die "shutdown took ${stop_dt}s (graceful powerdown timed out); refusing to snapshot an unclean disk (run: proving-ground destroy)"
+    qemu-img snapshot -c clean "$DISK"
+    printf 'created\n' >"$READY_MARK"
+    STOP_ON_EXIT=0
+    log "created; clean snapshot taken. Start it with: proving-ground start"
+}
+
+cmd_ssh() {
+    [[ -f "$READY_MARK" && ! -L "$READY_MARK" ]] || die "VM create did not complete; run: proving-ground create"
+    fence_verified || die "VM is not running with a verified fence; run: proving-ground start"
+    ssh_base "$@"
+}
+
+cmd_reset() {
+    [[ -f "$DISK" && ! -L "$DISK" && -f "$READY_MARK" && ! -L "$READY_MARK" ]] || die "no completed VM"
+    cmd_stop
+    [[ -f "$DISK" && ! -L "$DISK" && -d "$VM_DIR" && ! -L "$VM_DIR" ]] \
+        || die "VM disk or directory changed to symlink/missing after stop; run: proving-ground destroy"
+    qemu-img snapshot -a clean "$DISK"
+    log "reset to clean"
+}
+
+cmd_status() {
+    echo "image:  $(base_image || true)"
+    echo "disk:   $([[ -f "$DISK" && ! -L "$DISK" ]] && echo "$DISK" || echo none)"
+    echo "ready:  $([[ -f "$READY_MARK" && ! -L "$READY_MARK" ]] && echo yes || echo no)"
+    echo "state:  $(systemctl is-active "$UNIT" 2>/dev/null || true) (ssh 127.0.0.1:${SSH_PORT})"
+    echo "fence:  $(fence_verified && echo verified || echo unverified)"
+}
+
+cmd_destroy() {
+    cmd_stop
+    rm -rf -- "$VM_DIR" "$BASE/vm.env" "$READY_MARK" "$FENCE_MARK"
+    rm -f -- "$KNOWN_HOSTS"
+    log "VM deleted (verified image kept in $IMG_DIR)"
+}
+
+case "${1:-}" in
+    fetch) cmd_fetch ;;
+    create) cmd_create ;;
+    start) cmd_start ;;
+    stop) cmd_stop ;;
+    reset) cmd_reset ;;
+    ssh) shift; cmd_ssh "$@" ;;
+    status) cmd_status ;;
+    destroy) cmd_destroy ;;
+    *) sed -n '2,15p' "$0" >&2; exit 64 ;;
+esac
