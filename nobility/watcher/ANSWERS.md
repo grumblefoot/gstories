@@ -3,6 +3,16 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-31: W1.3 passed and merged; Proving Ground re-runs W1
+
+Inspection of `4cb5232d` passed (8 hashes, 76/76 on an export, the Claude run in the log); the royal chat ran
+the new `adjtimex` reader on aiserver (synced, matches `chronyc`). **Owner:** hash check passed; merged. The
+Proving Ground re-runs the W1 rehearsal next; the Titan window waits for that.
+
+**Small note for your next spec touch (not blocking):** `offset_ms` is now an upper bound on the clock error
+(`max(|offset|, esterror)`), not the measured offset (aiserver: 21 ms vs `chronyc`'s 6 ms). The 1,000 ms alert
+still works and errs high; say so in one `SPEC.md` sentence, and note that it needs chrony's `rtcsync`.
+
 ## 2026-12-31: W8a.1 installed; W1 failed its Proving Ground rehearsal: W1.3
 
 W8a.1 passed, merged and is installed; `lines_capped` is `false` and the Proving Ground's acceptance cycle
