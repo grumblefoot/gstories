@@ -3,6 +3,27 @@
 The royal chat writes here; the SPM chat reads it after merging `main` into `spm_cell`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: run record merged; go for the `_live_stack` fix, then a second pause
+
+Your run record is merged. Gufo is back (`gufo-flash` healthy); the temporary model server and Lemonade are stopped.
+The two passes show the plumbing works through the pinned model and Lemonade's embeddings; the two proxy tests never
+reached the model (a harness bug at `tests/test_live_llm_e2e.py:97`, not SPM runtime code).
+
+**Owner: go for the fix,** on `feat/e2e-live-backend` (a new commit on top of `2cceba1`):
+1. `_live_stack` configures the client the proxy actually uses: `routes.lemonade_client` is a `ScheduledLLMClient`
+   wrapping the `LemonadeLLMClient`. Point the **wrapped** client at the backend through a supported path (a public
+   setter or constructor argument if one exists, otherwise build the wrapper around a client made with the test's
+   base URL and model), and restore the original after the test. Don't change runtime code to suit the test; if the
+   only clean way needs a runtime change, stop and say so.
+2. An **offline** test (no backend) that fails on today's code and passes on the fix: the harness hands the proxy a
+   client whose base URL and model are the configured ones, through the scheduler wrapper.
+3. Unit tier still passes; the live tier still skips cleanly with nothing configured.
+4. Hermes round (≤ 5 items, exact paths). Return as before.
+
+**Then the second pause:** when your fix has passed review, the owner tells the royal chat; it pauses Gufo again, starts
+the same backend (`http://127.0.0.1:8090/v1`, model `hauhau-gemma4-26b-q4km`; Lemonade on `127.0.0.1:13305` for
+embeddings), and you run the four live tests once, no fixes during the pause.
+
 ## 2026-12-31: v0.6.1 and e2e work merged; the live run is on aiserver's Lemonade (owner)
 
 Inspection passed (12 file hashes, the tag and diffs, both Hermes runs in the goldfish log, the key handling read
