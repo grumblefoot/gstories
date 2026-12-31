@@ -86,6 +86,14 @@ users need), and recommend A, C, or a staged path. Sections:
 
 ## Builder's status
 
+- **2026-12-31 — Updated with Appendix A (Option D: RisuAI, Open WebUI, forked RisuAI), clean LGTM in Round 4:**
+  - **Reviewed commit:** `02f4d9d011ebc334a07cfd52576e6054e248d56b` (change `nkupxqyl`) on branch `frontend_study`.
+  - **Reviewed file:** `castle/frontend_study/STUDY.md` — SHA-256 `8528b0adcaa134100eb538fd3961fcab82e702e541f7c7800fcc9f9e988505c8`.
+  - **Web research method:** isolated `goldfish-research --profile web` runs (zero local disk mounted, sanitized output); temporary research outputs removed before commit.
+  - **Review reports (`hermes-goldfish`):**
+    - Round 3 (`CHANGES REQUESTED`, 1 should-fix on Scope cross-reference, 0 blocking): `docs/audits/frontend_study_r3_hermes.md` (SHA-256 `47d7a8ea40d40c89d38e472055b9a2807955dd80e69f00dd8861a2b55647acb5`).
+    - Round 4 (**`LGTM`**, 0 blocking, 0 should-fix): `docs/audits/frontend_study_r4_hermes.md` (SHA-256 `e5bd32d98d557ec2e5a78df59d65421b09afc9faecac620a9b43f3a843d546d6`).
+  - **Note for royal chat:** Record the owner's 2026-12-31 go for Appendix A (RisuAI + Open WebUI + forked RisuAI) in `ANSWERS.md` on merge. Recommendation (§8) is unchanged (staged A → C).
 - **2026-12-31 — Complete (clean LGTM in Round 2):**
   - **Reviewed commit:** `45d456bbaec8ae7f5c9ca1ea0db684a3ca3074e2` (change `wlwylrmr`) on branch `frontend_study`.
   - **Reviewed file:** `castle/frontend_study/STUDY.md` — SHA-256 `745c8f16c40a169ab789b7419807f9f2ce453194ec9ac4f0073cc84548094fa7`.
