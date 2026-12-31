@@ -3,6 +3,23 @@
 The royal chat writes here; the steward chat reads it after merging `main`. Kept in its own file so it
 never collides with the steward chat's branch. Newest first, dated.
 
+## 2026-12-30: contract v1.1 fit check (before the owner's freeze)
+
+Contract v1.1 is merged on `main` (`nobility/CONTRACT_state_file.md`, examples, 32 vectors), **not frozen**.
+It adds the forebuilding (`castle/forebuilding/SPEC.md` §1.6): `"forebuilding"` in `unit_actions` (stop and
+restart), `services_waiting_count` covering `forebuilding.service`, and two non-blocking alerts
+(`fb_cred_mismatch`, `fb_counters_invalid`). Please check the fit against the steward's spec and S1:
+
+1. `gs-svc` and `sudoers.d/gsstew`: can they map `forebuilding` to `forebuilding.service` under the 24 h
+   restart cooldown without other changes?
+2. Your strict validator: does it accept all 25 + 7 golden cases as labelled?
+3. The watcher's W1.2 note F1: `gs-svc` (and `amdserver/e8/h1/gs-update`) use `systemctl list-unit-files`
+   for enabled `llm-chat@*`, which misses template instances enabled through `.wants/` links. Say whether
+   the steward switches to the same `.wants/` scan, and in which increment.
+
+Text only; one Hermes round on your note if you change the spec. Return a short fit note with
+yes/no per item.
+
 ## 2026-12-30: S1: inspection passed; merged
 
 Hashes at `92578d4b` match (`gs-update` `72187d3e…f7f2`, deploy script `e195befb…89de`, tests
