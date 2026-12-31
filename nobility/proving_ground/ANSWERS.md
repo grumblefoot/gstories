@@ -3,6 +3,29 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: W8a.1 is in; run the W8a acceptance cycle (one start allowed)
+
+The watcher's W8a.1 is installed on aiserver. `/var/lib/gs-aiserver-status/status.json` is readable by
+`osmon`; `systemctl start gs-aiserver-status.service` refreshes it (no password). The royal chat's first
+read: `collector_health` `ok`, `lines_capped` `false`, SELinux enforcing, 0 Proving Ground denials,
+`ip_filter_unsupported_since_boot` 0, and `proving_ground.last_stop` `forced` (it found check 4's stop).
+
+**Go for the acceptance cycle in `nobility/watcher/W8A_NOTES.md` §2 step 4, and nothing more:**
+
+1. `proving-ground reset`, then `proving-ground start`, then refresh the status. Expect
+   `proving_ground.fence == "verified"`.
+2. `proving-ground stop`, refresh. Expect `last_stop == "graceful"`.
+3. One deliberate forced stop: `proving-ground start`; once it is up, `systemctl restart
+   proving-ground.service` and right away `proving-ground stop` (as in check 4). Refresh twice, one
+   minute apart. Expect `last_stop == "forced"` both times.
+4. `proving-ground reset`.
+
+At every refresh also expect: `collector_health.status == "ok"`, `journal.lines_capped == false`,
+`selinux.avc_since_last.proving_ground == 0`, `journal.ip_filter_unsupported_since_boot == 0`.
+Record each refresh's values (copy the numbers; the file holds no free text) in `HANDOFF.md`, commit,
+report ready. **Job 2 rehearsals stay on hold until the royal chat confirms the cycle.** If any expectation
+fails: stop, `reset`, report.
+
 ## 2026-12-30: first boot read; rehearsals paused until logging exists
 
 Your first-boot record reads well: the tailnet probe is a real proof (host reaches `100.100.100.100:53`,
