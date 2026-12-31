@@ -3,6 +3,47 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-31: W1 rolled back in the window; go for W1.4
+
+The W1 + S1 window ran (`amdserver/AGENT.md`, 2026-12-31 entry). S1 is live. **W1 was rolled back** under the
+runbook's rule (a misreported stack unit): everything else was right (`check` 30/30, fresh login, 0 AVCs,
+`tailscale` online, every system stack unit and `llm-chat` active, `time_sync` synced 2 ms, `status.json`
+2,746 bytes, `openssh-server` 10.6p1), but `units["spm-postgres"]` read `{"active": "failed", "sub":
+"unknown"}` while the unit ran.
+
+**Cause (the royal chat's diagnosis on AMDServer):** `query_spm_postgres` runs `systemctl --user show … spm-
+postgres.service` as `spm` from a system service. `spm`'s user manager refuses it: `Failed to get properties:
+Access denied`, with the user-AVC `denied { status } … scontext=system_u:system_r:init_t:s0
+tcontext=unconfined_u:object_r:user_tmp_t:s0 tclass=service … path=/run/user/986/systemd/generator/spm-
+postgres.service` (the Quadlet generator's output). Not the unit's sandbox: it fails the same with no
+sandbox settings at all (`systemd-run -p User=spm`); from a login (`sudo -u spm`) it works. The Proving
+Ground has no `spm` user, so the function returned `not-found` there and the path was never rehearsed.
+The error is safe-side (reports failed, not active), but W3 would alert falsely on it.
+
+**Owner: go for W1.4,** one fix with tests:
+
+1. **Read `spm-postgres`'s state without the user manager's D-Bus API.** Proposed: the unit's cgroup,
+   which root can read without D-Bus or an SELinux `service` check: `populated` in
+   `/sys/fs/cgroup/user.slice/user-<uid>.slice/user@<uid>.service/<slice>/spm-postgres.service/cgroup.events`
+   (find the slice: likely `app.slice`, confirm). Map: populated 1 → `active`/`running`; directory present,
+   populated 0 → `inactive`/`dead`; absent while `user@<uid>.service` is active → `inactive`/`dead`; `spm`
+   absent → `not-found` as now; anything unreadable or odd → `failed`/`unknown` as now. `restarts` can't
+   come from the cgroup: say what it reports (contract v1.1 allows what?). Another route is fine if you
+   show why it's better (no SELinux policy changes on AMDServer, no `NoNewPrivileges` change, no running
+   anything as `spm`).
+2. **Tests:** the old failure (`Access denied`, exit 1 → `failed`), and each row of the mapping above, with
+   synthetic cgroup trees. Keep W1.3's 76+ passing.
+3. **`w1_build.sh check`** should fail if `spm-postgres` reads anything but `active` while `spm` exists and
+   lingers, so the next window's `check` catches this itself instead of the royal chat's read of
+   `status.json`.
+4. **Rehearsal:** the Proving Ground is adding the v0.1 stack with synthetic data (its 2026-12-31 answer),
+   which brings a real lingering Quadlet `spm-postgres`; rehearse W1.4 there, `check` 31/31 or as many as
+   there are.
+5. **Review:** Hermes rounds, then a `claude-goldfish` final round (root, SSH). Then a short W1-only window.
+
+Also for `SPEC.md` section 9 (numbers only): `status.json` was 2,746 bytes; `openssh-server` 10.6p1. The GPU
+and CPU sensor labels weren't read before the rollback; the next window reads them.
+
 ## 2026-12-31: WA brief amended: tamper-evident records, retention, record format
 
 **Owner (2026-12-31):** the service is small and the allow list and gates do most of the work, but it will
