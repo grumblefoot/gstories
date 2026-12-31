@@ -15,10 +15,13 @@ key, so nothing leaves the machine. **AMDBox stays on hold** (still unhardened).
 The royal chat pauses Hermes for the run: it stops `gufo-flash` and starts `lemond` (the playbook rule: never a chat
 model in Lemonade while Gufo runs), then tells you to go. **No Hermes reviews while paused.** Then:
 
-1. On `feat/e2e-live-backend` (`2cceba1`), run the live tier against Lemonade:
-   `SPM_E2E_LLM_URL=http://127.0.0.1:13305/api/v1` (try `/v1` if `/api/v1/models` doesn't answer),
-   `SPM_E2E_LLM_MODEL=user.Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF`, no key file, the test database as before,
-   `-m live_llm -rs`. The first request loads the model (about a minute); allow for it.
+1. On `feat/e2e-live-backend` (`2cceba1`), run the live tier:
+   `SPM_E2E_LLM_URL=http://127.0.0.1:8090/v1`, `SPM_E2E_LLM_MODEL=hauhau-gemma4-26b-q4km`, no key file, the test
+   database as before, `-m live_llm -rs`. **Correction (royal chat, during the pause):** Lemonade 11.5.2 on aiserver
+   doesn't see its registered user models, so the model is served instead by a temporary `llama-server` (Fedora's
+   `llama-cpp` b9840) on `127.0.0.1:8090` only, loading the same file (`3c131334…`), ctx 32768, the model's saved
+   sampling, no MTP draft. It's loaded and answering. Lemonade stays up on `127.0.0.1:13305` for the embeddings
+   test; if that test needs a model Lemonade lacks, report it as a skip or a failure, don't change Lemonade.
 2. Report which tests ran, passed, failed or skipped, the model id the backend reported, and the timings. If a test
    fails, report it and stop: no fixes during the pause.
 3. Tell the owner when you're done, so the royal chat stops `lemond` and restarts `gufo-flash`. Record the run in
