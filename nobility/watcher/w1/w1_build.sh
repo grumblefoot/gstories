@@ -288,7 +288,9 @@ EOF
   systemctl daemon-reload
   systemctl restart systemd-journald
   systemctl enable --now gsmon-status.timer
-  systemctl restart gsmon-status.service
+  # Use start (not restart): if enable --now already triggered gsmon-status.service, start joins
+  # that in-flight oneshot job instead of killing it with SIGTERM (W1-PG-2).
+  systemctl start gsmon-status.service
 
   echo "APPLIED. Run 'sudo AISERVER_IP=${ip} bash /root/w1_build.sh check' AND verify a fresh Titan SSH login, then: sudo AISERVER_IP=${ip} bash /root/w1_build.sh cancel"
 }

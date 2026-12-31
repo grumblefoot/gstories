@@ -15,7 +15,103 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 
 ## Where things stand
 
-- **Increment W2 — Clean Claude D6 LGTM (Round 5) at reviewed commit `6b961d05` (2026-12-30 — NO aiserver or AMDServer system changes made; ready for Royalty inspection and owner's separate merge/deploy go):**
+- **Increment W1.3 (`gsmon-status` `adjtimex(2)` + `w1_build.sh` single start — Proving Ground SELinux rehearsal fixes) — Claude D6 LGTM (Round 1) at reviewed commit `4cb5232d` (2026-12-31 — ready for Royalty inspection, merge, and Proving Ground W1 re-rehearsal):**
+  - **W1-PG-1 (`nobility/watcher/w1/gsmon-status`):** Kept `NoNewPrivileges=yes` in `gsmon-status.service` (unchanged); completely removed `BIN_CHRONYC` (`/usr/bin/chronyc` triggered SELinux `nnp_transition` to `chronyc_t`). Replaced `collect_time_sync` with a direct read-only kernel `adjtimex(2)` syscall (`modes=0`) via `ctypes` (`_Timex` verified 208 bytes against 64-bit Linux `/usr/include/bits/timex.h`, guarded by `ctypes.sizeof` check). **Why `adjtimex(2)` over `timedatectl`:** zero subprocesses, zero D-Bus IPC, zero SELinux domain transitions, no dependency on `systemd-timedated`, and provides both `synced` (`ret != TIME_ERROR and not (status & STA_UNSYNC)`) and a non-negative `offset_ms` error estimate (`max(|offset_us|, esterror_us)` in ms, clamped to `[-MAX_OFFSET_MS, MAX_OFFSET_MS]`, `null` when unsynced), preserving Contract v1.0's `time_sync` shape. All other commands in `gsmon-status` (`systemctl`, `journalctl`, `nft`, `tailscale`) were audited (`systemctl`/`journalctl`/`nft` produced 0 AVCs in the Fedora 45 SELinux enforcing rehearsal; `tailscale` is `bin_t` with no domain transition, noted for pre-window check).
+  - **W1-PG-2 (`nobility/watcher/w1/w1_build.sh`):** Changed `systemctl restart gsmon-status.service` to `systemctl start gsmon-status.service` after `systemctl enable --now gsmon-status.timer` so `start` joins an already-triggered oneshot job instead of killing it with `SIGTERM` (`Failed with result 'signal'`).
+  - **Reviewed commit:** `4cb5232d` (branch tip adds only `docs/audits/watcher_w1_3_r1_claude.md` and this `HANDOFF.md` update).
+  - **Test commands & results (verified at `4cb5232d`):**
+    - `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -q nobility/watcher/tests/test_w1.py nobility/watcher/tests/test_w2.py nobility/watcher/tests/test_w8a.py` → **76 passed** (40 W1 + 23 W2 + 13 W8a).
+    - `bash -n nobility/watcher/w1/w1_build.sh` → exit `0`.
+  - **Review report (`claude-goldfish` applying `docs/reviewers/security-architect.md`):**
+    - `docs/audits/watcher_w1_3_r1_claude.md` (Round 1 at `4cb5232d` — **LGTM with minor notes**, 0 blocking, "The code can merge as is"). Notes for Royalty / Proving Ground re-run & Titan window: (1) verify `tailscale` (`bin_t`, no transition) on AMDServer or in the guest; (2) verify `rtcsync` in AMDServer's `chrony.conf` and compare `chronyc tracking` vs `time_sync` in `status.json`; (3) never add `ProtectClock=yes` to `gsmon-status.service` (would block `adjtimex`).
+  - **SHA-256 of every W1 file to install on AMDServer (at `4cb5232d`):**
+    - `nobility/watcher/w1/gsmon-status` (**changed**): `9ed20f53ac50ca9a79b9c3bed888787b403f35d2f5a272acbd2ecdcc234a866e`
+    - `nobility/watcher/w1/w1_build.sh` (**changed**): `25eabe13fd290b258c2fb1f91f4b9609d338ce8f7c46368c741c7f8d42a8adaf`
+    - `nobility/watcher/w1/gsmon-dump` (unchanged): `1336fc699bb4ef4a715f71255fc5a7c04b33e020487b622d7a0419510a1b0978`
+    - `nobility/watcher/w1/gsmon-status.service` (unchanged): `32d31455bea6e5fe3e0b0b7b3d727795125cc22a6af04e968e13173d72c32339`
+    - `nobility/watcher/w1/gsmon-status.timer` (unchanged): `bdde469d4d7be8a4ce97a8d4abe65235defe08db3630b7861f709636f2889e79`
+    - `nobility/watcher/w1/50-gs-caps.conf` (unchanged): `99390e7f5666862e897845f789e2b95b85d87ec6a32b4b26430297a494790e82`
+    - `nobility/watcher/w1/gs-app-logs.logrotate` (unchanged): `11676f5d0790f1c9acb49c0e722db85e15fa6e84f28bbecf254c58bfca1779a2`
+    - `nobility/watcher/tests/test_w1.py` (**changed**): `9feb0b3fbd682ac51ccc97a6c786d7e37d26dc7c7b6e1a63eac95e53c4a8574e`
+
+- **Increment W8a.1 (`gs-aiserver-status` journal filtering, `gufo-flash` drop, ID-less warning persistence) — Merged & installed on aiserver; acceptance cycle passed (2026-12-31):**
+  - **All 5 items from `ANSWERS.md` implemented:**
+    1. **ID-less timeout warning persistence across runs:** `collect_journal` tracks `pg_timeout_no_inv_pending` (set on an ID-less timeout warning, cleared by any subsequent `init.scope` + `_UID=0` `proving-ground.service` succeeded/failed event); `compute_proving_ground` appends `pg_invocation` to `merged_timeout_invs` when `pg_timeout_no_inv_pending` is still True while PG is running (`units_ok`).
+    2. **Two missing `compute_proving_ground` tests:** added in `test_w8a.py` (ID-less warning + `"succeeded"` -> `"forced"` + cross-window persistence; handled `"unknown"` invocation stays `"unknown"` when `Result` later reads `"success"`).
+    3. **`SPEC.md` fallback sentence:** documents the `systemctl show` fallback (clean-journal condition, no re-judging handled invocations) and the ID-less timeout warning rule.
+    4. **Journald `+` disjunction filtering (`lines_capped == false`):** filters at `journalctl` to 5 groups — (1) `_SYSTEMD_UNIT=proving-ground.service` (all priorities), (2) remaining `LISTED_UNITS` at `PRIORITY=0..4`, (3) `_SYSTEMD_UNIT=init.scope` + `_UID=0` + `UNIT=proving-ground.service` (all priorities), (4) `_SYSTEMD_UNIT=init.scope` + `_UID=0` at `PRIORITY=0..5`, (5) `_TRANSPORT=kernel` + `SYSLOG_IDENTIFIER=systemd` at `PRIORITY=0..5`. Keeps `--after-cursor`/`-b`, `--quiet`, and 10,000-line / 4 MiB / 15 s caps. Documented in `SPEC.md` and verified on busy-host fixtures (25,000 and 15,000 unrelated lines → `lines_capped == false`).
+    5. **Dropped `gufo-flash.service` from `LISTED_UNITS`:** `gufo-flash.service` is `osmon`'s on-demand user unit (`systemctl --user`; `systemd-machined.service` is `inactive`), so `osmon` can inspect it directly; querying `osmon`'s user D-Bus from a hardened root service would cross a reverse trust boundary and risk coupling to `osmon`'s session under `ProtectHome=yes`/`RestrictNamespaces=yes`.
+  - **Reviewed commit:** `2e486cad` (branch tip adds only `docs/audits/watcher_w8a_1_r2_claude.md` and this `HANDOFF.md` update).
+  - **Test commands & results (verified at `2e486cad`):**
+    - `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -q nobility/watcher/tests/test_w1.py nobility/watcher/tests/test_w2.py nobility/watcher/tests/test_w8a.py` → **74 passed** (38 W1 + 23 W2 + 13 W8a).
+    - `bash -n nobility/watcher/w8a/w8a_install.sh` → exit `0`.
+  - **Review reports (`claude-goldfish` applying `docs/reviewers/security-architect.md`):**
+    - `docs/audits/watcher_w8a_1_r1_claude.md` (Round 1 at `7f0f83e4` — **LGTM with minor notes**, 0 blocking; N1 + N2 fixed)
+    - `docs/audits/watcher_w8a_1_r2_claude.md` (Round 2 at `2e486cad` — **LGTM with minor notes**, 0 blocking; N1 & N2 verified fixed; optional M1/M2 notes left for record without changing collector hash)
+  - **SHA-256 of changed files (at `2e486cad`):**
+    - `nobility/watcher/w8a/gs-aiserver-status` (installed `/usr/local/sbin/gs-aiserver-status`): `20048e4d88604e371179314972dd6f3469601c6eef7faa9a0ad04ba1236b0f67`
+    - `nobility/watcher/SPEC.md`: `b1762ff2c6c62db6e07d42ec7625cbb7514253168793e7dff1c399604e220fed`
+    - `nobility/watcher/tests/test_w8a.py`: `8a277308741be4d8bcf44dd17488777ad777b46f8cb638a41513263bf69e65b2`
+  - **SHA-256 of unchanged install files (byte-identical to W8a `28ab3236`):**
+    - `nobility/watcher/w8a/gs-aiserver-status.service`: `5b5155f9f46029681c007fdc1a9ec543496ede41d1e62dbec0aac79d769626bc`
+    - `nobility/watcher/w8a/gs-aiserver-status.timer`: `bf5f92e405012adf1c6e103401e38a3cf9ba835bdea80572c8b02bcc091f8726`
+    - `nobility/watcher/w8a/50-gs-aiserver-status.rules`: `402e3a922800a9f310fa083a1b70c2b352da74af6834a5e64fcd8b5ac035198f`
+    - `nobility/watcher/w8a/w8a_install.sh`: `b1137691ad6cd09013c0060471a5e2068c296929d516f60adf1f40530fea25fd`
+
+- **Increment W8a (`gs-aiserver-status` — aiserver log & unit status) + Contract v1.1 wording fix & SPEC v0.13 — Merged (`a6fe8440`) & installed on aiserver (2026-12-30):**
+  - **W8a implementation (`nobility/watcher/w8a/`, `W8A_NOTES.md`, `tests/test_w8a.py`):**
+    - Pure-stdlib root oneshot `gs-aiserver-status` (`#!/usr/bin/python3 -IB`, fixed binary paths, streaming byte/line/timeout caps, 512 B capped stderr never emitted, `O_NOFOLLOW` + `S_ISREG` file reads, atomic random-suffix `0600 → fchmod → fsync → rename → dir fsync` writes, 16384 B fail-closed overflow keeping previous `status.json`, root-only `state/cursors.json` `0600`).
+    - Hardened `gs-aiserver-status.service` (`StartLimitBurst=12/60s`, `PrivateNetwork=yes`, `ProtectSystem=strict`, `ReadWritePaths=/var/lib/gs-aiserver-status`, `ReadOnlyPaths=/var/log/audit -/var/lib/proving-ground`), 5-min `gs-aiserver-status.timer`, narrow polkit rule `50-gs-aiserver-status.rules` (`osmon` `verb == "start"` on `gs-aiserver-status.service` only), and root-route `w8a_install.sh` (`apply`/`check`/`rollback`, hardcoded paths on direct run, `W8A_*` overrides sourced-only, preserves `/etc/polkit-1/rules.d` permissions, `initial/` + `last-apply/` backups, `timer_was_disabled` marker, `is-active`/`is-enabled` rollback checks, `osmon` read/no-read/write matrix, `validate_status_file`).
+    - All findings from SPEC Round 1–2 Hermes (`watcher_w8a_spec_r1_hermes.md`, `watcher_w8a_spec_r2_hermes.md` Clean LGTM), Code Round 1 Hermes (`B1` audit quote stripping, `B2` reboot `forced` stop preservation), Code Round 2 Claude (`B1` `--timestamp=unix` + expected-prop check, `B2` invocation-ID-tied PG stops, `B3` audit log readability + `<no matches>` stderr check, `B4` host-verified `bpf-firewall.c` phrases, `NB1`–`NB9`), Code Round 3 Claude (`B1` `.timer` omits `NRestarts`, `B2` `7ad2d189`/`d9b373ed` + `UNIT_RESULT`, `B3` `ausearch` `%m/%d/%y`, `B4` `ip_filter_unsupported_since_boot`, `--quiet`), and Code Round 4 Claude (`LGTM with minor notes` — early-boot `/dev/kmsg` IP-filter check, `journal_clean` fallback gate, enriched audit `\x1d` suffix, gate & test coverage) fixed and verified in Round 5 Claude (`docs/audits/watcher_w8a_r5_claude.md` — **LGTM with minor notes**, 0 blocking findings; 3 non-blocking observations documented for Royalty: ID-less warning across split windows, 2 unit-test assertions, 1 SPEC sentence on the `systemctl show` fallback).
+  - **Contract v1.1 wording fix & golden examples (`a268f9fd`, verified PASS in `watcher_w8a_spec_r1_hermes.md`):**
+    - Added `fb_cred_mismatch` and `fb_counters_invalid` to Contract §1.3 non-blocking `update_gate` list and added 2 golden cases (`valid_fb_cred_mismatch_nonblocking`, `valid_fb_counters_invalid_nonblocking`) in `nobility/CONTRACT_state_file_examples.json` (`25 + 7 = 32` vectors).
+  - **Reviewed commit:** `28ab3236` (branch tip adds only `docs/audits/watcher_w8a_r5_claude.md` and this `HANDOFF.md` update; Contract v1.1 files unchanged since `a268f9fd`).
+  - **Test commands & results (verified at `28ab3236`):**
+    - `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -q nobility/watcher/tests/test_w1.py nobility/watcher/tests/test_w2.py nobility/watcher/tests/test_w8a.py` → **72 passed** (38 W1 + 23 W2 + 11 W8a).
+    - `bash -n nobility/watcher/w8a/w8a_install.sh` → exit `0`.
+    - `python3 -c 'import json; d=json.load(open("nobility/CONTRACT_state_file_examples.json")); assert len(d["state_json_cases"])==25 and len(d["file_predicate_cases"])==7'` → exit `0`.
+  - **Review reports:**
+    - `docs/audits/watcher_w8a_spec_r1_hermes.md` (SPEC v0.13 + Contract v1.1 fix at `a268f9fd` — Contract v1.1 PASS, W8a S1–S3)
+    - `docs/audits/watcher_w8a_spec_r2_hermes.md` (SPEC v0.13 at `9a515c03` — **Clean LGTM**)
+    - `docs/audits/watcher_w8a_r1_hermes.md` (W8a code Round 1 at `f1e4fa0e` — B1, B2)
+    - `docs/audits/watcher_w8a_r2_claude.md` (W8a code Round 2 at `ca03304a` — B1–B4, NB1–NB9)
+    - `docs/audits/watcher_w8a_r3_claude.md` (W8a code Round 3 at `ae72b6e1` — B1–B4, NB1–NB4)
+    - `docs/audits/watcher_w8a_r4_claude.md` (W8a code Round 4 at `fb57fb32` — **LGTM with minor notes**, 0 blocking)
+    - `docs/audits/watcher_w8a_r5_claude.md` (W8a code Round 5 at `28ab3236` — **LGTM with minor notes**, 0 blocking)
+  - **SHA-256 of every reviewed file and every file to install on aiserver (at `28ab3236`):**
+
+    | File | Role | SHA-256 |
+    |---|---|---|
+    | `nobility/watcher/w8a/gs-aiserver-status` | Installed (`/usr/local/sbin/gs-aiserver-status`) | `4158d76fb7320872b0de61db01ce611fa6467eb397c48b1c0ddbe560ab9e0b57` |
+    | `nobility/watcher/w8a/gs-aiserver-status.service` | Installed (`/etc/systemd/system/gs-aiserver-status.service`) | `5b5155f9f46029681c007fdc1a9ec543496ede41d1e62dbec0aac79d769626bc` |
+    | `nobility/watcher/w8a/gs-aiserver-status.timer` | Installed (`/etc/systemd/system/gs-aiserver-status.timer`) | `bf5f92e405012adf1c6e103401e38a3cf9ba835bdea80572c8b02bcc091f8726` |
+    | `nobility/watcher/w8a/50-gs-aiserver-status.rules` | Installed (`/etc/polkit-1/rules.d/50-gs-aiserver-status.rules`) | `402e3a922800a9f310fa083a1b70c2b352da74af6834a5e64fcd8b5ac035198f` |
+    | `nobility/watcher/w8a/w8a_install.sh` | Root-route installer (`/root/run/w8a/w8a_install.sh`) | `b1137691ad6cd09013c0060471a5e2068c296929d516f60adf1f40530fea25fd` |
+    | `nobility/watcher/W8A_NOTES.md` | Install manifest, root-route checks, PG gate, rollback | `51ae53babe932740d097580832612c814c59d3aa28fc656635884a042a1725aa` |
+    | `nobility/watcher/tests/test_w8a.py` | Offline pytest suite (11 W8a tests) | `16058b6a63b3c934bbafdf94a1903f471e69a3b158f1b8ec403f56b8ad7c7d46` |
+    | `nobility/watcher/SPEC.md` | SPEC v0.13 (W8a aligned) | `c8a286a4aca98e2d94267dd0b00ff01f20360af7276b251cf1b3162caa7a81d4` |
+    | `nobility/CONTRACT_state_file.md` | Contract v1.1 (non-blocking `fb_*` fix) | `11ee9d21bd80399f3a7db530bded69023dc09a87d716647fab3fcb540dc41374` |
+    | `nobility/CONTRACT_state_file_examples.json` | Contract v1.1 golden fixture (32 vectors) | `3fb46b523add32bfacb08a02e1eb9d1917efa46a92705b91113b56b15a00ae00` |
+
+- **Increment W1.2 (`gsmon-status` `llm-chat@*` discovery) — Clean Claude D6 LGTM (Round 2) at reviewed commit `6524a760` (2026-12-30 — ready for Royalty inspection & owner merge/deploy go before W1 deploy):**
+  - Removed the `llm-chat@hauhau.service` fallback per Contract v1.0 §1.3: inspects loaded `llm-chat@*.service` instances in `{"active", "activating", "reloading", "deactivating"}` (ranking `active` first, then lexicographically; fails closed to `None` if `systemctl show` errors), else scans `/etc/systemd/system/multi-user.target.wants/` for concrete `LLM_CHAT_INSTANCE_RE` symlinks requiring exactly one (B1: `systemctl list-unit-files` omits template instances enabled via `.wants/` links), else returns `None` → `{"active": "not-found", "sub": "dead", "restarts": 0}`.
+  - **Follow-up flagged for Royalty / Steward (F1 in Round 2 report):** `nobility/steward/SPEC.md:203-209` (and `amdserver/e8/h1/gs-update:499-515`) also used `systemctl list-unit-files` for enabled `llm-chat@*`; Steward should switch `gs-svc` to the same `.wants/` scan before restart logic is built/deployed.
+  - **Reviewed commit:** `6524a760` (audit recorded at `b2543aed`).
+  - **SHA-256 of reviewed W1.2 files (at `6524a760`):**
+    - `nobility/watcher/w1/gsmon-status`: `abadbf11f639fdecd85f56f4c38f9b589ea75350776990f31d64f95d6dcb08ba`
+    - `nobility/watcher/tests/test_w1.py`: `e7d3be20a2623e785c60f21c074c7c684310c5cb8644cd9afabc4c6320e34bb4`
+  - **Test command & result:** `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -q nobility/watcher/tests/test_w1.py nobility/watcher/tests/test_w2.py` → **61 passed** (38 W1 + 23 W2).
+  - **Review reports:** `docs/audits/watcher_w1_2_r1_claude.md` (Round 1 at `5d8d8b47` — B1, S1, S2), `docs/audits/watcher_w1_2_r2_claude.md` (Round 2 at `6524a760` — **Clean LGTM**).
+- **Contract v1.1 Draft, Golden Examples v1.1, & SPEC v0.12 (`forebuilding` S12-R20) — Clean Hermes LGTM (Round 2) at reviewed commit `44710873` (2026-12-30 — ready for Royalty inspection, Steward fit confirmation, and owner v1.1 freeze):**
+  - Incorporates `castle/forebuilding/SPEC.md` §1.6: `"forebuilding"` in Interface 1 (§1.3 `unit_actions`, both `"stop"` and `"restart"`, steward `gs-svc`/`sudoers.d/gsstew`, 1-restart-per-24h cooldown) and Interface 2 (§2.3 `services_waiting_count` cgroup scan); Contract §4.2 schema-evolution rule covering both `watcher ← status.json` and `steward ← state.json` edges (`F-1`); golden examples `valid_forebuilding_stop`, `valid_forebuilding_restart`, and `invalid_forebuilding_bad_action` (30 vectors; `N-1`); SPEC v0.12 `units["forebuilding"]`, `drops.per_account["forebuilding"]` → `drop_service`, `forebuilding.cred_mismatch_total` with 4096 B `O_NOFOLLOW`/`S_ISREG` read predicate + `fb_counters_invalid` + `fb_cred_mismatch` same-boot decrease & self-reported caveat (`F-2`, `F-3`), Bucket P (`egress.forebuilding.nft`, `forebuilding.service` + drop-in/wants/tmpfiles), and Bucket S (`s_forebuilding`).
+  - **Reviewed commit:** `44710873` (branch tip adds only `docs/audits/contract_state_file_1.1_r2_hermes.md` and this `HANDOFF.md` update).
+  - **SHA-256 of reviewed Contract v1.1 files (at `44710873`):**
+    - `nobility/CONTRACT_state_file.md`: `63d97be5c2833319373eaa874b3a6431a1d37901a07033eff73f375dcfcbbd33`
+    - `nobility/CONTRACT_state_file_examples.json`: `07232b10961b5b62e9ee5ab79a256afec8445f3a9f4521bffd06e776cf793fea`
+    - `nobility/watcher/SPEC.md`: `3ad769fa0802000597c01207fc0e57903cdc600cf8a3c5810de4bb370d6a8436`
+  - **Check:** `python3 -c 'import json; d=json.load(open("nobility/CONTRACT_state_file_examples.json")); assert len(d["state_json_cases"])==23 and len(d["file_predicate_cases"])==7'` → exit `0` (`23+7 = 30` vectors).
+  - **Review reports:** `docs/audits/contract_state_file_1.1_r1_hermes.md` (Round 1 at `7d6c55b2` — F-1..F-3, N-1), `docs/audits/contract_state_file_1.1_r2_hermes.md` (Round 2 at `44710873` — **Clean LGTM**, 1 non-blocking note on `fb_*` blocking vs non-blocking `update_gate` wording at freeze time).
+- **Increment W2 — Merged into `main` (`937ccd57` / `b67e7487`; Clean Claude D6 LGTM Round 5 at `6b961d05`; root-route deploy after W1):**
   - Built per `nobility/watcher/ANSWERS.md` (2026-12-30) and `SPEC.md` v0.11 (W-R1, W-R3, W-R5, W-R8): `gs-watch` account, `root:gs-watch 0750` parent, touchless `ed25519` key generated inside `gs-watch`, 15-min pull job (`20 s` in-process SSH timeout, streaming 16 KB cap, `DEVNULL` stderr, strict v1 schema & `[-60s, +900s]` freshness check, 30-day atomic history), 10-min independent `gs-watch-liveness` (`pull_missed` logged until W3), and root-route `apply`/`check`/`rollback` installer (`w2_install.sh`).
   - Resolved all findings from Round 1 Hermes (`docs/audits/watcher_w2_r1_hermes.md`: `S1`–`S5`, `N1`–`N3`, `N5`–`N6`; `B1` verified false), Round 2 Claude (`docs/audits/watcher_w2_r2_claude.md`: `B1`, `S1`–`S6`, `N1`–`N8`), Round 3 Claude (`docs/audits/watcher_w2_r3_claude.md`: `S1`–`S5`, `N1`–`N6`), and Round 4 Claude (`docs/audits/watcher_w2_r4_claude.md`: `S1`, `N1`–`N3`, `N5`), reaching a clean **LGTM** in Round 5 (`docs/audits/watcher_w2_r5_claude.md`; 0 blocking, 0 required changes, 4 optional notes).
   - **Reviewed commit:** `6b961d05` (branch tip adds only `docs/audits/watcher_w2_r5_claude.md` and this `HANDOFF.md` update).

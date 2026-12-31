@@ -1,0 +1,11 @@
+// Lets osmon start gs-aiserver-status.service only (on-demand refresh). Nothing else.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "gs-aiserver-status.service" &&
+        subject.user == "osmon") {
+        var verb = action.lookup("verb");
+        if (verb == "start") {
+            return polkit.Result.YES;
+        }
+    }
+});

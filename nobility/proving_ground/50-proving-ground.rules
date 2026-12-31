@@ -1,0 +1,11 @@
+// Lets osmon start, stop and restart proving-ground.service only (rehearsal VM). Nothing else.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "proving-ground.service" &&
+        subject.user == "osmon") {
+        var verb = action.lookup("verb");
+        if (verb == "start" || verb == "stop" || verb == "restart") {
+            return polkit.Result.YES;
+        }
+    }
+});
