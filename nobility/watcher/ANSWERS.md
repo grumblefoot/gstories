@@ -3,6 +3,12 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-31: contract v1.1 FROZEN; W1 + S1 window planned
+
+**Owner:** contract v1.1 is frozen (`116a9dfa…e146`; examples `3fb46b52…0e00`), steward fit 3/3. W7 builds
+against v1.1. Your `offset_ms` sentence is merged. The W1 + S1 window runbook is
+`docs/plans/drafts/16_plan_E8_W1_S1_window.md` 0.2 (Gemini reviewed); W2 follows on aiserver right after.
+
 ## 2026-12-31: W1.3 passed and merged; Proving Ground re-runs W1
 
 Inspection of `4cb5232d` passed (8 hashes, 76/76 on an export, the Claude run in the log); the royal chat ran
