@@ -15,7 +15,26 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 
 ## Where things stand
 
-- **Increment W8a.1 (`gs-aiserver-status` journal filtering, `gufo-flash` drop, ID-less warning persistence) — Claude D6 LGTM (Round 2) at reviewed commit `2e486cad` (2026-12-30 — ready for Royalty inspection & owner merge/reinstall go; unit, timer, polkit rule, and installer are byte-identical to W8a `28ab3236`):**
+- **Increment W1.3 (`gsmon-status` `adjtimex(2)` + `w1_build.sh` single start — Proving Ground SELinux rehearsal fixes) — Claude D6 LGTM (Round 1) at reviewed commit `4cb5232d` (2026-12-31 — ready for Royalty inspection, merge, and Proving Ground W1 re-rehearsal):**
+  - **W1-PG-1 (`nobility/watcher/w1/gsmon-status`):** Kept `NoNewPrivileges=yes` in `gsmon-status.service` (unchanged); completely removed `BIN_CHRONYC` (`/usr/bin/chronyc` triggered SELinux `nnp_transition` to `chronyc_t`). Replaced `collect_time_sync` with a direct read-only kernel `adjtimex(2)` syscall (`modes=0`) via `ctypes` (`_Timex` verified 208 bytes against 64-bit Linux `/usr/include/bits/timex.h`, guarded by `ctypes.sizeof` check). **Why `adjtimex(2)` over `timedatectl`:** zero subprocesses, zero D-Bus IPC, zero SELinux domain transitions, no dependency on `systemd-timedated`, and provides both `synced` (`ret != TIME_ERROR and not (status & STA_UNSYNC)`) and a non-negative `offset_ms` error estimate (`max(|offset_us|, esterror_us)` in ms, clamped to `[-MAX_OFFSET_MS, MAX_OFFSET_MS]`, `null` when unsynced), preserving Contract v1.0's `time_sync` shape. All other commands in `gsmon-status` (`systemctl`, `journalctl`, `nft`, `tailscale`) were audited (`systemctl`/`journalctl`/`nft` produced 0 AVCs in the Fedora 45 SELinux enforcing rehearsal; `tailscale` is `bin_t` with no domain transition, noted for pre-window check).
+  - **W1-PG-2 (`nobility/watcher/w1/w1_build.sh`):** Changed `systemctl restart gsmon-status.service` to `systemctl start gsmon-status.service` after `systemctl enable --now gsmon-status.timer` so `start` joins an already-triggered oneshot job instead of killing it with `SIGTERM` (`Failed with result 'signal'`).
+  - **Reviewed commit:** `4cb5232d` (branch tip adds only `docs/audits/watcher_w1_3_r1_claude.md` and this `HANDOFF.md` update).
+  - **Test commands & results (verified at `4cb5232d`):**
+    - `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -q nobility/watcher/tests/test_w1.py nobility/watcher/tests/test_w2.py nobility/watcher/tests/test_w8a.py` → **76 passed** (40 W1 + 23 W2 + 13 W8a).
+    - `bash -n nobility/watcher/w1/w1_build.sh` → exit `0`.
+  - **Review report (`claude-goldfish` applying `docs/reviewers/security-architect.md`):**
+    - `docs/audits/watcher_w1_3_r1_claude.md` (Round 1 at `4cb5232d` — **LGTM with minor notes**, 0 blocking, "The code can merge as is"). Notes for Royalty / Proving Ground re-run & Titan window: (1) verify `tailscale` (`bin_t`, no transition) on AMDServer or in the guest; (2) verify `rtcsync` in AMDServer's `chrony.conf` and compare `chronyc tracking` vs `time_sync` in `status.json`; (3) never add `ProtectClock=yes` to `gsmon-status.service` (would block `adjtimex`).
+  - **SHA-256 of every W1 file to install on AMDServer (at `4cb5232d`):**
+    - `nobility/watcher/w1/gsmon-status` (**changed**): `9ed20f53ac50ca9a79b9c3bed888787b403f35d2f5a272acbd2ecdcc234a866e`
+    - `nobility/watcher/w1/w1_build.sh` (**changed**): `25eabe13fd290b258c2fb1f91f4b9609d338ce8f7c46368c741c7f8d42a8adaf`
+    - `nobility/watcher/w1/gsmon-dump` (unchanged): `1336fc699bb4ef4a715f71255fc5a7c04b33e020487b622d7a0419510a1b0978`
+    - `nobility/watcher/w1/gsmon-status.service` (unchanged): `32d31455bea6e5fe3e0b0b7b3d727795125cc22a6af04e968e13173d72c32339`
+    - `nobility/watcher/w1/gsmon-status.timer` (unchanged): `bdde469d4d7be8a4ce97a8d4abe65235defe08db3630b7861f709636f2889e79`
+    - `nobility/watcher/w1/50-gs-caps.conf` (unchanged): `99390e7f5666862e897845f789e2b95b85d87ec6a32b4b26430297a494790e82`
+    - `nobility/watcher/w1/gs-app-logs.logrotate` (unchanged): `11676f5d0790f1c9acb49c0e722db85e15fa6e84f28bbecf254c58bfca1779a2`
+    - `nobility/watcher/tests/test_w1.py` (**changed**): `9feb0b3fbd682ac51ccc97a6c786d7e37d26dc7c7b6e1a63eac95e53c4a8574e`
+
+- **Increment W8a.1 (`gs-aiserver-status` journal filtering, `gufo-flash` drop, ID-less warning persistence) — Merged & installed on aiserver; acceptance cycle passed (2026-12-31):**
   - **All 5 items from `ANSWERS.md` implemented:**
     1. **ID-less timeout warning persistence across runs:** `collect_journal` tracks `pg_timeout_no_inv_pending` (set on an ID-less timeout warning, cleared by any subsequent `init.scope` + `_UID=0` `proving-ground.service` succeeded/failed event); `compute_proving_ground` appends `pg_invocation` to `merged_timeout_invs` when `pg_timeout_no_inv_pending` is still True while PG is running (`units_ok`).
     2. **Two missing `compute_proving_ground` tests:** added in `test_w8a.py` (ID-less warning + `"succeeded"` -> `"forced"` + cross-window persistence; handled `"unknown"` invocation stays `"unknown"` when `Result` later reads `"success"`).
