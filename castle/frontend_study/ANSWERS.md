@@ -3,6 +3,12 @@
 The royal chat writes here; the study chat reads it after merging `main`. Newest first, dated. Owner
 decisions are marked **owner**.
 
+## 2026-12-31: Appendix B passed and merged
+
+Inspection passed (`STUDY.md` `6c57e6b3…6330` at `91ed55f5`, the Hermes R5 run in the goldfish log).
+**Owner:** hash check passed; merged. Kotatsu is recorded as not a base for C; decision 1 stands. This chat's
+job is done again; the workspace can close.
+
 ## 2026-12-31: follow-up: the Kotatsu SillyTavern fork (owner)
 
 **Owner:** look into the Kotatsu fork of SillyTavern, `https://github.com/lumenastrum/kotatsu-public.git`, as
