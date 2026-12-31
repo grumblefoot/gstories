@@ -5,8 +5,9 @@ Covers:
   newline, unverified on mismatch/bad format/symlink, stopped).
 - Hostile journal fixtures: overlong lines, quotes, ANSI escape codes, binary array MESSAGE,
   malformed JSON lines (increment parse_errors, collector_health=degraded, never crash or echo),
-  fake "graceful powerdown timed out" in non-PG unit, fake "IP address filtering not supported"
-  in comm= or user-session SYSLOG_IDENTIFIER=systemd (_UID=1000) vs real init.scope + _UID=0.
+  fake "graceful powerdown timed out" in non-PG unit, fake BPF/cgroup firewall warning in comm=
+  or user-session SYSLOG_IDENTIFIER=systemd (_UID=1000) vs real init.scope+_UID=0 and early-boot
+  _TRANSPORT=kernel + SYSLOG_IDENTIFIER=systemd.
 - Hostile audit fixtures: AVC scontext split (proving_ground, system_other, user_session, other)
   ignoring spoofed comm=; USER_AUTH res=failed classified by exe= (sudo, su, other) ignoring
   spoofed comm="sudo" and ignoring res=success.
@@ -169,6 +170,7 @@ def test_fence_symlink_and_mismatch_report_unverified(tmp_path: Path) -> None:
         {"active": "active", "result": "success", "last_start_at": None, "last_stop_at": None},
         inv_id,
         units_ok=True,
+        journal_clean=True,
         pg_timeout_invs=[],
         pg_timeout_no_inv=False,
         pg_stop_events=[],
@@ -187,6 +189,7 @@ def test_fence_symlink_and_mismatch_report_unverified(tmp_path: Path) -> None:
         {"active": "active", "result": "success", "last_start_at": None, "last_stop_at": None},
         inv_id,
         units_ok=True,
+        journal_clean=True,
         pg_timeout_invs=[],
         pg_timeout_no_inv=False,
         pg_stop_events=[],
@@ -203,6 +206,7 @@ def test_fence_symlink_and_mismatch_report_unverified(tmp_path: Path) -> None:
         {"active": "failed", "result": "other", "last_start_at": None, "last_stop_at": None},
         None,
         units_ok=False,
+        journal_clean=True,
         pg_timeout_invs=[],
         pg_timeout_no_inv=False,
         pg_stop_events=[],
@@ -536,6 +540,10 @@ def test_hostile_audit_quoted_value_spoofing_blocked(tmp_path: Path) -> None:
             # NB4: apostrophe inside acct= must not truncate msg='...' and hide res=failed.
             'type=USER_AUTH msg=audit(1798632201.003:603): pid=903 uid=1000 auid=1000 ses=1 '
             'msg=\'op=PAM:authentication acct="o\'malley" exe="/usr/bin/sudo" res=failed\'',
+            # R4-N4: Fedora enriched audit format with \x1dUID="..." suffix after msg='...'.
+            'type=USER_AUTH msg=audit(1798632201.004:604): pid=904 uid=1000 auid=1000 ses=1 '
+            'msg=\'op=PAM:authentication acct="osmon" exe="/usr/bin/sudo" res=failed\'\x1d'
+            'UID="osmon" AUID="osmon"',
         ]
     ).encode("utf-8")
 
@@ -561,7 +569,7 @@ def test_hostile_audit_quoted_value_spoofing_blocked(tmp_path: Path) -> None:
         "user_session": 0,
         "other": 0,
     }
-    assert doc["system"]["auth_failures_since_last"] == {"sudo": 1, "su": 1, "other": 0}
+    assert doc["system"]["auth_failures_since_last"] == {"sudo": 2, "su": 1, "other": 0}
     assert doc["collector_health"]["status"] == "ok"
 
 
@@ -863,4 +871,110 @@ def test_default_capped_runner_enforces_byte_cap_and_timeout() -> None:
     )
     assert rc_t == 124
     assert capped_t is True
+
+
+def test_r4_early_boot_kmsg_ip_filter_persistence_reboot_and_unit_result_timeout(tmp_path: Path) -> None:
+    """R4-N1/N2/N4: early-boot _TRANSPORT=kernel ip_filter persists since_boot when since_last=0,
+    resets on reboot, d9b373ed+UNIT_RESULT=timeout yields forced, and journalctl passes --quiet/UNIT_RESULT."""
+    env = _setup_env(tmp_path, boot_id="aaaa1111-1111-1111-1111-111111111111")
+    seen_j_cmds: list[list[str]] = []
+
+    j_early = (
+        "\n".join(
+            [
+                # Early-boot /dev/kmsg warning (no _UID or _SYSTEMD_UNIT).
+                json.dumps(
+                    {
+                        "__CURSOR": "s=k1;i=1",
+                        "_TRANSPORT": "kernel",
+                        "SYSLOG_IDENTIFIER": "systemd",
+                        "PRIORITY": "4",
+                        "MESSAGE": "systemd-udevd.service: unit configures an IP firewall, "
+                        "but the local system does not support BPF/cgroup firewalling.",
+                    }
+                ),
+                # Unit failed with UNIT_RESULT=timeout -> forced.
+                json.dumps(
+                    {
+                        "__CURSOR": "s=k1;i=2",
+                        "_SYSTEMD_UNIT": "init.scope",
+                        "_UID": "0",
+                        "UNIT": "proving-ground.service",
+                        "INVOCATION_ID": "dddd4444dddd4444dddd4444dddd4444",
+                        "MESSAGE_ID": "d9b373ed55a64feb8242e02dbe79a49c",
+                        "UNIT_RESULT": "timeout",
+                        "PRIORITY": "3",
+                        "MESSAGE": "proving-ground.service: Failed with result 'timeout'.",
+                    }
+                ),
+            ]
+        )
+        + "\n"
+    ).encode("utf-8")
+
+    def run1(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("journalctl"):
+            seen_j_cmds.append(list(cmd))
+            return (0, j_early, b"", False)
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output("inactive", "success", "", 0, 0), b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"<no matches>\n", False)
+        return (0, b"", b"", False)
+
+    assert w8a_mod.run_once(**env, runner=run1, now_ts=1798632600.0) == 0
+    assert "--quiet" in seen_j_cmds[0]
+    fields_arg = [a for a in seen_j_cmds[0] if a.startswith("--output-fields=")][0]
+    assert "UNIT_RESULT" in fields_arg
+    assert "_TRANSPORT" in fields_arg
+    assert "SYSLOG_IDENTIFIER" in fields_arg
+
+    doc1 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc1["journal"]["ip_filter_unsupported_since_last"] == 1
+    assert doc1["journal"]["ip_filter_unsupported_since_boot"] == 1
+    assert doc1["proving_ground"]["last_stop"] == "forced"
+
+    # Run 2 (same boot, empty journal): since_last == 0, since_boot stays 1.
+    def run2_empty(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("journalctl"):
+            return (0, b"", b"", False)
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output("inactive", "success", "", 0, 0), b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"<no matches>\n", False)
+        return (0, b"", b"", False)
+
+    assert w8a_mod.run_once(**env, runner=run2_empty, now_ts=1798632660.0) == 0
+    doc2 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc2["journal"]["ip_filter_unsupported_since_last"] == 0
+    assert doc2["journal"]["ip_filter_unsupported_since_boot"] == 1
+
+    # Run 3 (reboot): ip_filter_unsupported_since_boot resets to 0.
+    env["boot_id_path"].write_text("bbbb2222-2222-2222-2222-222222222222\n", encoding="ascii")
+    assert w8a_mod.run_once(**env, runner=run2_empty, now_ts=1798632720.0) == 0
+    doc3 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc3["window"]["cursor_reset"] is True
+    assert doc3["journal"]["ip_filter_unsupported_since_boot"] == 0
+
+    # R4-N2: when journal is capped/unclean, systemctl show fallback does NOT emit graceful.
+    pg_capped, _, _ = w8a_mod.compute_proving_ground(
+        {
+            "active": "inactive",
+            "result": "success",
+            "last_start_at": "2026-12-30T12:00:00Z",
+            "last_stop_at": "2026-12-30T12:05:00Z",
+        },
+        "eeee5555eeee5555eeee5555eeee5555",
+        units_ok=True,
+        journal_clean=False,
+        pg_timeout_invs=[],
+        pg_timeout_no_inv=False,
+        pg_stop_events=[],
+        prev_last_stop="forced",
+        prev_stop_at=None,
+        prev_stop_inv=None,
+        prev_timeout_invs=[],
+        fence_path=env["fence_path"],
+    )
+    assert pg_capped["last_stop"] == "forced"
 

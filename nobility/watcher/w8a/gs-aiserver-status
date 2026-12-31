@@ -143,7 +143,7 @@ AUDIT_QUOTED_SPAN_RE = re.compile(r'"[^"\r\n]*"|\'[^\'\r\n]*\'')
 AUDIT_SCONTEXT_RE = re.compile(
     r"(?:^|\s)scontext=([A-Za-z0-9_.-]{1,64}):([A-Za-z0-9_.-]{1,64}):([A-Za-z0-9_.-]{1,64}):"
 )
-AUDIT_MSG_QUOTED_RE = re.compile(r"(?:^|\s)msg='([^\r\n]*)'\s*\Z")
+AUDIT_MSG_QUOTED_RE = re.compile(r"(?:^|\s)msg='([^\r\n]*)'(?:\s|\x1d|$)")
 AUDIT_KV_RE = re.compile(r'(?:^|\s)([A-Za-z0-9_-]+)=("[^"\r\n]*"|[^\s\']+)')
 
 _SAFE_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "TZ": "UTC"}
@@ -542,8 +542,8 @@ def collect_journal(
         "-o",
         "json",
         "--no-pager",
-        "--output-fields=__CURSOR,_SYSTEMD_UNIT,_UID,PRIORITY,MESSAGE,"
-        "_SYSTEMD_INVOCATION_ID,INVOCATION_ID,UNIT,MESSAGE_ID,UNIT_RESULT",
+        "--output-fields=__CURSOR,_SYSTEMD_UNIT,_UID,_TRANSPORT,SYSLOG_IDENTIFIER,"
+        "PRIORITY,MESSAGE,_SYSTEMD_INVOCATION_ID,INVOCATION_ID,UNIT,MESSAGE_ID,UNIT_RESULT",
     ]
     if after_cursor is not None and CURSOR_RE.match(after_cursor) and not after_cursor.startswith("-"):
         cmd.append(f"--after-cursor={after_cursor}")
@@ -598,10 +598,15 @@ def collect_journal(
             and not isinstance(uid, bool)
             and str(uid) == "0"
         )
+        is_early_boot_systemd = (
+            entry.get("_TRANSPORT") == "kernel"
+            and entry.get("SYSLOG_IDENTIFIER") == "systemd"
+        )
 
-        # S2 + B4: anchor ip_filter_unsupported strictly on unforgeable init.scope + _UID=0.
+        # S2 + B4 + R4-N1: anchor ip_filter_unsupported on unforgeable init.scope+_UID=0
+        # or early-boot /dev/kmsg (_TRANSPORT=kernel + SYSLOG_IDENTIFIER=systemd).
         if (
-            is_root_init
+            (is_root_init or is_early_boot_systemd)
             and isinstance(msg, str)
             and any(p in msg for p in IP_FILTER_UNSUPPORTED_PHRASES)
         ):
@@ -655,6 +660,7 @@ def compute_proving_ground(
     pg_invocation: str | None,
     *,
     units_ok: bool,
+    journal_clean: bool,
     pg_timeout_invs: list[str],
     pg_timeout_no_inv: bool,
     pg_stop_events: list[tuple[str | None, str, str]],
@@ -693,7 +699,7 @@ def compute_proving_ground(
     # 1. Process authoritative per-invocation systemd result events (init.scope + _UID=0) in order.
     if pg_stop_events:
         for ev_inv, kind, unit_res in pg_stop_events:
-            if ev_inv is not None and ev_inv in timeout_set:
+            if (ev_inv is not None and ev_inv in timeout_set) or pg_timeout_no_inv:
                 last_stop = "forced"
             elif kind == "failed":
                 if unit_res in ("timeout", "signal") or (
@@ -704,8 +710,6 @@ def compute_proving_ground(
                     last_stop = "forced"
                 else:
                     last_stop = "unknown"
-            elif pg_timeout_no_inv and ev_inv is None:
-                last_stop = "forced"
             else:
                 # kind == "succeeded" ("Deactivated successfully", result == success)
                 last_stop = "graceful"
@@ -721,15 +725,21 @@ def compute_proving_ground(
             next_stop_inv = pg_timeout_invs[-1]
         return ({"last_stop": last_stop, "fence": fence}, next_stop_inv, merged_timeout_invs)
 
-    # 3. Fallback to systemctl show properties when no journal stop event was in this window.
+    # 3. Fallback to systemctl show properties only when journal read succeeded and was not capped,
+    #    and never re-judge an invocation that was already handled (R4-N2).
     cur_start_at = pg_unit.get("last_start_at")
     cur_stop_at = pg_unit.get("last_stop_at")
-    if units_ok and pg_unit["active"] not in RUNNING_STATES and cur_start_at is not None and cur_stop_at is not None:
-        is_new_stop = (
-            (pg_invocation is not None and pg_invocation != prev_stop_inv)
-            or (pg_invocation is None and cur_stop_at != prev_stop_at)
-            or prev_last_stop == "unknown"
-        )
+    if (
+        units_ok
+        and journal_clean
+        and pg_unit["active"] not in RUNNING_STATES
+        and cur_start_at is not None
+        and cur_stop_at is not None
+    ):
+        if pg_invocation is not None:
+            is_new_stop = pg_invocation != prev_stop_inv
+        else:
+            is_new_stop = cur_stop_at != prev_stop_at
         if pg_invocation is not None and pg_invocation in timeout_set:
             last_stop = "forced"
             next_stop_inv = pg_invocation
@@ -1085,6 +1095,7 @@ def build_aiserver_status(
         units["proving-ground.service"],
         pg_inv,
         units_ok=units_ok,
+        journal_clean=(j_ok and not lines_capped),
         pg_timeout_invs=pg_timeout_invs,
         pg_timeout_no_inv=pg_timeout_no_inv,
         pg_stop_events=pg_stop_events,

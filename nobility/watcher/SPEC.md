@@ -740,16 +740,17 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     - `journal`: `{ "warn_or_worse_since_last": { <each listed unit>: <int> },
       "ip_filter_unsupported_since_last": <int>, "ip_filter_unsupported_since_boot": <int>,
       "lines_capped": <bool> }`. Read via
-      `/usr/bin/journalctl --quiet -o json --output-fields=__CURSOR,_SYSTEMD_UNIT,_UID,PRIORITY,MESSAGE,_SYSTEMD_INVOCATION_ID,INVOCATION_ID,UNIT,MESSAGE_ID,UNIT_RESULT`
+      `/usr/bin/journalctl --quiet -o json --output-fields=__CURSOR,_SYSTEMD_UNIT,_UID,_TRANSPORT,SYSLOG_IDENTIFIER,PRIORITY,MESSAGE,_SYSTEMD_INVOCATION_ID,INVOCATION_ID,UNIT,MESSAGE_ID,UNIT_RESULT`
       (with `--after-cursor=<cursor>` when valid, else `-b`), capped at `10000` lines, `4 MiB`
       stdout, and `15 s` timeout per run. Counts per listed unit where `_SYSTEMD_UNIT == <unit>`
       and `PRIORITY ∈ {"0","1","2","3","4"}`; counts `ip_filter_unsupported_since_last` (and
       accumulates `ip_filter_unsupported_since_boot` in `state/cursors.json`, since systemd emits
-      the BPF/cgroup firewall warning only once per boot) strictly when `_SYSTEMD_UNIT ==
-      "init.scope"` **AND** `_UID == "0"` and `MESSAGE` contains a systemd `bpf-firewall.c`
-      unsupported phrase (`"unit configures an IP firewall"`, `"BPF firewalling not supported"`,
-      or `"does not support BPF/cgroup"`; never matching client-forgeable `SYSLOG_IDENTIFIER` or
-      `comm=`; S2).
+      the BPF/cgroup firewall warning only once per boot) strictly when (`_SYSTEMD_UNIT ==
+      "init.scope"` **AND** `_UID == "0"`) **OR** (`_TRANSPORT == "kernel"` **AND**
+      `SYSLOG_IDENTIFIER == "systemd"`, covering early-boot `/dev/kmsg`) and `MESSAGE` contains a
+      systemd `bpf-firewall.c` unsupported phrase (`"unit configures an IP firewall"`,
+      `"BPF firewalling not supported"`, or `"does not support BPF/cgroup"`; never matching
+      unprivileged `SYSLOG_IDENTIFIER` or `comm=`; S2).
     - `system`: `{ "failed_units_count": <int>, "auth_failures_since_last": { "sudo": <int>,
       "su": <int>, "other": <int> } }`. `failed_units_count` counts lines from
       `systemctl --failed --no-legend --no-pager --plain`; `auth_failures_since_last` counts
