@@ -3,6 +3,33 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-31: W8a.1 installed; W1 failed its Proving Ground rehearsal: W1.3
+
+W8a.1 passed, merged and is installed; `lines_capped` is `false` and the Proving Ground's acceptance cycle
+passed. Then the Proving Ground rehearsed W1 + S1 in a Fedora 45 guest with SELinux enforcing (as on
+AMDServer): S1 passed; **W1 failed** (`nobility/proving_ground/HANDOFF.md`, 2026-12-31 job 2 entry, and
+`runbook_w1_s1.md`, both on `main`). In the Titan window the dead-man switch would have rolled W1 back.
+
+**Owner: go for W1.3,** two fixes with tests:
+
+1. **W1-PG-1 (blocking).** `gsmon-status.service` has `NoNewPrivileges=yes`, so SELinux refuses the
+   transition when `gsmon-status` (`unconfined_service_t`) runs `/usr/bin/chronyc` (`chronyc_t`):
+   `avc: denied { nnp_transition } ... tcontext=system_u:system_r:chronyc_t:s0 tclass=process2`.
+   One denial per run, `time_sync` reads `{"synced": false, "offset_ms": null}`, `w1_build.sh check` fails
+   its "recent SELinux AVCs" check, and `cancel` refuses to cancel the dead-man rollback.
+   **Keep `NoNewPrivileges=yes`; stop executing `chronyc`.** Options: `timedatectl show -p NTPSynchronized
+   --value` (D-Bus to `systemd-timedated`, no domain transition; check it doesn't hit the same rule), or the
+   kernel's clock status via `adjtimex(2)` (`ctypes`, read-only: `STA_UNSYNC`, `maxerror`/`esterror` as the
+   offset estimate). Pick one, say why, and keep contract v1.0's `time_sync` shape (`synced`,
+   `offset_ms` or `null`). Check the other commands `gsmon-status` runs for the same problem.
+2. **W1-PG-2 (minor).** `w1_build.sh apply` runs `systemctl enable --now gsmon-status.timer`, which starts a
+   run at once, then `systemctl restart gsmon-status.service` kills it (`Failed with result 'signal'`).
+   Start it once.
+
+Root script on AMDServer: the **final round is `claude-goldfish`** with `docs/reviewers/security-architect.md`.
+Return as usual (reviewed commit, hashes of every file to install, tests, reports). The Proving Ground then
+re-runs the W1 rehearsal on W1.3; the Titan window waits for that pass (AGENTS.md step 6).
+
 ## 2026-12-30: W8a installed; W8a.1 grows by two fixes and gets a Claude round
 
 W8a is installed on aiserver and runs: `collector_health` `ok`, polkit refuses `osmon`'s stop (royal chat
