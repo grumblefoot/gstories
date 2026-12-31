@@ -86,6 +86,14 @@ users need), and recommend A, C, or a staged path. Sections:
 
 ## Builder's status
 
+- **2026-12-31 — Updated with Appendix B (Kotatsu SillyTavern fork, `lumenastrum/kotatsu-public`), clean LGTM in Round 5:**
+  - **Merge commit:** `ed717174` (`qzxomups`) — merged `main` into `frontend_study`.
+  - **Reviewed commit:** `91ed55f56e7fa5daf03389a205dc89a680d75b50` (change `onllqvvv`) on branch `frontend_study`.
+  - **Reviewed file:** `castle/frontend_study/STUDY.md` — SHA-256 `6c57e6b37e370a38f8f440cca30bcb1db05f5ea09cc8a92ede0bc915e24f6330`.
+  - **Web research method:** isolated `goldfish-research --profile web` run (zero local disk mounted, sanitized output; repo never cloned or run); temporary research file removed before commit.
+  - **Review report (`hermes-goldfish`):**
+    - Round 5 (**`LGTM`**, 0 blocking, 0 should-fix): `docs/audits/frontend_study_r5_hermes.md` (SHA-256 `a430e367c00e801c1f313aefd983750c1328498a56ca2a298e2db4ea6a939180`).
+  - **Conclusion:** Kotatsu does not change Decision 1 and is not a viable base for C (1.18.0 base, 101 direct npm deps vs. 96, prebuilt stripped release mirror, pre-auth `/k-pair`, boot-time bridges, `CSP: false`, ad-hoc backports). SillyTavern stays frozen at 1.20.2 through G2–G4/Forebuilding, then build C clean.
 - **2026-12-31 — Updated with Appendix A (Option D: RisuAI, Open WebUI, forked RisuAI), clean LGTM in Round 4:**
   - **Reviewed commit:** `02f4d9d011ebc334a07cfd52576e6054e248d56b` (change `nkupxqyl`) on branch `frontend_study`.
   - **Reviewed file:** `castle/frontend_study/STUDY.md` — SHA-256 `8528b0adcaa134100eb538fd3961fcab82e702e541f7c7800fcc9f9e988505c8`.

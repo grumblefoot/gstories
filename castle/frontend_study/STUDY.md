@@ -5,8 +5,9 @@ Branch: `frontend_study` (text-only study; nothing built, installed, or deployed
 Scope: Compare keeping SillyTavern hardened on AMDServer (**Option A**) against building a small,
 purpose-built frontend (**Option C**) covering only what Bailey's privileged users need, and
 recommend A, C, or a staged path. Option D (another existing frontend) was out of scope per
-`castle/frontend_study/HANDOFF.md` for §§1–8; **Appendix A** adds an owner-requested Option D
-assessment (RisuAI, Open WebUI, and forked RisuAI) post-Round-2.
+`castle/frontend_study/HANDOFF.md` for §§1–8; **Appendix A** (RisuAI, Open WebUI, forked RisuAI)
+and **Appendix B** (Kotatsu SillyTavern fork) add owner-requested follow-up assessments via
+`goldfish-research --profile web`.
 
 ---
 
@@ -455,5 +456,103 @@ web-research runs and were not locally checked out or re-verified on disk.
 
 **Conclusion:** Neither RisuAI (stock or forked) nor Open WebUI changes §8's recommendation: ship
 hardened **Option A** (frozen at 1.20.2) through G2–G4 to close port `8000`, then build **Option C**.
+
+---
+
+## Appendix B: Kotatsu SillyTavern Fork (`lumenastrum/kotatsu-public`)
+
+Added 2026-12-31 per `castle/frontend_study/ANSWERS.md` ("follow-up: the Kotatsu SillyTavern fork
+(owner)"), researched solely through an isolated `goldfish-research --profile web` run (zero local
+disk mounted, sanitized output; repo never cloned or run). *Verification note:* external facts
+below (repo metadata, dependency diffs, route names, release notes, and advisory IDs) come from
+that sanitized web-research run and were not locally checked out on disk.
+
+### B.1 What It Is, Maintainer, Divergence, Activity & Licence
+
+- **Identity & ship form:** "Kotatsu — a desktop-first SillyTavern fork with a built-in Claude
+  subscription bridge." Crucially, `lumenastrum/kotatsu-public` is **not** a GitHub-native fork
+  with development history — it is a **public release mirror** of a private repo
+  (`lumenastrum/kotatsu`) that ships a **prebuilt frontend bundle with internal docs and tests
+  stripped**. That alone breaks our S8/D6 auditability bar (we cannot audit or reproduce the
+  frontend build from source).
+- **Maintainer & activity:** Effectively a single-maintainer project (`lumenastrum`: 53 of 55
+  commits; one secondary contributor with 2 commits; AI co-author trailers). Snapshot as of Dec
+  2026: 27 stars, 3 forks, 1 open issue, created 2026-09-08, last push 2026-12-21, ~48 tags,
+  latest release `v1.1.0` (2026-12-21, publishing Windows installer `.bat` and 247 MB Android APK).
+- **Upstream base & divergence:** Forked from **SillyTavern 1.18.0** (`staging`, commit
+  `1ca70787f`, 2026-05-20) — **two minor releases behind** Bailey's pinned `1.20.2`. It keeps
+  SillyTavern's backend/provider registry and `data/` layout (scenes stored as standard ST group
+  chats), while **rewriting the entire browser UI shell in Lit (`lit` ^3.3.3)**.
+- **Licence:** **AGPL-3.0** (same as upstream SillyTavern; any hosted or modified derivative
+  carries AGPL-3.0 network-copyleft obligations).
+
+### B.2 Changes That Matter to Bailey & Security Posture vs. 1.20.2
+
+- **Dependency footprint (worse than A):** `package.json` has **101 direct runtime npm
+  dependencies** vs. 96 in upstream 1.18.0 and 1.20.2 — adding 5 (`@anthropic-ai/claude-agent-sdk`,
+  `jose`, `lit`, `qrcode-generator`, `zod`) and removing **0** (`package-lock.json` is 610,369
+  bytes; Node `>= 20`). It provides **zero** supply-chain reduction.
+- **Multi-user & account separation:** Inherits upstream SillyTavern's `src/users.js` /
+  `cookie-session` / `whitelist` unchanged. It adds no stronger multi-user isolation; Bailey's
+  per-user containers remain mandatory.
+- **Server-side attack surface & allowlist impact (larger than 1.20.2):**
+  - Mounts **`/k-pair`** (QR phone-pairing router) ***before* basic auth and the IP whitelist**;
+    paired phones live-mutate the IP whitelist.
+  - Starts **Claude subscription bridge** (`@anthropic-ai/claude-agent-sdk`) and **ChatGPT
+    OAuth/PKCE bridge** at server boot, plus `/callback/:source` OAuth redirect.
+  - Adds Kotatsu-only endpoints (`marketplace`, in-app `update.js`, `wrapped`, `pictures`,
+    `sprites`, `gen-watch`, `branch-tree`).
+  - Adopting Kotatsu would force a full re-audit of `castle/bailey/allowlist_8444.json` to ensure
+    every new endpoint (especially pre-auth `/k-pair`, OAuth/bridges, marketplace, updater) stays
+    blocked while discovering whatever routes the prebuilt Lit frontend requires.
+- **CSP / XSS:** Still sets `helmet({ contentSecurityPolicy: false })` — **no CSP**, relying
+  solely on client-side `DOMPurify` across a single-maintainer Lit UI rewrite.
+- **Extensions, plugins, CORS proxy:** Retains upstream `plugins/`, `private-request-filter.js`,
+  `validateFileName.js`, `hostWhitelist.js`, and CORS proxy (disabled by default via config, with
+  minor `accept-encoding` tweak), while adding a `marketplace` endpoint and in-app updater.
+- **Security fixes / regressions vs. 1.20.2:** Because Kotatsu is pinned to **1.18.0**, upstream
+  security fixes from 1.19.x–1.20.2 are present **only if selectively backported** (documented ad
+  hoc in release notes rather than a tracked matrix; v1.1.0 mentions a chat-filename/load fix).
+  Moving from our audited `1.20.2` to a `1.18.0`-based fork is a security **regression**.
+
+### B.3 Impact on Decision 1, Suitability as a Base for C, & Fork Maintenance Cost
+
+- **Does it change Decision 1 (staged path)?** **No.** SillyTavern remains frozen at `1.20.2` on
+  AMDServer through G2–G4 and Forebuilding.
+- **Better starting point for C than a clean build?** **No — strictly worse than both Option A
+  (1.20.2) and a clean Option C:**
+  - It *increases* the npm supply chain (101 direct deps vs. A's 96, and vs. C's **0 new PyPI / 0
+    npm**).
+  - Its public mirror ships prebuilt frontend bundles with tests stripped (unacceptable for S8/D6).
+  - It adds desktop/bridge server surface (`/k-pair` pre-auth, Claude/ChatGPT bridges, OAuth,
+    marketplace, updater) that Bailey must strip or block, while keeping `contentSecurityPolicy:
+    false`.
+- **Cost of keeping a fork in step with upstream:** Ongoing manual cherry-picking of upstream
+  security fixes across a diverged UI shell, re-auditing `allowlist_8444.json` and
+  `USER_DIRECTORY_TEMPLATE` on every sync, and auditing 101+ direct / hundreds of transitive
+  unsigned npm packages on `aiserver`. A clean Option C (9–14 sessions, ~1,500–2,500 LOC, 0 npm
+  packages, strict CSP, native `X-SPM-*` headers, `:ro` library) avoids this entire maintenance
+  tax.
+
+### B.4 Known Security Advisories
+
+- **`lumenastrum/kotatsu-public` itself:** **0** published GitHub Security Advisories, **0** CVEs,
+  and **no `SECURITY.md`** (404 — no documented vulnerability reporting channel).
+- **Upstream SillyTavern advisories affecting the 1.18.0 base lineage** (fixed upstream in
+  1.19.x–1.20.2; backport status in Kotatsu is unverified unless explicitly named in release
+  notes):
+  - `GHSA-vprr-q85p-79mf` / `CVE-2026-34524` (High 8.3): path traversal in `/api/chats/export`
+    and `/api/chats/delete`.
+  - `GHSA-m4hv-87xw-w685` (`<= 1.20.1`, patched `1.20.2`): non-admin user can stop the server via
+    crafted chat export (likely the fix Kotatsu v1.1.0 noted).
+  - `GHSA-h5m9-3ghf-x7jx` (`1.17.0..1.19.1`): crafted extension repository writes files outside
+    its folder.
+  - `CVE-2026-44650`: `extensions/delete` with name `.` recursively wipes the user extensions dir.
+  - `GHSA-pfgp-6xwv-2q5p` (`<= 1.19.0`): CharX/BYAF imports with unusable names can replace or
+    delete other cards.
+
+**Conclusion:** Kotatsu does not change Decision 1 and is not a viable base for C. Keep
+SillyTavern frozen at `1.20.2` through G2–G4/Forebuilding, then build Option C clean.
+
 
 
