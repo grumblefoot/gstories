@@ -1,0 +1,10 @@
+[Unit]
+Description=gstories aiserver log and unit status timer (W8a, every 5 min)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+Unit=gs-aiserver-status.service
+
+[Install]
+WantedBy=timers.target

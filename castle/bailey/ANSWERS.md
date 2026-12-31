@@ -4,6 +4,15 @@ The royal chat writes here; the bailey chat reads it after merging `main`. Kept 
 never collides with the bailey chat's edits to `HANDOFF.md`. Answers by question number, newest first,
 dated. Owner decisions are marked **owner**.
 
+## 2026-12-31: SillyTavern frozen at 1.20.2 (owner, staged path)
+
+The frontend study (`castle/frontend_study/STUDY.md`, merged) compared hardened SillyTavern with our own
+small frontend. **Owner chose the staged path:** Bailey keeps SillyTavern, **frozen at 1.20.2** (the staged
+archive), through G2–G4 and the forebuilding; no upgrade past 1.20.2 unless a critical CVE hits an
+allowlisted route, so no new `npm ci` runs on aiserver. After G4 closes port 8000, our own frontend is built
+as a drop-in for `bailey-st.container` (its own chat; `inst` changes stay with Bailey). Nothing in G3/G4
+changes now; just don't plan an upgrade.
+
 ## 2026-12-30: G3/G4 specs: inspection passed; owner answers Q9–Q12; merged
 
 Hashes at `14ef8769` match (G3 `2bcd7bda…d4de`, G4 `162cdc81…82ae`); both Hermes runs are in the log.

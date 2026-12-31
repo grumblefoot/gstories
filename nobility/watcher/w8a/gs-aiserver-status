@@ -1,0 +1,1276 @@
+#!/usr/bin/python3 -IB
+"""Numbers-only aiserver log & unit status collector (SPEC.md v0.13 W-R19 / W8a).
+
+Runs as a root oneshot (gs-aiserver-status.service, every 5 min or on-demand by osmon
+via polkit) and atomically writes /var/lib/gs-aiserver-status/status.json (root:root 0644,
+<= 16384 bytes) while keeping cursor state root-only in /var/lib/gs-aiserver-status/state/
+(root:root 0700).
+
+Pure Python 3 standard library. Never emits raw log lines, comm=, file paths, usernames, or
+free-form messages (E-D4). Every collector is isolated and bounded against hostile inputs.
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import re
+import secrets
+import select
+import stat
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+STATUS_MAX_BYTES = 16384
+CURSOR_MAX_BYTES = 4096
+FENCE_MAX_BYTES = 64
+ENFORCE_MAX_BYTES = 16
+STDERR_MAX_BYTES = 512
+MAX_NRESTARTS = 4294967295
+MAX_FAILED_UNITS = 10000
+MAX_TIMEOUT_INVOCATIONS = 16
+
+JOURNAL_MAX_LINES = 10000
+JOURNAL_MAX_BYTES = 4 * 1024 * 1024
+JOURNAL_TIMEOUT_S = 15.0
+
+AUDIT_MAX_LINES = 10000
+AUDIT_MAX_BYTES = 4 * 1024 * 1024
+AUDIT_TIMEOUT_S = 15.0
+
+DEFAULT_BASE_DIR = Path("/var/lib/gs-aiserver-status")
+DEFAULT_STATE_DIR = DEFAULT_BASE_DIR / "state"
+DEFAULT_FENCE_PATH = Path("/var/lib/proving-ground/fence.invocation")
+DEFAULT_SELINUX_ENFORCE = Path("/sys/fs/selinux/enforce")
+DEFAULT_BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
+DEFAULT_AUDIT_LOG_PATH = Path("/var/log/audit/audit.log")
+
+BIN_SYSTEMCTL = "/usr/bin/systemctl"
+BIN_JOURNALCTL = "/usr/bin/journalctl"
+BIN_AUSEARCH = "/usr/sbin/ausearch"
+
+# Fixed, root-owned system unit list. gufo-flash.service is intentionally excluded:
+# it is osmon's on-demand user unit (queryable directly by osmon via systemctl --user;
+# querying osmon's user D-Bus from a hardened root service would cross a reverse trust boundary).
+LISTED_UNITS: tuple[str, ...] = (
+    "proving-ground.service",
+    "gs-watch-pull.service",
+    "gs-watch-pull.timer",
+    "gs-watch-liveness.service",
+    "gs-watch-liveness.timer",
+    "gs-aiserver-status.timer",
+)
+
+VALID_ACTIVE_STATES = frozenset(
+    {
+        "active",
+        "reloading",
+        "inactive",
+        "failed",
+        "activating",
+        "deactivating",
+        "maintenance",
+        "not-found",
+    }
+)
+RUNNING_STATES = frozenset({"active", "activating", "reloading", "deactivating"})
+
+VALID_UNIT_RESULTS = frozenset(
+    {
+        "success",
+        "resources",
+        "protocol",
+        "timeout",
+        "exit-code",
+        "signal",
+        "core-dump",
+        "watchdog",
+        "start-limit-hit",
+        "oom-kill",
+    }
+)
+
+PG_SELINUX_TYPES = frozenset(
+    {"passt_t", "svirt_t", "svirt_tcg_t", "virt_qemu_ga_t", "qemu_t"}
+)
+
+PG_FORCED_STOP_PREFIX = "proving-ground-run: warning: graceful powerdown timed out"
+# Exact phrases verified in systemd's src/core/bpf-firewall.c on aiserver.
+IP_FILTER_UNSUPPORTED_PHRASES: tuple[str, ...] = (
+    "unit configures an IP firewall",
+    "BPF firewalling not supported",
+    "does not support BPF/cgroup",
+)
+# Exact catalog IDs verified via `journalctl --list-catalog` on aiserver:
+#   7ad2d189f7e94e70a38c781354912448 systemd: Unit succeeded ("Deactivated successfully")
+#   d9b373ed55a64feb8242e02dbe79a49c systemd: Unit failed ("Failed with result ...")
+SD_MESSAGE_UNIT_SUCCEEDED = "7ad2d189f7e94e70a38c781354912448"
+SD_MESSAGE_UNIT_FAILED = "d9b373ed55a64feb8242e02dbe79a49c"
+
+EXPECTED_UNIT_PROPS = frozenset(
+    {
+        "ActiveState",
+        "SubState",
+        "Result",
+        "ActiveEnterTimestamp",
+        "InactiveEnterTimestamp",
+    }
+)
+EXPECTED_SERVICE_PROPS = EXPECTED_UNIT_PROPS | frozenset({"NRestarts"})
+
+SUB_STATE_RE = re.compile(r"^[a-z0-9_-]{1,24}\Z")
+ASCII_UINT_RE = re.compile(r"^[0-9]{1,10}\Z")
+UNIX_TS_RE = re.compile(r"^@([0-9]{1,15})\Z")
+UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z"
+)
+INVOCATION_RE = re.compile(r"^[0-9a-f]{32}\Z")
+FENCE_FILE_RE = re.compile(r"^[0-9a-f]{32}\n?\Z")
+CURSOR_RE = re.compile(r"^[A-Za-z0-9_=;.,:-]{1,512}\Z")
+UTC_TS_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
+
+# Audit fixed-field regexes (anchored headers; quoted spans stripped/tokenized, never comm=/path=).
+AUDIT_AVC_HEADER_RE = re.compile(
+    r"^(?:node=\S+\s+)?type=AVC\s+msg=audit\(([0-9]{1,12})\.[0-9]{1,6}:([0-9]{1,12})\):(.*)\Z"
+)
+AUDIT_USER_AUTH_HEADER_RE = re.compile(
+    r"^(?:node=\S+\s+)?type=USER_AUTH\s+msg=audit\(([0-9]{1,12})\.[0-9]{1,6}:([0-9]{1,12})\):(.*)\Z"
+)
+AUDIT_QUOTED_SPAN_RE = re.compile(r'"[^"\r\n]*"|\'[^\'\r\n]*\'')
+AUDIT_SCONTEXT_RE = re.compile(
+    r"(?:^|\s)scontext=([A-Za-z0-9_.-]{1,64}):([A-Za-z0-9_.-]{1,64}):([A-Za-z0-9_.-]{1,64}):"
+)
+AUDIT_MSG_QUOTED_RE = re.compile(r"(?:^|\s)msg='([^\r\n]*)'(?:\s|\x1d|$)")
+AUDIT_KV_RE = re.compile(r'(?:^|\s)([A-Za-z0-9_-]+)=("[^"\r\n]*"|[^\s\']+)')
+
+_SAFE_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "TZ": "UTC"}
+
+# Runner signature: (cmd, timeout_s, max_bytes) -> (rc, stdout_bytes, stderr_bytes, capped_bool)
+CappedRunner = Callable[[list[str], float, int], tuple[int, bytes, bytes, bool]]
+
+
+def format_utc(ts: float | None = None) -> str:
+    moment = time.time() if ts is None else ts
+    return datetime.datetime.fromtimestamp(moment, datetime.UTC).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+
+
+def _default_capped_runner(
+    cmd: list[str], timeout_s: float, max_bytes: int
+) -> tuple[int, bytes, bytes, bool]:
+    """Run command with streaming stdout byte cap, hard timeout, and tiny capped stderr."""
+    deadline = time.monotonic() + timeout_s
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=_SAFE_ENV,
+        close_fds=True,
+    )
+    assert proc.stdout is not None and proc.stderr is not None
+    out_fd = proc.stdout.fileno()
+    err_fd = proc.stderr.fileno()
+    os.set_blocking(out_fd, False)
+    os.set_blocking(err_fd, False)
+
+    chunks: list[bytes] = []
+    err_chunks: list[bytes] = []
+    total = 0
+    err_total = 0
+    capped = False
+    timed_out = False
+    open_fds = [out_fd, err_fd]
+
+    def _drain_fd(fd: int) -> bool:
+        nonlocal total, err_total, capped
+        while True:
+            try:
+                chunk = os.read(fd, 8192)
+            except BlockingIOError:
+                return True
+            if not chunk:
+                return False
+            if fd == out_fd:
+                if total + len(chunk) > max_bytes:
+                    chunks.append(chunk[: max(0, max_bytes - total)])
+                    capped = True
+                    return False
+                chunks.append(chunk)
+                total += len(chunk)
+            else:
+                if err_total < STDERR_MAX_BYTES:
+                    keep = chunk[: STDERR_MAX_BYTES - err_total]
+                    err_chunks.append(keep)
+                    err_total += len(keep)
+
+    try:
+        while open_fds:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            ready, _, _ = select.select(open_fds, [], [], min(remaining, 0.5))
+            if not ready:
+                if proc.poll() is not None:
+                    for fd in list(open_fds):
+                        if not _drain_fd(fd):
+                            open_fds.remove(fd)
+                    break
+                continue
+            for fd in ready:
+                if not _drain_fd(fd):
+                    if fd in open_fds:
+                        open_fds.remove(fd)
+                if capped:
+                    break
+            if capped:
+                break
+
+        if timed_out or capped:
+            proc.kill()
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                pass
+            rc = 124 if timed_out else 0
+            return (rc, b"".join(chunks), b"".join(err_chunks), True)
+
+        remaining = max(0.1, deadline - time.monotonic())
+        try:
+            rc = proc.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                pass
+            return (124, b"".join(chunks), b"".join(err_chunks), True)
+    finally:
+        for stream in (proc.stdout, proc.stderr):
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+    return (rc, b"".join(chunks), b"".join(err_chunks), False)
+
+
+def read_regular_capped(path: Path, max_bytes: int) -> bytes | None:
+    """Open O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC, verify S_ISREG, enforce hard cap."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(str(path), flags)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        raw = os.read(fd, max_bytes + 1)
+        if len(raw) > max_bytes:
+            return None
+        return raw
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def atomic_write_bytes(path: Path, data: bytes, *, mode: int) -> None:
+    """Random-suffix atomic write: create 0600 O_EXCL|O_NOFOLLOW, fchmod, fsync, rename."""
+    parent = path.parent
+    tmp_path = parent / f".{path.name}.{secrets.token_hex(8)}.tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = os.open(str(tmp_path), flags, 0o600)
+    try:
+        os.fchmod(fd, mode)
+        view = memoryview(data)
+        written = 0
+        while written < len(view):
+            n = os.write(fd, view[written:])
+            if n <= 0:
+                raise OSError("short_write")
+            written += n
+        os.fsync(fd)
+    except Exception:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            os.unlink(str(tmp_path))
+        except OSError:
+            pass
+        raise
+    os.close(fd)
+    try:
+        os.replace(str(tmp_path), str(path))
+    except Exception:
+        try:
+            os.unlink(str(tmp_path))
+        except OSError:
+            pass
+        raise
+    dir_fd = os.open(str(parent), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+
+
+def _read_boot_id(path: Path = DEFAULT_BOOT_ID_PATH) -> str:
+    raw = read_regular_capped(path, 64)
+    if raw is not None:
+        text = raw.decode("ascii", errors="ignore").strip().lower()
+        if UUID_RE.match(text):
+            return text
+    return "00000000-0000-0000-0000-000000000000"
+
+
+def _load_cursors(path: Path, boot_id: str) -> tuple[dict[str, Any], bool]:
+    """Load root-only cursor state. Returns (state_dict, cursor_reset_bool)."""
+    raw = read_regular_capped(path, CURSOR_MAX_BYTES)
+    if raw is None:
+        return ({}, True)
+    try:
+        data = json.loads(raw.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return ({}, True)
+    if not isinstance(data, dict):
+        return ({}, True)
+    if data.get("boot_id") != boot_id:
+        # Preserve last_pg_stop and last_pg_stop_at across reboots; reset journal/audit cursors.
+        preserved: dict[str, Any] = {}
+        if data.get("last_pg_stop") in ("graceful", "forced", "unknown"):
+            preserved["last_pg_stop"] = data["last_pg_stop"]
+        raw_stop_at = data.get("last_pg_stop_at")
+        if isinstance(raw_stop_at, str) and UTC_TS_RE.match(raw_stop_at):
+            preserved["last_pg_stop_at"] = raw_stop_at
+        return (preserved, True)
+    return (data, False)
+
+
+def _parse_unix_ts_to_utc(val: str) -> str | None:
+    m = UNIX_TS_RE.match(val)
+    if m is None:
+        return None
+    sec = int(m.group(1))
+    if sec <= 0:
+        return None
+    try:
+        return format_utc(float(sec))
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _audit_log_readable(path: Path) -> bool:
+    """Verify audit log exists as a readable regular file (O_NOFOLLOW, S_ISREG)."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(str(path), flags)
+    except OSError:
+        return False
+    try:
+        st = os.fstat(fd)
+        return stat.S_ISREG(st.st_mode)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def _clamp_unit_props(props: dict[str, str]) -> dict[str, Any]:
+    if props.get("LoadState") == "not-found":
+        return {
+            "active": "not-found",
+            "sub": "dead",
+            "result": "success",
+            "restarts": 0,
+            "last_start_at": None,
+            "last_stop_at": None,
+        }
+    raw_active = props.get("ActiveState", "")
+    active = raw_active if raw_active in VALID_ACTIVE_STATES else "failed"
+    raw_sub = props.get("SubState", "")
+    sub = raw_sub if SUB_STATE_RE.match(raw_sub) else "unknown"
+    raw_res = props.get("Result", "")
+    result = raw_res if raw_res in VALID_UNIT_RESULTS else "other"
+    raw_restarts = props.get("NRestarts", "0")
+    restarts = 0
+    if ASCII_UINT_RE.match(raw_restarts):
+        val = int(raw_restarts)
+        if 0 <= val <= MAX_NRESTARTS:
+            restarts = val
+    return {
+        "active": active,
+        "sub": sub,
+        "result": result,
+        "restarts": restarts,
+        "last_start_at": _parse_unix_ts_to_utc(props.get("ActiveEnterTimestamp", "")),
+        "last_stop_at": _parse_unix_ts_to_utc(props.get("InactiveEnterTimestamp", "")),
+    }
+
+
+def collect_units(
+    runner: CappedRunner,
+) -> tuple[dict[str, dict[str, Any]], str | None, bool]:
+    """Query all listed units in one batched systemctl show --timestamp=unix call.
+
+    Returns (units_dict, pg_invocation_id_or_None, ok_bool).
+    """
+    default_failed = {
+        u: {
+            "active": "failed",
+            "sub": "unknown",
+            "result": "other",
+            "restarts": 0,
+            "last_start_at": None,
+            "last_stop_at": None,
+        }
+        for u in LISTED_UNITS
+    }
+    try:
+        rc, out, _err, capped = runner(
+            [
+                BIN_SYSTEMCTL,
+                "show",
+                "--timestamp=unix",
+                "-p",
+                "Id",
+                "-p",
+                "LoadState",
+                "-p",
+                "ActiveState",
+                "-p",
+                "SubState",
+                "-p",
+                "Result",
+                "-p",
+                "NRestarts",
+                "-p",
+                "ActiveEnterTimestamp",
+                "-p",
+                "InactiveEnterTimestamp",
+                "-p",
+                "InvocationID",
+                *LISTED_UNITS,
+            ],
+            5.0,
+            262144,
+        )
+    except Exception:
+        return (default_failed, None, False)
+    if rc != 0 or capped:
+        return (default_failed, None, False)
+
+    results = {
+        u: {
+            "active": "not-found",
+            "sub": "dead",
+            "result": "success",
+            "restarts": 0,
+            "last_start_at": None,
+            "last_stop_at": None,
+        }
+        for u in LISTED_UNITS
+    }
+    pg_invocation: str | None = None
+    missing_prop = False
+    props: dict[str, str] = {}
+    text = out.decode("utf-8", errors="replace")
+    for line in text.splitlines() + [""]:
+        if not line.strip():
+            uid = props.get("Id", "")
+            if uid in results:
+                if props.get("LoadState") == "loaded":
+                    expected = (
+                        EXPECTED_SERVICE_PROPS
+                        if uid.endswith(".service")
+                        else EXPECTED_UNIT_PROPS
+                    )
+                    if not expected.issubset(props.keys()):
+                        missing_prop = True
+                results[uid] = _clamp_unit_props(props)
+                if uid == "proving-ground.service":
+                    inv = props.get("InvocationID", "").strip().lower()
+                    if INVOCATION_RE.match(inv):
+                        pg_invocation = inv
+            props = {}
+        elif "=" in line:
+            k, v = line.split("=", 1)
+            props[k.strip()] = v.strip()
+    return (results, pg_invocation, not missing_prop)
+
+
+def collect_journal(
+    runner: CappedRunner,
+    *,
+    after_cursor: str | None,
+) -> tuple[
+    dict[str, int],
+    int,
+    bool,
+    list[str],
+    bool,
+    bool,
+    list[tuple[str | None, str, str]],
+    str | None,
+    int,
+    bool,
+]:
+    """Read journald JSON entries since after_cursor (or boot).
+
+    Returns (warn_counts, ip_filter_count, lines_capped, pg_timeout_invs,
+             pg_timeout_no_inv, pg_timeout_no_inv_pending, pg_stop_events,
+             new_cursor, parse_errors, ok_bool).
+    pg_stop_events contains (inv_id_or_None, "succeeded"|"failed", unit_result_str).
+    """
+    warn_counts = {u: 0 for u in LISTED_UNITS}
+    ip_filter_count = 0
+    pg_timeout_invs: list[str] = []
+    pg_timeout_no_inv = False
+    pg_timeout_no_inv_pending = False
+    pg_stop_events: list[tuple[str | None, str, str]] = []
+    parse_errors = 0
+    new_cursor = after_cursor
+
+    cmd = [
+        BIN_JOURNALCTL,
+        "--quiet",
+        "-o",
+        "json",
+        "--no-pager",
+        "--output-fields=__CURSOR,_SYSTEMD_UNIT,_UID,_TRANSPORT,SYSLOG_IDENTIFIER,"
+        "PRIORITY,MESSAGE,_SYSTEMD_INVOCATION_ID,INVOCATION_ID,UNIT,MESSAGE_ID,UNIT_RESULT",
+    ]
+    if after_cursor is not None and CURSOR_RE.match(after_cursor) and not after_cursor.startswith("-"):
+        cmd.append(f"--after-cursor={after_cursor}")
+    else:
+        cmd.append("-b")
+
+    # W8a.1: filter at journald so busy desktop/timer info chatter does not trip lines_capped.
+    # Disjunction groups (+ = OR; different fields within a group = AND; same field = OR):
+    #   1. proving-ground.service (all priorities, incl. info-level timeout warning)
+    #   2. other LISTED_UNITS at PRIORITY 0..4 (warn or worse)
+    #   3. init.scope + _UID=0 + UNIT=proving-ground.service (all priorities, for 7ad2d189/d9b373ed)
+    #   4. init.scope + _UID=0 at PRIORITY 0..5 (bpf-firewall.c warnings without info timer noise)
+    #   5. _TRANSPORT=kernel + SYSLOG_IDENTIFIER=systemd at PRIORITY 0..5 (early-boot /dev/kmsg)
+    other_units = [u for u in LISTED_UNITS if u != "proving-ground.service"]
+    warn_prios = [f"PRIORITY={p}" for p in ("0", "1", "2", "3", "4")]
+    notice_prios = [f"PRIORITY={p}" for p in ("0", "1", "2", "3", "4", "5")]
+    cmd.extend(["_SYSTEMD_UNIT=proving-ground.service"])
+    if other_units:
+        cmd.append("+")
+        cmd.extend(f"_SYSTEMD_UNIT={u}" for u in other_units)
+        cmd.extend(warn_prios)
+    cmd.extend(["+", "_SYSTEMD_UNIT=init.scope", "_UID=0", "UNIT=proving-ground.service"])
+    cmd.extend(["+", "_SYSTEMD_UNIT=init.scope", "_UID=0", *notice_prios])
+    cmd.extend(["+", "_TRANSPORT=kernel", "SYSLOG_IDENTIFIER=systemd", *notice_prios])
+
+    try:
+        rc, out, _err, stdout_capped = runner(cmd, JOURNAL_TIMEOUT_S, JOURNAL_MAX_BYTES)
+    except Exception:
+        return (warn_counts, 0, False, [], False, False, [], new_cursor, 0, False)
+    if rc != 0:
+        return (warn_counts, 0, stdout_capped, [], False, False, [], new_cursor, 0, False)
+
+    lines_capped = stdout_capped
+    raw_lines = out.splitlines()
+    if stdout_capped and raw_lines and not out.endswith(b"\n"):
+        # Drop truncated trailing line so a byte-cap cut does not count as a parse error.
+        raw_lines = raw_lines[:-1]
+    if len(raw_lines) > JOURNAL_MAX_LINES:
+        raw_lines = raw_lines[:JOURNAL_MAX_LINES]
+        lines_capped = True
+
+    for raw_line in raw_lines:
+        if not raw_line.strip():
+            continue
+        try:
+            entry = json.loads(raw_line.decode("utf-8", errors="strict"))
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+            parse_errors += 1
+            continue
+        if not isinstance(entry, dict):
+            parse_errors += 1
+            continue
+
+        cur = entry.get("__CURSOR")
+        if isinstance(cur, str) and CURSOR_RE.match(cur) and not cur.startswith("-"):
+            new_cursor = cur
+
+        unit = entry.get("_SYSTEMD_UNIT")
+        prio = entry.get("PRIORITY")
+        uid = entry.get("_UID")
+        msg = entry.get("MESSAGE")
+
+        if isinstance(unit, str) and unit in warn_counts:
+            prio_str = str(prio) if isinstance(prio, (str, int)) and not isinstance(prio, bool) else ""
+            if prio_str in ("0", "1", "2", "3", "4"):
+                warn_counts[unit] += 1
+
+        is_root_init = (
+            unit == "init.scope"
+            and isinstance(uid, (str, int))
+            and not isinstance(uid, bool)
+            and str(uid) == "0"
+        )
+        is_early_boot_systemd = (
+            entry.get("_TRANSPORT") == "kernel"
+            and entry.get("SYSLOG_IDENTIFIER") == "systemd"
+        )
+
+        # S2 + B4 + R4-N1: anchor ip_filter_unsupported on unforgeable init.scope+_UID=0
+        # or early-boot /dev/kmsg (_TRANSPORT=kernel + SYSLOG_IDENTIFIER=systemd).
+        if (
+            (is_root_init or is_early_boot_systemd)
+            and isinstance(msg, str)
+            and any(p in msg for p in IP_FILTER_UNSUPPORTED_PHRASES)
+        ):
+            ip_filter_count += 1
+
+        # B2: tie PG timeout warnings to _SYSTEMD_INVOCATION_ID.
+        if (
+            unit == "proving-ground.service"
+            and isinstance(msg, str)
+            and msg.startswith(PG_FORCED_STOP_PREFIX)
+        ):
+            raw_inv = entry.get("_SYSTEMD_INVOCATION_ID")
+            if isinstance(raw_inv, str) and INVOCATION_RE.match(raw_inv.lower()):
+                inv_l = raw_inv.lower()
+                if inv_l not in pg_timeout_invs:
+                    pg_timeout_invs.append(inv_l)
+            else:
+                pg_timeout_no_inv = True
+                pg_timeout_no_inv_pending = True
+
+        # B2: ground PG per-invocation result events in unforgeable init.scope + _UID=0 messages.
+        if is_root_init and entry.get("UNIT") == "proving-ground.service":
+            msg_id = entry.get("MESSAGE_ID")
+            raw_ev_inv = entry.get("INVOCATION_ID")
+            ev_inv = (
+                raw_ev_inv.lower()
+                if isinstance(raw_ev_inv, str) and INVOCATION_RE.match(raw_ev_inv.lower())
+                else None
+            )
+            raw_ur = entry.get("UNIT_RESULT")
+            unit_res = raw_ur if isinstance(raw_ur, str) and raw_ur in VALID_UNIT_RESULTS else ""
+            if msg_id == SD_MESSAGE_UNIT_SUCCEEDED:
+                pg_stop_events.append((ev_inv, "succeeded", "success"))
+                pg_timeout_no_inv_pending = False
+            elif msg_id == SD_MESSAGE_UNIT_FAILED:
+                pg_stop_events.append((ev_inv, "failed", unit_res))
+                pg_timeout_no_inv_pending = False
+
+    return (
+        warn_counts,
+        ip_filter_count,
+        lines_capped,
+        pg_timeout_invs,
+        pg_timeout_no_inv,
+        pg_timeout_no_inv_pending,
+        pg_stop_events,
+        new_cursor,
+        parse_errors,
+        True,
+    )
+
+
+def compute_proving_ground(
+    pg_unit: dict[str, Any],
+    pg_invocation: str | None,
+    *,
+    units_ok: bool,
+    journal_clean: bool,
+    pg_timeout_invs: list[str],
+    pg_timeout_no_inv: bool,
+    pg_timeout_no_inv_pending: bool | None = None,
+    pg_stop_events: list[tuple[str | None, str, str]],
+    prev_last_stop: str,
+    prev_stop_at: str | None,
+    prev_stop_inv: str | None,
+    prev_timeout_invs: list[str],
+    fence_path: Path = DEFAULT_FENCE_PATH,
+) -> tuple[dict[str, str], str | None, list[str]]:
+    """Compute proving_ground.last_stop, fence, and updated invocation tracking (W-R19/B2)."""
+    if not units_ok:
+        fence = "unverified"
+    elif pg_unit["active"] in RUNNING_STATES:
+        fence = "unverified"
+        raw = read_regular_capped(fence_path, FENCE_MAX_BYTES)
+        if raw is not None and pg_invocation is not None:
+            try:
+                text = raw.decode("ascii", errors="strict")
+            except UnicodeDecodeError:
+                text = ""
+            if FENCE_FILE_RE.match(text) and text.rstrip("\n") == pg_invocation:
+                fence = "verified"
+    else:
+        fence = "stopped"
+
+    merged_timeout_invs: list[str] = []
+    for inv in list(prev_timeout_invs) + list(pg_timeout_invs):
+        if INVOCATION_RE.match(inv) and inv not in merged_timeout_invs:
+            merged_timeout_invs.append(inv)
+    # W8a.1 item 1 + R1-N1: if an ID-less timeout warning is still pending (no subsequent PG stop
+    # event cleared it) while PG is running and pg_invocation is known, persist pg_invocation.
+    pending_idless = pg_timeout_no_inv if pg_timeout_no_inv_pending is None else pg_timeout_no_inv_pending
+    if (
+        pending_idless
+        and units_ok
+        and pg_unit["active"] in RUNNING_STATES
+        and pg_invocation is not None
+        and INVOCATION_RE.match(pg_invocation)
+        and pg_invocation not in merged_timeout_invs
+    ):
+        merged_timeout_invs.append(pg_invocation)
+    merged_timeout_invs = merged_timeout_invs[-MAX_TIMEOUT_INVOCATIONS:]
+    timeout_set = set(merged_timeout_invs)
+
+    last_stop = prev_last_stop if prev_last_stop in ("graceful", "forced", "unknown") else "unknown"
+    next_stop_inv = prev_stop_inv
+
+    # 1. Process authoritative per-invocation systemd result events (init.scope + _UID=0) in order.
+    if pg_stop_events:
+        for ev_inv, kind, unit_res in pg_stop_events:
+            if (ev_inv is not None and ev_inv in timeout_set) or pg_timeout_no_inv:
+                last_stop = "forced"
+            elif kind == "failed":
+                if unit_res in ("timeout", "signal") or (
+                    ev_inv is not None
+                    and ev_inv == pg_invocation
+                    and pg_unit.get("result") in ("timeout", "signal")
+                ):
+                    last_stop = "forced"
+                else:
+                    last_stop = "unknown"
+            else:
+                # kind == "succeeded" ("Deactivated successfully", result == success)
+                last_stop = "graceful"
+            if ev_inv is not None:
+                next_stop_inv = ev_inv
+        return ({"last_stop": last_stop, "fence": fence}, next_stop_inv, merged_timeout_invs)
+
+    # 2. If a timeout warning arrived while PG is still deactivating, mark forced immediately
+    #    (and timeout_set preserves its invocation ID so the subsequent stop stays forced).
+    if pg_timeout_invs or pg_timeout_no_inv:
+        last_stop = "forced"
+        if pg_timeout_invs:
+            next_stop_inv = pg_timeout_invs[-1]
+        return ({"last_stop": last_stop, "fence": fence}, next_stop_inv, merged_timeout_invs)
+
+    # 3. Fallback to systemctl show properties only when journal read succeeded and was not capped,
+    #    and never re-judge an invocation that was already handled (R4-N2).
+    cur_start_at = pg_unit.get("last_start_at")
+    cur_stop_at = pg_unit.get("last_stop_at")
+    if (
+        units_ok
+        and journal_clean
+        and pg_unit["active"] not in RUNNING_STATES
+        and cur_start_at is not None
+        and cur_stop_at is not None
+    ):
+        if pg_invocation is not None:
+            is_new_stop = pg_invocation != prev_stop_inv
+        else:
+            is_new_stop = cur_stop_at != prev_stop_at
+        if pg_invocation is not None and pg_invocation in timeout_set:
+            last_stop = "forced"
+            next_stop_inv = pg_invocation
+        elif pg_unit.get("result") in ("timeout", "signal"):
+            last_stop = "forced"
+            if pg_invocation is not None:
+                next_stop_inv = pg_invocation
+        elif is_new_stop:
+            if pg_unit.get("result") == "success":
+                last_stop = "graceful"
+            else:
+                last_stop = "unknown"
+            if pg_invocation is not None:
+                next_stop_inv = pg_invocation
+
+    return ({"last_stop": last_stop, "fence": fence}, next_stop_inv, merged_timeout_invs)
+
+
+def _read_selinux_enforcing(path: Path = DEFAULT_SELINUX_ENFORCE) -> bool | None:
+    raw = read_regular_capped(path, ENFORCE_MAX_BYTES)
+    if raw is None:
+        return None
+    val = raw.decode("ascii", errors="ignore").strip()
+    if val == "1":
+        return True
+    if val == "0":
+        return False
+    return None
+
+
+def _empty_avc_counts() -> dict[str, int]:
+    return {"proving_ground": 0, "system_other": 0, "user_session": 0, "other": 0}
+
+
+def _classify_avc_scontext(user: str, selinux_type: str) -> str:
+    if user == "system_u":
+        if selinux_type in PG_SELINUX_TYPES:
+            return "proving_ground"
+        return "system_other"
+    if user == "unconfined_u":
+        return "user_session"
+    return "other"
+
+
+def _ausearch_start_args(prev_cursor: tuple[int, int] | None, cursor_reset: bool) -> list[str]:
+    """Use --start <MM/DD/YY> <HH:MM:SS> (LC_ALL=C %x + TZ=UTC) when cursor exists, else boot."""
+    if cursor_reset or prev_cursor is None:
+        return ["--start", "boot"]
+    try:
+        dt = datetime.datetime.fromtimestamp(prev_cursor[0], datetime.UTC)
+        return ["--start", dt.strftime("%m/%d/%y"), dt.strftime("%H:%M:%S")]
+    except (OverflowError, OSError, ValueError):
+        return ["--start", "boot"]
+
+
+def _extract_avc_counts(state: dict[str, Any], key: str) -> dict[str, int]:
+    base = _empty_avc_counts()
+    raw = state.get(key)
+    if not isinstance(raw, dict):
+        return base
+    for k in base:
+        v = raw.get(k, 0)
+        if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+            base[k] = v
+    return base
+
+
+def _extract_inv_list(state: dict[str, Any], key: str) -> list[str]:
+    raw = state.get(key)
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for item in raw:
+        if isinstance(item, str) and INVOCATION_RE.match(item) and item not in out:
+            out.append(item)
+    return out[-MAX_TIMEOUT_INVOCATIONS:]
+
+
+def collect_selinux_avcs(
+    runner: CappedRunner,
+    *,
+    prev_cursor: tuple[int, int] | None,
+    prev_since_boot: dict[str, int] | None,
+    cursor_reset: bool,
+    enforce_path: Path = DEFAULT_SELINUX_ENFORCE,
+    audit_log_path: Path = DEFAULT_AUDIT_LOG_PATH,
+) -> tuple[dict[str, Any], tuple[int, int] | None, int, bool]:
+    """Collect SELinux enforcing flag and AVC counts (since-last and since-boot)."""
+    enforcing = _read_selinux_enforcing(enforce_path)
+    since_last = _empty_avc_counts()
+    incremental = (not cursor_reset) and (prev_cursor is not None) and (prev_since_boot is not None)
+    since_boot = dict(prev_since_boot) if incremental and prev_since_boot is not None else _empty_avc_counts()
+    parse_errors = 0
+    max_id = prev_cursor
+
+    cmd = [BIN_AUSEARCH, "-m", "avc", "--raw", *_ausearch_start_args(prev_cursor, cursor_reset)]
+    try:
+        rc, out, err, capped = runner(cmd, AUDIT_TIMEOUT_S, AUDIT_MAX_BYTES)
+    except Exception:
+        return (
+            {
+                "enforcing": enforcing,
+                "avc_since_last": since_last,
+                "avc_since_boot": since_boot,
+            },
+            max_id,
+            0,
+            False,
+        )
+
+    # B3: accept rc==1 + empty stdout ONLY if audit.log is a readable regular file AND stderr has <no matches>.
+    if rc != 0:
+        no_matches_ok = (
+            rc == 1
+            and not out.strip()
+            and b"<no matches>" in err.splitlines()
+            and _audit_log_readable(audit_log_path)
+        )
+        if not no_matches_ok:
+            return (
+                {
+                    "enforcing": enforcing,
+                    "avc_since_last": since_last,
+                    "avc_since_boot": since_boot,
+                },
+                max_id,
+                0,
+                False,
+            )
+
+    all_lines = out.splitlines()
+    if capped and all_lines and not out.endswith(b"\n"):
+        all_lines = all_lines[:-1]
+    audit_truncated = capped or (len(all_lines) > AUDIT_MAX_LINES)
+    raw_lines = all_lines[:AUDIT_MAX_LINES]
+    for raw_line in raw_lines:
+        if not raw_line.strip():
+            continue
+        line = raw_line.decode("ascii", errors="replace")
+        m_hdr = AUDIT_AVC_HEADER_RE.match(line)
+        if m_hdr is None:
+            if line.startswith("type=AVC ") or line == "type=AVC":
+                parse_errors += 1
+                since_boot["other"] += 1
+                if cursor_reset or prev_cursor is None:
+                    since_last["other"] += 1
+            continue
+        rec_id = (int(m_hdr.group(1)), int(m_hdr.group(2)))
+        is_new = cursor_reset or prev_cursor is None or rec_id > prev_cursor
+        if incremental and not is_new:
+            continue
+        # Strip quoted spans (name=, path=, comm=, msg=) before matching kernel scontext=.
+        unquoted_body = AUDIT_QUOTED_SPAN_RE.sub('""', m_hdr.group(3))
+        m_sc = AUDIT_SCONTEXT_RE.search(unquoted_body)
+        if m_sc is None:
+            parse_errors += 1
+            bucket = "other"
+        else:
+            bucket = _classify_avc_scontext(m_sc.group(1), m_sc.group(3))
+
+        since_boot[bucket] += 1
+        if is_new:
+            since_last[bucket] += 1
+        if max_id is None or rec_id > max_id:
+            max_id = rec_id
+
+    return (
+        {
+            "enforcing": enforcing,
+            "avc_since_last": since_last,
+            "avc_since_boot": since_boot,
+        },
+        max_id,
+        parse_errors,
+        not audit_truncated,
+    )
+
+
+def collect_auth_failures(
+    runner: CappedRunner,
+    *,
+    prev_cursor: tuple[int, int] | None,
+    cursor_reset: bool,
+    audit_log_path: Path = DEFAULT_AUDIT_LOG_PATH,
+) -> tuple[dict[str, int], tuple[int, int] | None, int, bool]:
+    """Count USER_AUTH res=failed audit records since last run, classified by kernel exe=."""
+    counts = {"sudo": 0, "su": 0, "other": 0}
+    parse_errors = 0
+    max_id = prev_cursor
+
+    cmd = [BIN_AUSEARCH, "-m", "USER_AUTH", "--raw", *_ausearch_start_args(prev_cursor, cursor_reset)]
+    try:
+        rc, out, err, capped = runner(cmd, AUDIT_TIMEOUT_S, AUDIT_MAX_BYTES)
+    except Exception:
+        return (counts, max_id, 0, False)
+
+    if rc != 0:
+        no_matches_ok = (
+            rc == 1
+            and not out.strip()
+            and b"<no matches>" in err.splitlines()
+            and _audit_log_readable(audit_log_path)
+        )
+        if not no_matches_ok:
+            return (counts, max_id, 0, False)
+
+    all_lines = out.splitlines()
+    if capped and all_lines and not out.endswith(b"\n"):
+        all_lines = all_lines[:-1]
+    audit_truncated = capped or (len(all_lines) > AUDIT_MAX_LINES)
+    raw_lines = all_lines[:AUDIT_MAX_LINES]
+    for raw_line in raw_lines:
+        if not raw_line.strip():
+            continue
+        line = raw_line.decode("ascii", errors="replace")
+        m_hdr = AUDIT_USER_AUTH_HEADER_RE.match(line)
+        if m_hdr is None:
+            if line.startswith("type=USER_AUTH ") or line == "type=USER_AUTH":
+                parse_errors += 1
+            continue
+        rec_id = (int(m_hdr.group(1)), int(m_hdr.group(2)))
+        if max_id is None or rec_id > max_id:
+            max_id = rec_id
+        if not (cursor_reset or prev_cursor is None or rec_id > prev_cursor):
+            continue
+        body = m_hdr.group(3)
+        m_msg = AUDIT_MSG_QUOTED_RE.search(body)
+        kv_source = m_msg.group(1) if m_msg is not None else body
+        fields: dict[str, str] = {}
+        for tok in AUDIT_KV_RE.finditer(kv_source):
+            fields[tok.group(1)] = tok.group(2)
+        if "res" not in fields:
+            parse_errors += 1
+            continue
+        if fields.get("res") != "failed":
+            continue
+        raw_exe = fields.get("exe", "")
+        if len(raw_exe) >= 2 and raw_exe[0] == '"' and raw_exe[-1] == '"':
+            exe = raw_exe[1:-1]
+        else:
+            exe = raw_exe
+        if exe == "/usr/bin/sudo":
+            counts["sudo"] += 1
+        elif exe == "/usr/bin/su":
+            counts["su"] += 1
+        else:
+            counts["other"] += 1
+
+    return (counts, max_id, parse_errors, not audit_truncated)
+
+
+def collect_failed_units_count(runner: CappedRunner) -> tuple[int, bool]:
+    try:
+        rc, out, _err, capped = runner(
+            [BIN_SYSTEMCTL, "--failed", "--no-legend", "--no-pager", "--plain"],
+            5.0,
+            262144,
+        )
+    except Exception:
+        return (0, False)
+    if rc != 0 or capped:
+        return (0, False)
+    count = sum(1 for ln in out.splitlines() if ln.strip())
+    return (min(count, MAX_FAILED_UNITS), True)
+
+
+def _extract_audit_cursor(state: dict[str, Any], key: str) -> tuple[int, int] | None:
+    val = state.get(key)
+    if (
+        isinstance(val, list)
+        and len(val) == 2
+        and isinstance(val[0], int)
+        and not isinstance(val[0], bool)
+        and isinstance(val[1], int)
+        and not isinstance(val[1], bool)
+        and val[0] >= 0
+        and val[1] >= 0
+    ):
+        return (val[0], val[1])
+    return None
+
+
+def build_aiserver_status(
+    *,
+    base_dir: Path = DEFAULT_BASE_DIR,
+    state_dir: Path | None = None,
+    fence_path: Path = DEFAULT_FENCE_PATH,
+    enforce_path: Path = DEFAULT_SELINUX_ENFORCE,
+    boot_id_path: Path = DEFAULT_BOOT_ID_PATH,
+    audit_log_path: Path = DEFAULT_AUDIT_LOG_PATH,
+    runner: CappedRunner = _default_capped_runner,
+    now_ts: float | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run all isolated collectors and return (status_dict, new_cursor_state)."""
+    s_dir = (base_dir / "state") if state_dir is None else state_dir
+    now_utc = format_utc(now_ts)
+    boot_id = _read_boot_id(boot_id_path)
+
+    prev_state, cursor_reset = _load_cursors(s_dir / "cursors.json", boot_id)
+    since_at = prev_state.get("last_run_at") if not cursor_reset else None
+    if not (isinstance(since_at, str) and UTC_TS_RE.match(since_at)):
+        since_at = None
+
+    prev_journal_cursor = prev_state.get("journal_cursor") if not cursor_reset else None
+    if not isinstance(prev_journal_cursor, str):
+        prev_journal_cursor = None
+    prev_avc_cursor = _extract_audit_cursor(prev_state, "avc_cursor") if not cursor_reset else None
+    prev_avc_since_boot = (
+        _extract_avc_counts(prev_state, "avc_since_boot") if not cursor_reset else None
+    )
+    prev_auth_cursor = _extract_audit_cursor(prev_state, "auth_cursor") if not cursor_reset else None
+    prev_pg_stop = prev_state.get("last_pg_stop", "unknown")
+    if prev_pg_stop not in ("graceful", "forced", "unknown"):
+        prev_pg_stop = "unknown"
+    prev_pg_stop_at = prev_state.get("last_pg_stop_at")
+    if not (isinstance(prev_pg_stop_at, str) and UTC_TS_RE.match(prev_pg_stop_at)):
+        prev_pg_stop_at = None
+    raw_prev_inv = prev_state.get("last_pg_stop_inv") if not cursor_reset else None
+    prev_pg_stop_inv = (
+        raw_prev_inv if (isinstance(raw_prev_inv, str) and INVOCATION_RE.match(raw_prev_inv)) else None
+    )
+    prev_timeout_invs = (
+        _extract_inv_list(prev_state, "pg_timeout_invocations") if not cursor_reset else []
+    )
+    raw_prev_ipf = prev_state.get("ip_filter_unsupported_since_boot", 0) if not cursor_reset else 0
+    prev_ip_filter_boot = (
+        raw_prev_ipf if (isinstance(raw_prev_ipf, int) and not isinstance(raw_prev_ipf, bool) and raw_prev_ipf >= 0) else 0
+    )
+
+    parse_errors = 0
+    collector_errors = 0
+
+    units, pg_inv, units_ok = collect_units(runner)
+    if not units_ok:
+        collector_errors += 1
+
+    (
+        warn_counts,
+        ip_filter_count,
+        lines_capped,
+        pg_timeout_invs,
+        pg_timeout_no_inv,
+        pg_timeout_no_inv_pending,
+        pg_stop_events,
+        new_j_cursor,
+        j_parse_err,
+        j_ok,
+    ) = collect_journal(runner, after_cursor=prev_journal_cursor)
+    parse_errors += j_parse_err
+    if not j_ok:
+        collector_errors += 1
+
+    pg_info, next_pg_stop_inv, next_timeout_invs = compute_proving_ground(
+        units["proving-ground.service"],
+        pg_inv,
+        units_ok=units_ok,
+        journal_clean=(j_ok and not lines_capped),
+        pg_timeout_invs=pg_timeout_invs,
+        pg_timeout_no_inv=pg_timeout_no_inv,
+        pg_timeout_no_inv_pending=pg_timeout_no_inv_pending,
+        pg_stop_events=pg_stop_events,
+        prev_last_stop=prev_pg_stop,
+        prev_stop_at=prev_pg_stop_at,
+        prev_stop_inv=prev_pg_stop_inv,
+        prev_timeout_invs=prev_timeout_invs,
+        fence_path=fence_path,
+    )
+
+    selinux_info, new_avc_cursor, avc_parse_err, avc_ok = collect_selinux_avcs(
+        runner,
+        prev_cursor=prev_avc_cursor,
+        prev_since_boot=prev_avc_since_boot,
+        cursor_reset=cursor_reset,
+        enforce_path=enforce_path,
+        audit_log_path=audit_log_path,
+    )
+    parse_errors += avc_parse_err
+    if not avc_ok:
+        collector_errors += 1
+
+    auth_counts, new_auth_cursor, auth_parse_err, auth_ok = collect_auth_failures(
+        runner,
+        prev_cursor=prev_auth_cursor,
+        cursor_reset=cursor_reset,
+        audit_log_path=audit_log_path,
+    )
+    parse_errors += auth_parse_err
+    if not auth_ok:
+        collector_errors += 1
+
+    failed_count, failed_ok = collect_failed_units_count(runner)
+    if not failed_ok:
+        collector_errors += 1
+
+    health_status = "ok" if (parse_errors == 0 and collector_errors == 0) else "degraded"
+
+    ip_filter_since_boot = prev_ip_filter_boot + ip_filter_count
+    status = {
+        "schema_version": 1,
+        "generated_at": now_utc,
+        "boot_id": boot_id,
+        "window": {
+            "since_at": since_at,
+            "cursor_reset": cursor_reset,
+        },
+        "units": units,
+        "proving_ground": pg_info,
+        "selinux": selinux_info,
+        "journal": {
+            "warn_or_worse_since_last": warn_counts,
+            "ip_filter_unsupported_since_last": ip_filter_count,
+            "ip_filter_unsupported_since_boot": ip_filter_since_boot,
+            "lines_capped": lines_capped,
+        },
+        "system": {
+            "failed_units_count": failed_count,
+            "auth_failures_since_last": auth_counts,
+        },
+        "collector_health": {
+            "status": health_status,
+            "parse_errors": parse_errors,
+            "collector_errors": collector_errors,
+        },
+    }
+
+    pg_u = units["proving-ground.service"]
+    next_pg_stop_at = (
+        pg_u["last_stop_at"]
+        if (units_ok and pg_u["last_start_at"] is not None and pg_u["last_stop_at"] is not None)
+        else prev_pg_stop_at
+    )
+    new_state: dict[str, Any] = {
+        "boot_id": boot_id,
+        "last_run_at": now_utc,
+        "journal_cursor": new_j_cursor,
+        "avc_cursor": list(new_avc_cursor) if new_avc_cursor is not None else None,
+        "avc_since_boot": selinux_info["avc_since_boot"],
+        "ip_filter_unsupported_since_boot": ip_filter_since_boot,
+        "auth_cursor": list(new_auth_cursor) if new_auth_cursor is not None else None,
+        "last_pg_stop": pg_info["last_stop"],
+        "last_pg_stop_at": next_pg_stop_at,
+        "last_pg_stop_inv": next_pg_stop_inv,
+        "pg_timeout_invocations": next_timeout_invs,
+    }
+    return (status, new_state)
+
+
+def run_once(
+    *,
+    base_dir: Path = DEFAULT_BASE_DIR,
+    state_dir: Path | None = None,
+    fence_path: Path = DEFAULT_FENCE_PATH,
+    enforce_path: Path = DEFAULT_SELINUX_ENFORCE,
+    boot_id_path: Path = DEFAULT_BOOT_ID_PATH,
+    audit_log_path: Path = DEFAULT_AUDIT_LOG_PATH,
+    runner: CappedRunner = _default_capped_runner,
+    now_ts: float | None = None,
+) -> int:
+    s_dir = (base_dir / "state") if state_dir is None else state_dir
+    status, new_state = build_aiserver_status(
+        base_dir=base_dir,
+        state_dir=s_dir,
+        fence_path=fence_path,
+        enforce_path=enforce_path,
+        boot_id_path=boot_id_path,
+        audit_log_path=audit_log_path,
+        runner=runner,
+        now_ts=now_ts,
+    )
+    payload = (json.dumps(status, separators=(",", ":"), sort_keys=False) + "\n").encode("ascii")
+    if len(payload) > STATUS_MAX_BYTES:
+        sys.stderr.write("ALERT: status_oversize\n")
+        return 1
+
+    atomic_write_bytes(base_dir / "status.json", payload, mode=0o644)
+    cursor_bytes = (json.dumps(new_state, separators=(",", ":"), sort_keys=True) + "\n").encode(
+        "ascii"
+    )
+    if len(cursor_bytes) <= CURSOR_MAX_BYTES:
+        atomic_write_bytes(s_dir / "cursors.json", cursor_bytes, mode=0o600)
+    return 0
+
+
+def main() -> int:
+    if len(sys.argv) > 1:
+        sys.stderr.write("ALERT: invalid_args\n")
+        return 64
+    return run_once()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+

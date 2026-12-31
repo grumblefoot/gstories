@@ -553,6 +553,22 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
     SPEC v0.10 before S1. Ask each consumer to re-check its spec after a contract changes, before any
     build.
   - **`agy-goldfish`:** `--effort` conflicts with the default model; leave it out.
+- **Third batch (12-30, the Proving Ground):**
+  - **Test a fence from inside, against a target the host can reach.** systemd silently ignores
+    `IPAddressDeny=` in user units; only a probe from the guest showed it. A blocked probe proves
+    the fence only if the host itself reaches that target (the tailnet DNS did; the LAN probes didn't).
+  - **Check a reviewer's claim against the local source before acting on it.** Gemini's "allow-list
+    flips the default to deny" was wrong per `man systemd.resource-control` on aiserver; reading
+    the man page took a minute and kept the fence as designed.
+  - **Make the root route short.** `osmonadmin` can't read `/home/osmon`, and the console can't
+    paste. Stage the files in `/tmp` with a small wrapper that copies them into `/root/run` and
+    hashes the copies (not `/tmp`). Then the owner types two short lines and checks one hash.
+  - **A new group reaches only processes started after a fresh login.** After `apply`, the IDE's
+    shell still lacked `gs-proving` until restarted (`sg` was the stopgap). Say this in the step.
+  - **A small follow-up that leaves installed files untouched needs only a royal diff check,** when
+    the last reviewer says so: the owner's hash check of the installed files still holds.
+  - **Look at the audit log, not only the unit's journal.** The SELinux denials came from a `passt`
+    run outside the unit, which nothing else would have shown.
 
 #### Working with the owner
 - Plain language first; one question where the answer changes what happens, with a recommendation.
@@ -564,6 +580,9 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
 - *(12-29)* "Approved" to write and review is not a go to build: stop at the go that was promised.
 - *(12-30)* Before anything leaves the house (the first push), scan the whole history: secrets, real
   addresses, emails, names. Say what goes with it (every commit carries the owner's email as author).
+- *(12-30)* Visibility before progress: agents can't read aiserver's journal or audit log, so the
+  owner made a numbers-only log status (W8a) a gate before any rehearsal, and chose to expand an existing
+  cell (the watcher) rather than start a new one.
 
 ## 7. Open questions for the owner
 

@@ -619,6 +619,113 @@ def test_collect_units_batched_systemctl_show(monkeypatch: pytest.MonkeyPatch) -
     assert units["spm-postgres"] == {"active": "active", "sub": "running", "restarts": 1}
 
 
+def test_discover_llm_chat_unit_contract_v1_0_rules(tmp_path: Path) -> None:
+    """W1.2: Contract v1.0 §1.3 llm-chat@* discovery (B1 wants-dir, S1 fail-closed, S2 edge cases)."""
+    wants_dir = tmp_path / "multi-user.target.wants"
+    wants_dir.mkdir()
+
+    def r_empty_show(cmd, **kwargs):
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    # 1. Multiple running instances: active beats activating; tie-break lexicographically; deactivating accepted.
+    def r_multi_active(cmd, **kwargs):
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout=(
+                "Id=llm-chat@alpha.service\nActiveState=activating\n\n"
+                "Id=llm-chat@zeta.service\nActiveState=active\n"
+            ),
+            stderr="",
+        )
+
+    assert status_mod._discover_llm_chat_unit(r_multi_active, wants_dir=wants_dir) == "llm-chat@zeta.service"
+
+    def r_tie_activating(cmd, **kwargs):
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout=(
+                "Id=llm-chat@beta.service\nActiveState=activating\n\n"
+                "Id=llm-chat@alpha.service\nActiveState=reloading\n"
+            ),
+            stderr="",
+        )
+
+    assert status_mod._discover_llm_chat_unit(r_tie_activating, wants_dir=wants_dir) == "llm-chat@alpha.service"
+
+    def r_deactivating(cmd, **kwargs):
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout="Id=llm-chat@stopping.service\nActiveState=deactivating\n",
+            stderr="",
+        )
+
+    assert status_mod._discover_llm_chat_unit(r_deactivating, wants_dir=wants_dir) == "llm-chat@stopping.service"
+
+    # 2. Failed instance (not in running set) falls through to single enabled symlink in wants_dir.
+    #    Template symlink, non-symlink file, and regex-failing symlink are ignored.
+    (wants_dir / "llm-chat@.service").symlink_to("/etc/systemd/system/llm-chat@.service")
+    (wants_dir / "llm-chat@bad:name.service").symlink_to("/etc/systemd/system/llm-chat@.service")
+    (wants_dir / "llm-chat@regular.service").write_text("not a symlink", encoding="ascii")
+    assert status_mod._discover_llm_chat_unit(r_empty_show, wants_dir=wants_dir) is None
+
+    (wants_dir / "llm-chat@other.service").symlink_to("/etc/systemd/system/llm-chat@.service")
+
+    def r_failed_loaded(cmd, **kwargs):
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout="Id=llm-chat@other.service\nActiveState=failed\n",
+            stderr="",
+        )
+
+    assert status_mod._discover_llm_chat_unit(r_failed_loaded, wants_dir=wants_dir) == "llm-chat@other.service"
+
+    # 3. S1: if the running query fails (non-zero, timeout, or exception), return None even with 1 enabled symlink!
+    def r_show_nonzero(cmd, **kwargs):
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="dbus error")
+
+    def r_show_timeout(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, 5.0)
+
+    def r_show_oserror(cmd, **kwargs):
+        raise OSError("boom")
+
+    assert status_mod._discover_llm_chat_unit(r_show_nonzero, wants_dir=wants_dir) is None
+    assert status_mod._discover_llm_chat_unit(r_show_timeout, wants_dir=wants_dir) is None
+    assert status_mod._discover_llm_chat_unit(r_show_oserror, wants_dir=wants_dir) is None
+
+    # 4. Missing wants_dir -> None (never guesses hauhau).
+    assert status_mod._discover_llm_chat_unit(r_empty_show, wants_dir=tmp_path / "nonexistent") is None
+
+    # 5. collect_units end-to-end with 1 enabled instance that is failed -> reports failed state!
+    def r_collect_enabled_failed(cmd, **kwargs):
+        if "llm-chat@*.service" in cmd:
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="Id=llm-chat@other.service\nActiveState=failed\n", stderr=""
+            )
+        if "llm-chat@other.service" in cmd:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout="LoadState=loaded\nActiveState=failed\nSubState=failed\nNRestarts=3\n",
+                stderr="",
+            )
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    units_failed = status_mod.collect_units(r_collect_enabled_failed, wants_dir=wants_dir)
+    assert units_failed["llm-chat"] == {"active": "failed", "sub": "failed", "restarts": 3}
+
+    # 6. Two enabled symlinks -> ambiguous -> None -> collect_units reports not-found (never guesses hauhau).
+    (wants_dir / "llm-chat@second.service").symlink_to("/etc/systemd/system/llm-chat@.service")
+    assert status_mod._discover_llm_chat_unit(r_empty_show, wants_dir=wants_dir) is None
+
+    units_none = status_mod.collect_units(r_empty_show, wants_dir=wants_dir)
+    assert units_none["llm-chat"] == {"active": "not-found", "sub": "dead", "restarts": 0}
+
+
 # --- 5. Full status.json v1 schema, isolation (S1), stale cleanup (N5), hash allowlist (N4) -----
 
 
@@ -682,10 +789,7 @@ def test_build_status_full_schema_size_and_front_closed(tmp_path: Path) -> None:
             )
         if cmd[0] == "/usr/bin/journalctl":
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-        if cmd[0] == "/usr/bin/chronyc":
-            return subprocess.CompletedProcess(
-                cmd, 0, stdout="12345678,ntp.example,2,1798620000,0.001234,0,0,0,0,0,0,0,0,Normal\n", stderr=""
-            )
+        assert not cmd[0].endswith("chronyc"), "W1.3: gsmon-status must never execute chronyc"
         if cmd[0] == "/usr/bin/tailscale":
             return subprocess.CompletedProcess(
                 cmd,
@@ -766,12 +870,70 @@ def test_collector_isolation_survives_single_failure(tmp_path: Path, monkeypatch
         running_path=tmp_path / "missing.running",
         front_closed_path=tmp_path / "missing.closed",
         runner=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr=""),
+        adjtimex_reader=lambda: (-1, 0, 0, 0),
         now_ts=1798620000.0,
         retry_delay_s=0.0,
     )
     assert st["gpus"] == []
     assert st["drops"]["egress_rules_active"] is False
     assert st["time_sync"] == {"synced": False, "offset_ms": None}
+
+
+def test_w13_adjtimex_time_sync_and_no_chronyc() -> None:
+    """W1.3 / W1-PG-1: time_sync uses read-only adjtimex(2), never chronyc."""
+    assert not hasattr(status_mod, "BIN_CHRONYC")
+
+    # Synced, microsecond mode, esterror=11201 us -> 11 ms.
+    assert status_mod.collect_time_sync(lambda: (0, 0, 0, 11201)) == {
+        "synced": True,
+        "offset_ms": 11,
+    }
+    # Synced, microsecond mode, large negative offset (-2_500_000 us) > esterror -> 2500 ms.
+    assert status_mod.collect_time_sync(lambda: (0, 0, -2_500_000, 5000)) == {
+        "synced": True,
+        "offset_ms": 2500,
+    }
+    # Synced, STA_NANO mode: offset in ns (4_000_000 ns = 4000 us = 4 ms), esterror in us (1500 us).
+    assert status_mod.collect_time_sync(
+        lambda: (0, status_mod.TIMEX_STA_NANO, -4_000_000, 1500)
+    ) == {"synced": True, "offset_ms": 4}
+    # Clamped at MAX_OFFSET_MS.
+    assert status_mod.collect_time_sync(lambda: (0, 0, 0, 999_999_999_999)) == {
+        "synced": True,
+        "offset_ms": status_mod.MAX_OFFSET_MS,
+    }
+    # Unsynced via TIME_ERROR (ret=5) or STA_UNSYNC flag.
+    assert status_mod.collect_time_sync(lambda: (status_mod.TIMEX_TIME_ERROR, 0, 0, 1000)) == {
+        "synced": False,
+        "offset_ms": None,
+    }
+    assert status_mod.collect_time_sync(
+        lambda: (0, status_mod.TIMEX_STA_UNSYNC, 0, 1000)
+    ) == {"synced": False, "offset_ms": None}
+    # Syscall error or exception fails closed.
+    assert status_mod.collect_time_sync(lambda: (-1, 0, 0, 0)) == {
+        "synced": False,
+        "offset_ms": None,
+    }
+    assert status_mod.collect_time_sync(lambda: (_ for _ in ()).throw(OSError("boom"))) == {
+        "synced": False,
+        "offset_ms": None,
+    }
+    # Live read-only kernel adjtimex(2) call works without root and matches contract v1.0 shape.
+    live = status_mod.collect_time_sync()
+    assert set(live.keys()) == {"synced", "offset_ms"}
+    assert isinstance(live["synced"], bool)
+    assert live["offset_ms"] is None or (
+        isinstance(live["offset_ms"], int) and not isinstance(live["offset_ms"], bool)
+    )
+
+
+def test_w13_build_sh_starts_service_without_restart() -> None:
+    """W1.3 / W1-PG-2: w1_build.sh apply uses systemctl start (not restart) after enable --now."""
+    script = (W1_DIR / "w1_build.sh").read_text(encoding="utf-8")
+    assert "systemctl enable --now gsmon-status.timer" in script
+    assert "systemctl start gsmon-status.service" in script
+    assert "systemctl restart gsmon-status.service" not in script
 
 
 def test_malformed_last_run_fails_closed(tmp_path: Path) -> None:
