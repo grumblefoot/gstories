@@ -700,10 +700,12 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
     - `boot_id`: UUID from `/proc/sys/kernel/random/boot_id`
     - `window`: `{ "since_at": <UTC|null>, "cursor_reset": <bool> }` (`cursor_reset == true` on
       first run, reboot, or corrupt cursor file).
-    - `units`: object keyed by fixed, root-owned unit list (`proving-ground.service`,
+    - `units`: object keyed by fixed, root-owned system unit list (`proving-ground.service`,
       `gs-watch-pull.service`, `gs-watch-pull.timer`, `gs-watch-liveness.service`,
-      `gs-watch-liveness.timer`, `gufo-flash.service`, `gs-aiserver-status.timer`), each
-      `{ "active": <enum>, "sub": <enum>, "result": <enum>, "restarts": <int>,
+      `gs-watch-liveness.timer`, `gs-aiserver-status.timer`; `gufo-flash.service` is excluded
+      because it is `osmon`'s on-demand user unit rather than a system unit, so `osmon` can
+      inspect it directly without a hardened root service querying an unprivileged user D-Bus),
+      each `{ "active": <enum>, "sub": <enum>, "result": <enum>, "restarts": <int>,
       "last_start_at": <UTC|null>, "last_stop_at": <UTC|null> }` (strictly clamped enums,
       `0 <= restarts <= 4294967295`; timestamps from `systemctl show --timestamp=unix`
       `ActiveEnterTimestamp` / `InactiveEnterTimestamp`).
@@ -717,8 +719,12 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
         `proving-ground-run: warning: graceful powerdown timed out`). `"forced"` if that
         invocation logged a timeout warning or failed with `timeout`/`signal`; `"graceful"` if it
         deactivated cleanly (`result == "success"`) with no timeout warning for that invocation;
-        else `"unknown"`. Persisted with `pg_timeout_invocations` in root-only `state/cursors.json`
-        across runs (survives split-window runs, unit unload, and reboot).
+        else `"unknown"`. When no journal stop event appears in the window, falls back to
+        `systemctl show` properties only when the journal read succeeded and was not capped
+        (never re-judging an already-handled invocation), while an ID-less timeout warning treats
+        any stop in that window as `"forced"` and records the running `InvocationID` in
+        `pg_timeout_invocations` if known. Persisted with `pg_timeout_invocations` in root-only
+        `state/cursors.json` across runs (survives split-window runs, unit unload, and reboot).
       - `fence`: when `proving-ground.service` `active ∈ {"active", "activating", "reloading",
         "deactivating"}`, reads `/var/lib/proving-ground/fence.invocation` (`O_RDONLY | O_NOFOLLOW
         | O_NONBLOCK | O_CLOEXEC`, `S_ISREG`, max `64` bytes, matching `^[0-9a-f]{32}\n?\Z` after
@@ -741,16 +747,21 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       "ip_filter_unsupported_since_last": <int>, "ip_filter_unsupported_since_boot": <int>,
       "lines_capped": <bool> }`. Read via
       `/usr/bin/journalctl --quiet -o json --output-fields=__CURSOR,_SYSTEMD_UNIT,_UID,_TRANSPORT,SYSLOG_IDENTIFIER,PRIORITY,MESSAGE,_SYSTEMD_INVOCATION_ID,INVOCATION_ID,UNIT,MESSAGE_ID,UNIT_RESULT`
-      (with `--after-cursor=<cursor>` when valid, else `-b`), capped at `10000` lines, `4 MiB`
-      stdout, and `15 s` timeout per run. Counts per listed unit where `_SYSTEMD_UNIT == <unit>`
-      and `PRIORITY ∈ {"0","1","2","3","4"}`; counts `ip_filter_unsupported_since_last` (and
-      accumulates `ip_filter_unsupported_since_boot` in `state/cursors.json`, since systemd emits
-      the BPF/cgroup firewall warning only once per boot) strictly when (`_SYSTEMD_UNIT ==
-      "init.scope"` **AND** `_UID == "0"`) **OR** (`_TRANSPORT == "kernel"` **AND**
-      `SYSLOG_IDENTIFIER == "systemd"`, covering early-boot `/dev/kmsg`) and `MESSAGE` contains a
-      systemd `bpf-firewall.c` unsupported phrase (`"unit configures an IP firewall"`,
-      `"BPF firewalling not supported"`, or `"does not support BPF/cgroup"`; never matching
-      unprivileged `SYSLOG_IDENTIFIER` or `comm=`; S2).
+      (with `--after-cursor=<cursor>` when valid, else `-b`), filtered in journald via `+`
+      disjunctions to only what W8a needs: (1) `_SYSTEMD_UNIT=proving-ground.service` (all
+      priorities), (2) the remaining listed units at `PRIORITY=0..4`, (3) `_SYSTEMD_UNIT=init.scope`
+      + `_UID=0` + `UNIT=proving-ground.service` (all priorities), (4) `_SYSTEMD_UNIT=init.scope`
+      + `_UID=0` at `PRIORITY=0..5`, and (5) `_TRANSPORT=kernel` + `SYSLOG_IDENTIFIER=systemd` at
+      `PRIORITY=0..5`. Capped at `10000` lines, `4 MiB` stdout, and `15 s` timeout per run. Counts
+      per listed unit where `_SYSTEMD_UNIT == <unit>` and `PRIORITY ∈ {"0","1","2","3","4"}`;
+      counts `ip_filter_unsupported_since_last` (and accumulates `ip_filter_unsupported_since_boot`
+      in `state/cursors.json`, since systemd emits the BPF/cgroup firewall warning only once per
+      boot) strictly when (`_SYSTEMD_UNIT == "init.scope"` **AND** `_UID == "0"`) **OR**
+      (`_TRANSPORT == "kernel"` **AND** `SYSLOG_IDENTIFIER == "systemd"`, covering early-boot
+      `/dev/kmsg`) and `MESSAGE` contains a systemd `bpf-firewall.c` unsupported phrase
+      (`"unit configures an IP firewall"`, `"BPF firewalling not supported"`, or
+      `"does not support BPF/cgroup"`; never matching unprivileged `SYSLOG_IDENTIFIER` or
+      `comm=`; S2).
     - `system`: `{ "failed_units_count": <int>, "auth_failures_since_last": { "sudo": <int>,
       "su": <int>, "other": <int> } }`. `failed_units_count` counts lines from
       `systemctl --failed --no-legend --no-pager --plain`; `auth_failures_since_last` counts

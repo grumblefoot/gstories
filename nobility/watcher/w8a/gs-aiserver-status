@@ -54,13 +54,15 @@ BIN_SYSTEMCTL = "/usr/bin/systemctl"
 BIN_JOURNALCTL = "/usr/bin/journalctl"
 BIN_AUSEARCH = "/usr/sbin/ausearch"
 
+# Fixed, root-owned system unit list. gufo-flash.service is intentionally excluded:
+# it is osmon's on-demand user unit (queryable directly by osmon via systemctl --user;
+# querying osmon's user D-Bus from a hardened root service would cross a reverse trust boundary).
 LISTED_UNITS: tuple[str, ...] = (
     "proving-ground.service",
     "gs-watch-pull.service",
     "gs-watch-pull.timer",
     "gs-watch-liveness.service",
     "gs-watch-liveness.timer",
-    "gufo-flash.service",
     "gs-aiserver-status.timer",
 )
 
@@ -550,6 +552,25 @@ def collect_journal(
     else:
         cmd.append("-b")
 
+    # W8a.1: filter at journald so busy desktop/timer info chatter does not trip lines_capped.
+    # Disjunction groups (+ = OR; different fields within a group = AND; same field = OR):
+    #   1. proving-ground.service (all priorities, incl. info-level timeout warning)
+    #   2. other LISTED_UNITS at PRIORITY 0..4 (warn or worse)
+    #   3. init.scope + _UID=0 + UNIT=proving-ground.service (all priorities, for 7ad2d189/d9b373ed)
+    #   4. init.scope + _UID=0 at PRIORITY 0..5 (bpf-firewall.c warnings without info timer noise)
+    #   5. _TRANSPORT=kernel + SYSLOG_IDENTIFIER=systemd at PRIORITY 0..5 (early-boot /dev/kmsg)
+    other_units = [u for u in LISTED_UNITS if u != "proving-ground.service"]
+    warn_prios = [f"PRIORITY={p}" for p in ("0", "1", "2", "3", "4")]
+    notice_prios = [f"PRIORITY={p}" for p in ("0", "1", "2", "3", "4", "5")]
+    cmd.extend(["_SYSTEMD_UNIT=proving-ground.service"])
+    if other_units:
+        cmd.append("+")
+        cmd.extend(f"_SYSTEMD_UNIT={u}" for u in other_units)
+        cmd.extend(warn_prios)
+    cmd.extend(["+", "_SYSTEMD_UNIT=init.scope", "_UID=0", "UNIT=proving-ground.service"])
+    cmd.extend(["+", "_SYSTEMD_UNIT=init.scope", "_UID=0", *notice_prios])
+    cmd.extend(["+", "_TRANSPORT=kernel", "SYSLOG_IDENTIFIER=systemd", *notice_prios])
+
     try:
         rc, out, _err, stdout_capped = runner(cmd, JOURNAL_TIMEOUT_S, JOURNAL_MAX_BYTES)
     except Exception:
@@ -690,6 +711,17 @@ def compute_proving_ground(
     for inv in list(prev_timeout_invs) + list(pg_timeout_invs):
         if INVOCATION_RE.match(inv) and inv not in merged_timeout_invs:
             merged_timeout_invs.append(inv)
+    # W8a.1 item 1: if an ID-less timeout warning arrives while PG is running and pg_invocation
+    # is known, persist pg_invocation so a stop landing in the next window stays forced.
+    if (
+        pg_timeout_no_inv
+        and units_ok
+        and pg_unit["active"] in RUNNING_STATES
+        and pg_invocation is not None
+        and INVOCATION_RE.match(pg_invocation)
+        and pg_invocation not in merged_timeout_invs
+    ):
+        merged_timeout_invs.append(pg_invocation)
     merged_timeout_invs = merged_timeout_invs[-MAX_TIMEOUT_INVOCATIONS:]
     timeout_set = set(merged_timeout_invs)
 

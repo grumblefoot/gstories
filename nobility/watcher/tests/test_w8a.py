@@ -260,7 +260,7 @@ def test_hostile_journal_and_audit_fixtures_no_spoof_no_echo(tmp_path: Path) -> 
         json.dumps(
             {
                 "__CURSOR": "s=1;i=13",
-                "_SYSTEMD_UNIT": "gufo-flash.service",
+                "_SYSTEMD_UNIT": "gs-watch-liveness.service",
                 "_UID": "0",
                 "PRIORITY": "4",
                 "MESSAGE": "proving-ground-run: warning: graceful powerdown timed out after 80s",
@@ -339,11 +339,12 @@ def test_hostile_journal_and_audit_fixtures_no_spoof_no_echo(tmp_path: Path) -> 
     assert "fake_sudo" not in raw_text
 
     doc = json.loads(raw_text)
+    assert "gufo-flash.service" not in doc["units"]
     assert doc["proving_ground"]["last_stop"] == "forced"
     assert doc["journal"]["ip_filter_unsupported_since_last"] == 1
     assert doc["journal"]["ip_filter_unsupported_since_boot"] == 1
     assert doc["journal"]["warn_or_worse_since_last"]["proving-ground.service"] == 1
-    assert doc["journal"]["warn_or_worse_since_last"]["gufo-flash.service"] == 1
+    assert doc["journal"]["warn_or_worse_since_last"]["gs-watch-liveness.service"] == 1
     assert doc["journal"]["warn_or_worse_since_last"]["gs-watch-pull.service"] == 1
     assert doc["selinux"]["avc_since_last"] == {
         "proving_ground": 1,
@@ -977,4 +978,206 @@ def test_r4_early_boot_kmsg_ip_filter_persistence_reboot_and_unit_result_timeout
         fence_path=env["fence_path"],
     )
     assert pg_capped["last_stop"] == "forced"
+
+
+def test_w8a1_idless_warning_persistence_and_handled_unknown_stays_unknown(tmp_path: Path) -> None:
+    """W8a.1 items 1 & 2: ID-less timeout warning persists via running pg_invocation across runs,
+    ID-less warning + succeeded yields forced, and handled unknown stays unknown on Result=success."""
+    env = _setup_env(tmp_path)
+    inv_id = "aaaa9999aaaa9999aaaa9999aaaa9999"
+
+    # Item 2a: ID-less warning + succeeded event in same window -> forced.
+    pg_same, _, _ = w8a_mod.compute_proving_ground(
+        {
+            "active": "inactive",
+            "result": "success",
+            "last_start_at": "2026-12-30T12:00:00Z",
+            "last_stop_at": "2026-12-30T12:05:00Z",
+        },
+        inv_id,
+        units_ok=True,
+        journal_clean=True,
+        pg_timeout_invs=[],
+        pg_timeout_no_inv=True,
+        pg_stop_events=[(inv_id, "succeeded", "success")],
+        prev_last_stop="graceful",
+        prev_stop_at=None,
+        prev_stop_inv=None,
+        prev_timeout_invs=[],
+        fence_path=env["fence_path"],
+    )
+    assert pg_same["last_stop"] == "forced"
+
+    # Item 1: ID-less warning arrives while unit is deactivating with known pg_invocation ->
+    # pg_invocation is added to merged_timeout_invs so next run's succeeded event stays forced.
+    pg_mid, stop_inv_mid, timeout_invs_mid = w8a_mod.compute_proving_ground(
+        {
+            "active": "deactivating",
+            "result": "success",
+            "last_start_at": "2026-12-30T12:00:00Z",
+            "last_stop_at": None,
+        },
+        inv_id,
+        units_ok=True,
+        journal_clean=True,
+        pg_timeout_invs=[],
+        pg_timeout_no_inv=True,
+        pg_stop_events=[],
+        prev_last_stop="graceful",
+        prev_stop_at=None,
+        prev_stop_inv=None,
+        prev_timeout_invs=[],
+        fence_path=env["fence_path"],
+    )
+    assert pg_mid["last_stop"] == "forced"
+    assert inv_id in timeout_invs_mid
+
+    pg_next, _, _ = w8a_mod.compute_proving_ground(
+        {
+            "active": "inactive",
+            "result": "success",
+            "last_start_at": "2026-12-30T12:00:00Z",
+            "last_stop_at": "2026-12-30T12:05:00Z",
+        },
+        inv_id,
+        units_ok=True,
+        journal_clean=True,
+        pg_timeout_invs=[],
+        pg_timeout_no_inv=False,
+        pg_stop_events=[(inv_id, "succeeded", "success")],
+        prev_last_stop=pg_mid["last_stop"],
+        prev_stop_at=None,
+        prev_stop_inv=stop_inv_mid,
+        prev_timeout_invs=timeout_invs_mid,
+        fence_path=env["fence_path"],
+    )
+    assert pg_next["last_stop"] == "forced"
+
+    # Item 2b: a handled unknown invocation stays unknown even if Result later reads success.
+    inv_u = "bbbb8888bbbb8888bbbb8888bbbb8888"
+    pg_unk, _, _ = w8a_mod.compute_proving_ground(
+        {
+            "active": "inactive",
+            "result": "success",
+            "last_start_at": "2026-12-30T12:00:00Z",
+            "last_stop_at": "2026-12-30T12:05:00Z",
+        },
+        inv_u,
+        units_ok=True,
+        journal_clean=True,
+        pg_timeout_invs=[],
+        pg_timeout_no_inv=False,
+        pg_stop_events=[],
+        prev_last_stop="unknown",
+        prev_stop_at="2026-12-30T12:05:00Z",
+        prev_stop_inv=inv_u,
+        prev_timeout_invs=[],
+        fence_path=env["fence_path"],
+    )
+    assert pg_unk["last_stop"] == "unknown"
+
+
+def _eval_journalctl_filter(cmd: list[str], entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Simulate journald's exact match algebra on positional args (+ = OR, diff fields = AND, same field = OR)."""
+    match_tokens: list[str] = []
+    for tok in cmd[1:]:
+        if tok == "+" or ("=" in tok and not tok.startswith("-")):
+            match_tokens.append(tok)
+    if not match_tokens:
+        return entries
+    groups: list[dict[str, set[str]]] = [{}]
+    for tok in match_tokens:
+        if tok == "+":
+            groups.append({})
+        else:
+            k, v = tok.split("=", 1)
+            groups[-1].setdefault(k, set()).add(v)
+    out: list[dict[str, Any]] = []
+    for entry in entries:
+        for grp in groups:
+            if grp and all(str(entry.get(k, "")) in vals for k, vals in grp.items()):
+                out.append(entry)
+                break
+    return out
+
+
+def test_w8a1_busy_journal_filtered_not_capped(tmp_path: Path) -> None:
+    """W8a.1 item 4: busy host with 25,000 unrelated journal entries yields lines_capped=False
+    while preserving all W8a signals via journald's + match filters."""
+    env = _setup_env(tmp_path)
+    inv_pg = "cccc7777cccc7777cccc7777cccc7777"
+
+    # Build 25,000 unrelated entries (desktop/kernel/init.scope info timer noise) that would
+    # exceed JOURNAL_MAX_LINES (10,000) if unfiltered, plus 4 W8a-relevant entries at the end.
+    busy_entries: list[dict[str, Any]] = [
+        {
+            "__CURSOR": f"s=busy;i={i}",
+            "_SYSTEMD_UNIT": "init.scope" if i % 2 == 0 else "user@1000.service",
+            "_UID": "0" if i % 2 == 0 else "1000",
+            "UNIT": "gs-aiserver-status.service" if i % 2 == 0 else "",
+            "PRIORITY": "6",
+            "MESSAGE": "Finished routine noise",
+        }
+        for i in range(25000)
+    ]
+    busy_entries.extend(
+        [
+            {
+                "__CURSOR": "s=busy;i=25001",
+                "_SYSTEMD_UNIT": "proving-ground.service",
+                "_SYSTEMD_INVOCATION_ID": inv_pg,
+                "_UID": "980",
+                "PRIORITY": "6",
+                "MESSAGE": "proving-ground-run: warning: graceful powerdown timed out after 80s",
+            },
+            {
+                "__CURSOR": "s=busy;i=25002",
+                "_SYSTEMD_UNIT": "init.scope",
+                "_UID": "0",
+                "UNIT": "proving-ground.service",
+                "INVOCATION_ID": inv_pg,
+                "MESSAGE_ID": "7ad2d189f7e94e70a38c781354912448",
+                "PRIORITY": "6",
+                "MESSAGE": "proving-ground.service: Deactivated successfully.",
+            },
+            {
+                "__CURSOR": "s=busy;i=25003",
+                "_SYSTEMD_UNIT": "gs-watch-pull.service",
+                "_UID": "981",
+                "PRIORITY": "4",
+                "MESSAGE": "pull warning",
+            },
+            {
+                "__CURSOR": "s=busy;i=25004",
+                "_TRANSPORT": "kernel",
+                "SYSLOG_IDENTIFIER": "systemd",
+                "PRIORITY": "4",
+                "MESSAGE": "unit configures an IP firewall, but the local system does not support BPF/cgroup firewalling.",
+            },
+        ]
+    )
+
+    seen_j_cmd: list[str] = []
+
+    def runner(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("journalctl"):
+            seen_j_cmd[:] = cmd
+            matched = _eval_journalctl_filter(cmd, busy_entries)
+            payload = ("\n".join(json.dumps(e) for e in matched) + "\n").encode("utf-8")
+            return (0, payload, b"", False)
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output("inactive", "success", inv_pg, 1798632900, 1798632800), b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"<no matches>\n", False)
+        return (0, b"", b"", False)
+
+    assert w8a_mod.run_once(**env, runner=runner, now_ts=1798632950.0) == 0
+    doc = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert "+" in seen_j_cmd
+    assert "_SYSTEMD_UNIT=proving-ground.service" in seen_j_cmd
+    assert doc["journal"]["lines_capped"] is False
+    assert doc["proving_ground"]["last_stop"] == "forced"
+    assert doc["journal"]["warn_or_worse_since_last"]["gs-watch-pull.service"] == 1
+    assert doc["journal"]["ip_filter_unsupported_since_boot"] == 1
+    assert doc["collector_health"]["status"] == "ok"
 
