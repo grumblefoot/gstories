@@ -17,6 +17,31 @@ No shell, no ntfy token. Results show in the watcher's next status pull.
 
 ## Where things stand
 
+### Contract v1.1 fit check (2026-12-31, Steward chat — Antigravity/Gemini)
+
+- **Verdict: FITS (ready for owner v1.1 freeze).** Checked `nobility/CONTRACT_state_file.md` v1.1
+  (`sha256: 11ee9d21bd80399f3a7db530bded69023dc09a87d716647fab3fcb540dc41374`) and
+  `nobility/CONTRACT_state_file_examples.json` (32 vectors: 25 `state_json_cases` + 7
+  `file_predicate_cases`, `sha256: 3fb46b523add32bfacb08a02e1eb9d1917efa46a92705b91113b56b15a00ae00`)
+  against Steward `SPEC.md` v0.10, `PLAN.md` v0.9, and S1. `SPEC.md` and `PLAN.md` were not modified
+  (preserving their owner-checked hashes until v1.1 is frozen).
+  1. **`gs-svc` & `sudoers.d/gsstew` mapping `forebuilding` → `forebuilding.service` under the 24 h
+     cooldown without other changes:** **Yes** — `"forebuilding"` is a plain `[a-z0-9-]` slug with
+     no special guards, so `gs-svc` and `/etc/sudoers.d/gsstew` map it directly under the existing
+     1-restart-per-24 h cooldown (bookkeeping ripples only: +2 per-job SSH keys/tokens in S2–S4
+     [13→15], `gs-steward-act.service` `TimeoutStartSec` bumped `600→660 s` in S4, and
+     `forebuilding.service` added to `gs-update`'s `STATIC_STACK_UNITS` in S1.1).
+  2. **Strict validator accepts all 32 golden cases (25 + 7) as labelled:** **Yes** — adding
+     `"forebuilding"` to ST-R13's allowed `unit_actions` key set in S4 makes our strict validator
+     match all 11 valid + 14 invalid `state_json_cases` (including R3 Note 5
+     `valid_close_with_restart_ignored_by_steward`) and all 7 `file_predicate_cases` verbatim.
+  3. **Switch `llm-chat@*` enabled discovery to Watcher W1.2's `.wants/` scan, and in which
+     increment:** **Yes** — both `gs-svc` and `amdserver/e8/h1/gs-update` will switch from
+     `systemctl list-unit-files` to scanning `/etc/systemd/system/multi-user.target.wants/` for
+     concrete `llm-chat@*.service` symlinks (matching W1.2 `_discover_llm_chat_unit`): directly in
+     **S2** for `gs-svc`, and in a small **S1.1** patch for `amdserver/e8/h1/gs-update` (bundled
+     with adding `forebuilding.service` to `STATIC_STACK_UNITS`).
+
 ### S1 build complete (2026-12-30, Steward chat — Antigravity/Gemini)
 
 - **Status:** Increment **S1** built on `steward_spec_and_handoff` per `SPEC.md` v0.10, `PLAN.md`
