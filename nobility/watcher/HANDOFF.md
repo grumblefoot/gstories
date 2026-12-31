@@ -15,7 +15,33 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 
 ## Where things stand
 
-- **Increment W1.4 (`gsmon-status` cgroup2 reader for `spm-postgres` + `w1_build.sh check` linger gate + `SPEC.md` §9) — Hermes R1 LGTM + Claude D6 R2 LGTM at reviewed commit `74f50016` (2026-12-31 — ready for Royalty inspection, merge, and Proving Ground W1.4 rehearsal):**
+- **Increment W1.4.1 (Claude R2 notes cleanup: spec/notes cgroup2 catch-up, limits, explicit `[SKIP]` linger gate, tests, leftovers) — Hermes R1 LGTM + Claude D6 R2 LGTM at reviewed commit `a37f09ac` (2026-12-31 — ready for Royalty inspection, merge, and Proving Ground W1.4.1 stack rehearsal):**
+  - **All 5 items from `ANSWERS.md` implemented:**
+    1. **Spec & notes catch-up:** Replaced legacy user-bus wording in `SPEC.md` (attacker table line 67, W-R4, W-C4, Changelog `0.14`) and `W1_NOTES.md` (discovery bullet + post-deploy `pg_isready` check) with the cgroup2 `cgroup.events` rule and mapping.
+    2. **Meaning & trust limits:** Documented in `SPEC.md` W-R4 that `populated 1` means process presence (not DB readiness), crash loops can read `active`, `restarts` is always `0` (no watcher alert may be built on `spm-postgres.restarts`), and `spm`'s delegated `user@<uid>.service` subtree makes the field availability-only (never proof `spm` is intact). Added `pg_isready` by hand to `W1_NOTES.md` post-deploy checks.
+    3. **Tests (`nobility/watcher/tests/test_w1.py`):** Added symlinked `unit_dir` test (exercising `gsmon-status:572` + fixed comment), missing `cgroup.events` test, `SPM_STDOUT_CAP_BYTES` removal assertion, and all 4 branches of `check_spm_linger_gate`.
+    4. **No silent skip (`nobility/watcher/w1/w1_build.sh`):** Extracted `check_spm_linger_gate` printing explicit `[SKIP]` when `spm` is absent or `/var/lib/systemd/linger/spm` is missing, `[PASS]`/`[FAIL]` when `spm` lingers (overrides gated on `W1_BUILD_LIB_ONLY == "1"` and non-empty `$2`). **Recommendation on lost linger:** keep `[SKIP]` (rc 0) in the script because rolling back W1 would not restore linger, and treat any `[SKIP]` on AMDServer as stop-and-investigate before `cancel`.
+    5. **Leftovers (`nobility/watcher/w1/gsmon-status`):** Removed unused `_runner` parameter from `query_spm_postgres` and removed unused `SPM_STDOUT_CAP_BYTES`.
+  - **Reviewed commit:** `a37f09ac` (builds on `e8b654d0` adding the `SPEC.md:67` attacker-table update; branch tip adds only `docs/audits/watcher_w1_4_1_r2_claude.md` and this `HANDOFF.md` update).
+  - **Test commands & results (verified at `a37f09ac`):**
+    - `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -q nobility/watcher/tests/test_w1.py nobility/watcher/tests/test_w2.py nobility/watcher/tests/test_w8a.py` → **78 passed** (42 W1 + 23 W2 + 13 W8a).
+    - `bash -n nobility/watcher/w1/w1_build.sh` → exit `0`.
+  - **Review reports (applying `docs/reviewers/security-architect.md`):**
+    - `docs/audits/watcher_w1_4_1_r1_hermes.md` (Round 1 at `e8b654d0` — **LGTM with minor notes**, 0 blocking; caught `SPEC.md:67` stale phrase, fixed at `a37f09ac`)
+    - `docs/audits/watcher_w1_4_1_r2_claude.md` (Round 2 final at `a37f09ac` — **LGTM with minor notes**, 0 blocking, "nothing needs to change before merge"; window notes: use `cd /var/lib/spm` + `HOME=/var/lib/spm XDG_RUNTIME_DIR=/run/user/$(id -u spm)` for `pg_isready` and run twice ~30 s apart; treat any `[SKIP]` on AMDServer as stop-and-investigate before `cancel`).
+  - **SHA-256 of every W1 file to install on AMDServer & reviewed files (at `a37f09ac`):**
+    - `nobility/watcher/w1/gsmon-status` (**changed**): `e383b5d630e34732cf0eb9375647214b0559b03664cfa26186ce4ee73c456338`
+    - `nobility/watcher/w1/w1_build.sh` (**changed**): `30fd9b30e9b0a85ccddcef38ac2a63aa13941b5b8b53517f3f9ccc81e1b0f7b9`
+    - `nobility/watcher/w1/gsmon-dump` (unchanged): `1336fc699bb4ef4a715f71255fc5a7c04b33e020487b622d7a0419510a1b0978`
+    - `nobility/watcher/w1/gsmon-status.service` (unchanged): `32d31455bea6e5fe3e0b0b7b3d727795125cc22a6af04e968e13173d72c32339`
+    - `nobility/watcher/w1/gsmon-status.timer` (unchanged): `bdde469d4d7be8a4ce97a8d4abe65235defe08db3630b7861f709636f2889e79`
+    - `nobility/watcher/w1/50-gs-caps.conf` (unchanged): `99390e7f5666862e897845f789e2b95b85d87ec6a32b4b26430297a494790e82`
+    - `nobility/watcher/w1/gs-app-logs.logrotate` (unchanged): `11676f5d0790f1c9acb49c0e722db85e15fa6e84f28bbecf254c58bfca1779a2`
+    - `nobility/watcher/SPEC.md` (**changed**): `4c8bd3c2aef15aabdeb0b40aa4d845f3f113381ebf3bbc18fcbea61163970ebe`
+    - `nobility/watcher/W1_NOTES.md` (**changed**): `5bfe4d267fe7134d82d47edfd1e6571b6f048a8969a6765bb8cea78167f5f599`
+    - `nobility/watcher/tests/test_w1.py` (**changed**): `79aaad2702c9736279a4dec43cdf1cb6f64a1e56872e3a84ffa62b9c67015a10`
+
+- **Increment W1.4 (`gsmon-status` cgroup2 reader for `spm-postgres` + `w1_build.sh check` linger gate + `SPEC.md` §9) — Merged (`f4da5d9a`, 2026-12-31):**
   - **cgroup2 `spm-postgres` reader (`nobility/watcher/w1/gsmon-status`):** Removed `systemctl --user` subprocess / `spm` privilege-drop completely (which hit user-manager SELinux `status` denial `init_t` vs `user_tmp_t` on Quadlet's `/run/user/986/systemd/generator/spm-postgres.service`). Now reads `populated` from `/sys/fs/cgroup/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/spm-postgres.service/cgroup.events` via `read_regular_bytes` (`O_NOFOLLOW`, `S_ISREG`, 512 B cap, symlink rejection, strict ASCII `^populated ([01])\Z`): `populated 1` → `active`/`running`; `populated 0` or unit dir absent while `user@<uid>.service/cgroup.events` has `populated 1` → `inactive`/`dead`; `spm` user absent → `not-found`/`dead`; anything unreadable/odd/manager-down → `failed`/`unknown`. Reports `restarts: 0` (cgroup2 does not expose `NRestarts`; Contract v1.0/v1.1 and `w2/schema.py` require non-negative int). `gsmon-status.service` (`NoNewPrivileges=yes`, no `ProtectControlGroups`) is byte-identical.
   - **`w1_build.sh check` linger gate (`nobility/watcher/w1/w1_build.sh`):** Added `--require-spm-active` to `validate_status_json`; `do_check` (and therefore `cancel`) now fails if `units["spm-postgres"]["active"] != "active"` whenever `spm` exists and `/var/lib/systemd/linger/spm` is present.
   - **`SPEC.md` §9:** Recorded 2026-12-31 live window numbers-only findings (`status.json` 2,746 B, `openssh-server` 10.6p1, `time_sync` 2 ms, `check` 30/30, 0 AVCs, W1.4 cgroup2 fix, GPU/CPU sensor labels pending next window).

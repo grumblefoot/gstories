@@ -33,7 +33,6 @@ from pathlib import Path
 from typing import Any
 
 STATUS_MAX_BYTES = 16384
-SPM_STDOUT_CAP_BYTES = 4096
 KERNEL_JOURNAL_CAP_BYTES = 4 * 1024 * 1024
 MAX_NRESTARTS = 4294967295
 MAX_OFFSET_MS = 86_400_000
@@ -586,7 +585,6 @@ def _read_cgroup_populated(cgroup_dir: Path) -> str | None:
 
 
 def query_spm_postgres(
-    _runner: CommandRunner | None = None,
     *,
     spm_pw: pwd.struct_passwd | None = None,
     cgroup_root: Path = DEFAULT_CGROUP_ROOT,
