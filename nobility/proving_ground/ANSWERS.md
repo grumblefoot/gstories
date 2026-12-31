@@ -3,6 +3,28 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: Question 1 answered: take SPM from the local repos (owner)
+
+**Owner:** both SPM repos are developed on aiserver, and the local repos are the origin; GitHub is their
+copy. Take them locally (your option 3); no tokens, no deploy keys, nothing made public:
+
+- **SPM:** `git -C /home/osmon/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh archive 6586fa94735f3649463eb731d346b53d6728919e`
+  (tag `v0.6.0` resolves to that commit there; check it in the script and stop if it doesn't). The commit id
+  is the pin: the same id means the same tree wherever it's read from. `SPM-Chat-ID` comes from that same
+  archive, as before.
+- **`SillyTavern-SPM`:** `/home/osmon/Desktop/Experiments/SillyTavern/SillyTavern-SPM`, read with `git archive`
+  at a commit you name in the script (today's `HEAD` is `882c3dc…`, "v0.5.0"); still only for the hash
+  comparison against `st_extension/SPM-Chat-ID`, never installed.
+- Read both with `git archive` by commit id only: never their working trees (uncommitted dev work), never
+  their `logs/`, `qa-logs/`, `backups/`, `config` secrets or `.env`. Don't fetch, pull or change anything in
+  those repos.
+- **SillyTavern** stays as reviewed: upstream GitHub at `1.20.2` (`ee4bd4fd…`), public, no credentials.
+- Add your `GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false` (and `GIT_TERMINAL_PROMPT=0`) for the one remaining
+  fetch.
+
+The change to `stage_stack.sh` gets one more `claude-goldfish` round (on the diff from R3) before it runs. Then
+build as planned.
+
 ## 2026-12-31: stack cell sources: the GitHub repos (owner)
 
 **Owner:** for a rebuild, take SPM and SillyTavern from their GitHub repos, not from aiserver's dev copies
