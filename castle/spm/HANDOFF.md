@@ -9,6 +9,24 @@ For each return, give:
 - the review reports (in the SPM repo, or under `docs/audits/` here, named `spm_<topic>_r<N>_<hermes|claude>.md`);
 - anything left uncommitted (there should be nothing).
 
+## 2026-12-31: `_live_stack` harness fix on `feat/e2e-live-backend` (ready for second pause)
+
+- **SPM repo & branch:** `~/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh`, branch `feat/e2e-live-backend`
+- **Reviewed commit:** `7e1c6dd3c239f69150f15d8b2ba1d35179e05cfe` (`fix(tests): wire _live_stack through ScheduledLLMClient via public APIs`)
+- **Branch tip:** `9b7874a0b3ef906982b3d68668a8ccb865b5a4eb` — differs from reviewed commit by one commit adding only the Hermes round-2 review report (`docs/audits/e2e_live_backend_r2_hermes.md`).
+- **Scope (no runtime changes):** `wire_live_llm_client()` in `tests/_live_llm.py` constructs `LemonadeLLMClient(base_url=..., api_key=...)` via public args and swaps `routes.lemonade_client.inner` via `monkeypatch` (restoring the original `inner` and defaults on teardown). `_live_stack` in `tests/test_live_llm_e2e.py` calls it directly. Added offline unit test `test_wire_live_llm_client_wraps_scheduled_client_and_restores` in `tests/test_live_llm_config.py`. Confirmed `git show --stat 7e1c6dd` touches only those 3 test files.
+- **SHA-256 of changed files (at tip `9b7874a0b3ef906982b3d68668a8ccb865b5a4eb`):**
+  - `tests/_live_llm.py`: `f208192b186de3caa37b2a300304fa744101633cc6fe1cd04ea21c7bdcfae559`
+  - `tests/test_live_llm_e2e.py`: `29ef75e1b6f8c52b2fd92ddc66e69adf89a6b00cb8313c56f038f9eda7103208`
+  - `tests/test_live_llm_config.py`: `5235173860c32817f12e08eb96dd1d4344496e32f753e6d79f23792198deb8ce`
+  - `docs/audits/e2e_live_backend_r2_hermes.md`: `688ab5173be313d5890447dde5d1db19577f3a3d67843f9f334d773717b9c378`
+- **Offline tests:**
+  - `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy .venv/bin/python -m pytest tests/ -m unit -q` → **1008 passed** (6.60s; includes new `test_wire_live_llm_client_wraps_scheduled_client_and_restores`).
+  - `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u SPM_E2E_LLM_URL -u RUN_LIVE_LLM_TESTS SPM_TEST_DB=spm_test_agy .venv/bin/python -m pytest tests/ -m live_llm -rs -q` → **4 skipped** (0.76s).
+  - `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy SPM_TEST_DB=spm_test_agy .venv/bin/python -m pytest tests/test_tiers.py -q` → **2 passed** (7.51s).
+- **Review report:** `SovereignPersistanceMesh/docs/audits/e2e_live_backend_r2_hermes.md` (committed at `9b7874a`) — `hermes-goldfish` round 2, **Verdict: LGTM** (4/4 items PASS).
+- **Uncommitted state:** nothing uncommitted in `SovereignPersistanceMesh` or `gstories-worktrees/spm_cell`. Ready for the second pause and live re-run.
+
 ## 2026-12-31: live_llm tier run on aiserver (2 passed, 2 failed — no fixes made during pause)
 
 - **SPM repo & branch:** `~/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh`, branch `feat/e2e-live-backend`, commit `2cceba1e1da07505f1e330244e82bb6f2e2c2094` (clean; no code edits made during the pause).
