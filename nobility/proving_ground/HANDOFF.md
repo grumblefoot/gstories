@@ -64,6 +64,21 @@ carry aiserver's tailnet identity (AMDServer's port 8000). systemd ignores `IPAd
 
 ## Builder's status
 
+### 2026-12-31 — W8a acceptance cycle passed (all 4 refreshes + final reset)
+
+Ran the W8a.1 acceptance cycle (`nobility/watcher/W8A_NOTES.md` §2 step 4) via `sg gs-proving` + `systemctl start gs-aiserver-status.service`. Every expectation passed:
+
+| Step / Refresh | `generated_at` (UTC) | `window.since_at` | `proving_ground.fence` | `proving_ground.last_stop` | `collector_health` (`parse`/`collector` errs) | `lines_capped` | `avc_since_last.proving_ground` (`since_boot`) | `ip_filter_unsupported_since_boot` (`since_last`) | `selinux.enforcing` | `warn_or_worse.proving-ground` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 (`reset` → `start`) | `2026-12-31T07:54:11Z` | `2026-12-31T07:51:58Z` | `verified` | `forced` | `ok` (`0`/`0`) | `false` | `0` (`0`) | `0` (`0`) | `true` | `0` |
+| 2 (`stop`) | `2026-12-31T07:54:22Z` | `2026-12-31T07:54:11Z` | `stopped` | `graceful` | `ok` (`0`/`0`) | `false` | `0` (`0`) | `0` (`0`) | `true` | `0` |
+| 3a (`start` → `restart` → `stop`) | `2026-12-31T07:56:24Z` | `2026-12-31T07:54:22Z` | `stopped` | `forced` | `ok` (`0`/`0`) | `false` | `0` (`0`) | `0` (`0`) | `true` | `0` |
+| 3b (+73 s refresh) | `2026-12-31T07:57:37Z` | `2026-12-31T07:56:24Z` | `stopped` | `forced` | `ok` (`0`/`0`) | `false` | `0` (`0`) | `0` (`0`) | `true` | `0` |
+
+- Other fields constant across all 4 refreshes: `schema_version: 1`, `window.cursor_reset: false`, `avc_since_last.{system_other,user_session,other}: 0`, `avc_since_boot.user_session: 420` (pre-existing desktop session), `system.failed_units_count: 1`, `auth_failures_since_last.{sudo,su,other}: 0`.
+- Step 4 (`proving-ground reset`): `reset to clean`; `status` shows `ready: yes`, `state: inactive`, `fence: unverified`.
+- **Job 2 rehearsals remain on hold** until Royalty confirms the cycle.
+
 ### 2026-12-30 — First boot, fence check, clean snapshot, and check 4 passed (Proving Ground ready)
 
 - **`pg_host_setup.sh check`:** Owner confirmed `check: OK` after root-route `apply` and `osmon` re-login. (`getent group gs-proving` → `gs-proving:x:964:osmon`; `/var/lib/proving-ground` is `drwxrws--- gs-proving:gs-proving`; ran `proving-ground` via `sg gs-proving` because the IDE tool shell predated group refresh.)
