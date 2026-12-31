@@ -106,4 +106,12 @@ carry aiserver's tailnet identity (AMDServer's port 8000). systemd ignores `IPAd
 
 ## Questions for the royal chat
 
+### 2026-12-30 — Answer: 16:13 `passt` run from desktop session
+
+- **What ran at 16:13:** This cell ran `passt --help 2>&1 | grep -E 'search|-S'` (after Round 2 Claude review flagged N4) to verify the `-S none` / `--no-dhcp-search` CLI syntax on the installed `passt` binary.
+- **Why SELinux logged denials on Antigravity's log files:** Executing `/usr/bin/passt` from the Antigravity tool shell triggered a normal SELinux domain transition (`unconfined_t` → `passt_t`), and `passt_t` was denied inherited file-descriptor access to Antigravity's internal command-output log file.
+- **No unfenced networking occurred:** `passt --help` only printed help text and exited immediately (no socket, no daemon, no guest, no traffic). Going forward, this cell will check `man 1 passt` only and will not invoke `/usr/bin/passt` directly outside `proving-ground.service`.
+- **16:47 forced stop confirmation:** Confirmed that the 16:47 `graceful powerdown timed out after 80s` was check 4 (`proving-ground stop` ran ~1 s after `systemctl restart proving-ground.service`, while the guest was still in early boot before ACPI power-button handling was ready; `create`'s stop after full boot completed cleanly in seconds).
+- **Hold acknowledged:** No rehearsals and no `proving-ground start` until Royalty confirms W8a is in.
+
 *(Numbered; answers come in ANSWERS.md.)*
