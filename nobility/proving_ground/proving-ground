@@ -162,6 +162,31 @@ fence_check() {
         fi
         log "fence probe ${target}: blocked (${host_note})"
     done
+    local host_gw lan_port=80 p
+    host_gw="$(ip -4 route show default | awk '/default via / {print $3; exit}')"
+    if [[ "$host_gw" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        for p in 80 53 443; do
+            if timeout 1 bash -c "</dev/tcp/${host_gw}/${p}" 2>/dev/null; then
+                lan_port="$p"; break
+            fi
+        done
+        if timeout 1 bash -c "</dev/tcp/${host_gw}/${lan_port}" 2>/dev/null; then
+            host_note="host reachable"
+            proven+=("lan-gateway")
+        else
+            host_note="host unreachable — inconclusive alone"
+        fi
+        rc=0
+        ssh_base "timeout 3 bash -c '</dev/tcp/${host_gw}/${lan_port}'" 2>/dev/null || rc=$?
+        if [[ "$rc" -eq 0 ]]; then
+            cmd_stop; die "FENCE FAILED: the guest reached lan-gateway (port ${lan_port})"
+        elif [[ "$rc" -eq 255 ]]; then
+            cmd_stop; die "FENCE CHECK ERROR: SSH failed while probing lan-gateway"
+        fi
+        log "fence probe lan-gateway/${lan_port}: blocked (${host_note})"
+    else
+        log "fence probe lan-gateway: skipped (no host IPv4 default gateway)"
+    fi
     ssh_base 'timeout 15 curl -fsS -o /dev/null https://fedoraproject.org' \
         || { cmd_stop; die "the guest has no internet (DNS or egress)"; }
     if [[ ${#proven[@]} -gt 0 ]]; then
