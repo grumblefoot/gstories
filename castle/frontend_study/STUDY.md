@@ -4,8 +4,9 @@ Date: 2026-12-31
 Branch: `frontend_study` (text-only study; nothing built, installed, or deployed)  
 Scope: Compare keeping SillyTavern hardened on AMDServer (**Option A**) against building a small,
 purpose-built frontend (**Option C**) covering only what Bailey's privileged users need, and
-recommend A, C, or a staged path. Option D (another existing frontend) is out of scope per
-`castle/frontend_study/HANDOFF.md`.
+recommend A, C, or a staged path. Option D (another existing frontend) was out of scope per
+`castle/frontend_study/HANDOFF.md` for §§1–8; **Appendix A** adds an owner-requested Option D
+assessment (RisuAI, Open WebUI, and forked RisuAI) post-Round-2.
 
 ---
 
@@ -400,4 +401,59 @@ Gatehouse slices 0–9).
 3. **`aiserver`:** Confirm keeping SillyTavern on `aiserver` for dev/card authoring and external
    `basic`-user compatibility testing.
 4. **Name (when C starts):** Choose the `castle/<service>/` name for C before opening its build chat.
+
+---
+
+## Appendix A: Option D Candidates (RisuAI & Open WebUI)
+
+Added 2026-12-31 at the owner's request (via isolated `goldfish-research --profile web` runs,
+zero local disk mounted, sanitized output) to check whether an existing open-source frontend could
+replace SillyTavern (A) without building C. *Verification note:* external facts for RisuAI and
+Open WebUI (dependency counts, release counts, lockfile sizes, and CVEs) come from the sanitized
+web-research runs and were not locally checked out or re-verified on disk.
+
+### A.1 Side-by-Side Comparison
+
+| Dimension | Option A (Hardened ST 1.20.2) | Option C (Custom Small Frontend) | RisuAI (`kwaroran/Risuai`) | Open WebUI (`open-webui/open-webui`) |
+|---|---|---|---|---|
+| **Supply chain** | 96 direct / 839 lockfile npm pkgs (Node 26) | **0 new PyPI / 0 npm** (reuses `bailey-spm` Python base) | ~80 direct runtime npm/pnpm pkgs (~176 KB `pnpm-lock.yaml`), Vite/Svelte/Tailwind + `monaco-editor`, `three`, `pdfjs-dist`, `transformers.js`, `web-llm`, `wasmoon` (Lua WASM), Pyodide; **615 releases** | **~110 direct Python + ~120 direct npm pkgs** (565 KB `package-lock.json` + Pyodide, `three.js`, `transformers.js`, `kokoro-js`, MediaPipe) — larger direct dual-stack footprint than ST's 96 direct npm deps. |
+| **Roleplay parity** | Full (native) | Household subset (CCv2/3, swipes, personas, World Info, groups) | **High** (CCv2/3 PNG + `.charx`, Lorebooks, groups, personas, swipes, ST `.jsonl` import) | **Low** (no Lorebooks/World Info, no CCv3 `ccv3`, no ST `.jsonl` import; basic V2 `chara` fields only) |
+| **Dynamic `X-SPM-*` headers** | All 8 via `SPM-Chat-ID` extension | **Native server-side** (all 8, unforgeable) | Static `header::Name=value` only — lacks dynamic per-turn `Gen-Type`, `User-Turns`, `Char`, `Card`, `Parent-Chat` | `{{CHAT_ID}}`/`{{USER_ID}}` templates only — lacks `Gen-Type`, `User-Turns`, `Char`, `Card`, `Parent-Chat` |
+| **Curated `:ro` library (S11)** | 20 `:ro` bind mounts + `_uploads:ro` | **5 `:ro` bind mounts** | **Breaks model:** monolithic writable save blob (`POST /api/write`, up to 100 MiB under `/app/save`) | Stored inside SQLite/Postgres DB; no `:ro` filesystem card library |
+| **CSP / XSS / Code-exec** | `CSP: false`; DOMPurify only | **Strict CSP**, no `innerHTML`, zero plugin execution | **No CSP** (commented-out meta needs `'unsafe-eval'`/`wasm-unsafe-eval`), allows card HTML + Lua/CBS/Pyodide + JS plugins (v2 plugins have global access); no server-side master toggle to disable uploads, plugins, or arbitrary-URL `/proxy` relays | **Unsandboxed `exec()`** for Tools/Functions/Pipes + frontmatter `pip install`; **2025–2026 CVEs** (stored XSS→RCE CVE-2025-46719/-46571, SSE `new Function()` CVE-2025-64496, SSRF CVE-2025-65958, 2026 IDOR/authz cluster) |
+| **Offline / S11-R1 posture** | Clean (locked config + `egress.nft`) | **Clean** (zero external fetches) | `index.html` loads `cdn.jsdelivr.net` (KaTeX) + `fonts.googleapis.com`; server wires `/hub-proxy/*` to `sv.risuai.xyz`; requires WebSockets (`ws`) | Supports `OFFLINE_MODE=true` + `:slim` (~197 MB, ~300 MiB idle), though code interpreter fetches from `cdn.jsdelivr.net` |
+| **License / churn** | AGPL-3.0; ~monthly releases | Our own code | GPL-3.0; very high churn; Node server marked "may be deprecated" for experimental Hono | Non-OSI "Open WebUI License" since v0.6.6 (branding clause; ≤50-user exception covers household) |
+
+### A.2 Assessment of Stock RisuAI and Open WebUI
+
+- **RisuAI** is a strong standalone roleplay client (a good fit for `basic` users running their own
+  client over port `8445`), but a poor Bailey server replacement: it keeps a heavy, fast-churning
+  Node/WASM stack with baked-in CDN links, lacks CSP and server-side plugin/relay disable switches,
+  cannot emit SPM's dynamic per-turn headers, and breaks Bailey's kernel-enforced `:ro` curated
+  library because all cards, chats, and settings live in one writable save blob.
+- **Open WebUI** moves backward on both supply chain and roleplay fit: its combined Python + npm
+  dependency tree is larger than SillyTavern's, it lacks Lorebooks/World Info, CCv3, ST `.jsonl`
+  import, and SPM turn headers, and its unsandboxed `exec()` plugin model plus 2025–2026
+  XSS/SSRF/IDOR CVE history is a worse security surface than pinned SillyTavern 1.20.2.
+
+### A.3 Would Forking & Modifying RisuAI Beat Hardened/Modified SillyTavern?
+
+**No — a forked RisuAI is a worse fit than both hardened SillyTavern (now) and Option C (later):**
+
+1. **Worst-of-both-worlds cost:** Hardened SillyTavern (Option A) runs **unmodified upstream** with
+   zero fork-maintenance burden because its file-per-entity layout (`characters/`, `worlds/`,
+   `chats/`) lets Bailey enforce S11's `:ro` curated library at the Linux kernel level (`:ro` bind
+   mounts → `EROFS`) and attach SPM via a 518-line extension. Forking RisuAI to achieve the same
+   posture requires rewriting its monolithic save-blob storage for `:ro` cards, stripping CDN
+   fetches/plugins/Lua/Pyodide/`/proxy`, adding strict CSP (removing `'unsafe-eval'`), and adding
+   dynamic `X-SPM-*` turn headers — while still inheriting a Svelte 5 / Vite 8 / pnpm build chain
+   and manually rebasing security fixes against a 615-release upstream repo.
+2. **If we write custom frontend code, Option C wins cleanly:** The engineering effort to gut,
+   harden, and maintain a RisuAI fork approaches Option C's 9–14 sessions, but Option C ends with
+   **0 new PyPI / 0 npm packages**, ~1,500–2,500 LOC we fully understand, strict CSP, native
+   `:ro` mounts, and native server-side `X-SPM-*` headers.
+
+**Conclusion:** Neither RisuAI (stock or forked) nor Open WebUI changes §8's recommendation: ship
+hardened **Option A** (frozen at 1.20.2) through G2–G4 to close port `8000`, then build **Option C**.
+
 
