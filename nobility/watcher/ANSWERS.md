@@ -3,6 +3,41 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-31: WA brief amended: tamper-evident records, retention, record format
+
+**Owner (2026-12-31):** the service is small and the allow list and gates do most of the work, but it will
+be on gstories.org eventually, so the watcher must be up to that. Add these to the WA brief below; still
+**don't start until the royal chat says the window is done.**
+
+7. **Tamper-evident detail records.** The owner-only tier must show it if anyone, root on AMDServer
+   included, edits or deletes past records:
+   - each record carries a hash of the one before it (a hash chain), or the file is append-only and
+     sealed at set points; the spec picks one and says why;
+   - the latest chain head (a hash and a count, numbers only, so agent-safe) goes into `status.json`, and
+     the detail pull copies the records to aiserver, off the box; a check on aiserver re-walks the chain and
+     alerts through W3 on a break, a rewind, or a gap in the count;
+   - a stopped logger is as bad as an edited one: a silence longer than N minutes while the box is up alerts
+     too (W3's missed-pull alert may already cover it; say so);
+   - say plainly what this does not do: it shows tampering after the fact, it doesn't prevent it; root can
+     still stop new records, which is why the silence alert matters.
+8. **Retention**, each step automatic, logged, and covered by the chain (pruning must not break the
+   re-walk, for example by keeping a signed checkpoint at each cut):
+   - **30 days**: full source addresses and anything a client sent (owner-only tier);
+   - **90 days**: the same records with addresses truncated (IPv4 /24, IPv6 /48) or keyed-hashed (CIS
+     Controls v8, control 8, asks for at least 90 days);
+   - the numbers tier follows the watcher's existing history policy;
+   - the key for hashed addresses rotates (propose monthly) and old keys are destroyed at the end of the
+     window, so old hashes can't be reversed; the key is a secret: never in git, never in an agent session,
+     never in a brief.
+9. **Record format.** Each detail record says **when** (UTC, synced clock), **where** (host and service),
+   **who** (account class or hashed user id, source address), **what** (event type) and **the outcome**
+   (accepted, refused, error), after the OWASP Logging Cheat Sheet and NIST SP 800-53 AU-3. Never passwords,
+   tokens, keys or chat content (S11, GH-R21). Cite both in `SPEC.md`.
+
+**Review:** WA touches the network-facing logs, a secret (the hashing key) and testers' personal data, so
+apply `docs/reviewers/security-architect.md` and end with a `claude-goldfish` final round. The tester notice
+(point 5) states the retention periods from point 8.
+
 ## 2026-12-31: queued for after the W1 + S1 window: WA, access and activity monitoring
 
 **Owner's intent (2026-12-31):** know **who** is using AMDServer and **how**, so a bad actor or a bug shows up.
