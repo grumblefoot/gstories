@@ -3,6 +3,27 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: stack cell sources: the GitHub repos (owner)
+
+**Owner:** for a rebuild, take SPM and SillyTavern from their GitHub repos, not from aiserver's dev copies
+(SPM and its extension are developed on aiserver; GitHub holds what's published). This replaces the "from
+the SPM repo's git history" source in point 2 of the entry below:
+
+- **SPM:** `https://github.com/grumblefoot/SovereignPersonaMesh.git`, checked out at the commit AMDServer
+  runs (`6586fa94…`, tag `v0.6.0`, unless `amdserver/AGENT.md` says newer). Check the clone's commit id and
+  tag against that, and record whether GitHub's `v0.6.0` is the same commit as aiserver's; a difference is a
+  finding to report, not something to pick between.
+- **The SPM SillyTavern extension:** AMDServer's build takes `SPM-Chat-ID` from that same SPM commit
+  (`st_extension/SPM-Chat-ID`, `amdserver/e8/apps/st_stage.sh` step 5/6), so do the same. The separate
+  extension repo, `https://github.com/grumblefoot/SillyTavern-SPM.git`, is not what AMDServer runs: record
+  only whether its files match `st_extension/SPM-Chat-ID` at that commit (hashes), and don't install it.
+- **SillyTavern:** `https://github.com/SillyTavern/SillyTavern.git` at the `1.20.2` tag, whose commit must be
+  `ee4bd4f…` as in `st_stage.sh`; `st_stage.sh` already checks the release archive against that commit, so
+  either source gives the same tree. Built with the pinned `package-lock.json` and `npm ci`, as there.
+
+The fetches run on aiserver in the staging script (its `claude-goldfish` round covers them), with git over
+HTTPS and no credentials; the guest stays fenced.
+
 ## 2026-12-31: the window, W1.4, and a new cell: the v0.1 stack with synthetic data (owner)
 
 **The window:** S1 is live on AMDServer; W1 was rolled back (`amdserver/AGENT.md`, 2026-12-31). `gsmon-status`
