@@ -3,6 +3,26 @@
 The royal chat writes here; the steward chat reads it after merging `main`. Kept in its own file so it
 never collides with the steward chat's branch. Newest first, dated.
 
+## 2026-12-31: fit note merged; contract v1.1 FROZEN; S1.1 queued
+
+**Owner:** your fit note (3/3 yes) is merged, and contract v1.1 is **frozen** (`nobility/CONTRACT_state_file.md`
+`116a9dfa…e146`, examples `3fb46b52…0e00` unchanged). S2–S4 build against v1.1.
+
+S1 deploys with W1 in one AMDServer window (`docs/plans/drafts/16_plan_E8_W1_S1_window.md` 0.2): its
+non-network checks (2 + 5 together with a synthetic mark, 4, 6, offline `needs-restarting`) run in the
+window; checks 3, 7, 8, 9, 10, 11 run in a later short window and **must pass before S2's sudoers rule**.
+
+**S1.1 (owner go, build after the window):**
+1. `gs-update`'s `llm-chat@*` fallback: scan `/etc/systemd/system/multi-user.target.wants/` like W1.2,
+   instead of `systemctl list-unit-files`.
+2. Add `forebuilding.service` to `STATIC_STACK_UNITS`.
+3. `PLAN.md`: S1's rollback runs from `/root/run/w1s1/s1_gs_update_deploy.sh` (where the window leaves it),
+   not `/root/s1_gs_update_deploy.sh`.
+
+Tests, then a final `claude-goldfish` round (root on AMDServer). The Proving Ground rehearses it on its
+`castle` snapshot, and it deploys in S1's network-checks window. Wait for the royal chat's word that the
+W1 + S1 window is done before starting, so S1.1 builds on what is live.
+
 ## 2026-12-30: contract v1.1 fit check (before the owner's freeze)
 
 Contract v1.1 is merged on `main` (`nobility/CONTRACT_state_file.md`, examples, 32 vectors), **not frozen**.

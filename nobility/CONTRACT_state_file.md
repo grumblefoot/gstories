@@ -1,11 +1,10 @@
 # Contract: Watcher–Steward State File, Update Marks, Baseline Refresh, and Control
 
-Version 1.1 (draft — extends frozen v1.0 for `forebuilding` per `castle/forebuilding/SPEC.md`
-§1.6), 2026-12-30. Drafted by the watcher chat (`nobility/watcher/SPEC.md` v0.12). Paired with
-golden `state.json` examples fixture `nobility/CONTRACT_state_file_examples.json` (v1.1 draft).
-v1.0 (`22fc372d…0950`) remains frozen until v1.1 passes Hermes review, Steward fit confirmation,
-and owner freeze; any change after freeze requires a new version reviewed by both chats and
-approved by the owner.
+Version 1.1 (**frozen by the owner, 2026-12-31**; extends v1.0 for `forebuilding` per
+`castle/forebuilding/SPEC.md` §1.6). Drafted by the watcher chat (`nobility/watcher/SPEC.md` v0.12–v0.13).
+Paired with the golden `state.json` examples fixture `nobility/CONTRACT_state_file_examples.json` (v1.1,
+`3fb46b52…0e00`, 25 + 7 cases). v1.0 (`22fc372d…0950`) is superseded; any change after this freeze
+requires a new version reviewed by both chats and approved by the owner.
 
 Governing documents: Plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`), E8 rev
 0.13 (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`), Seed 0.8
@@ -598,10 +597,10 @@ root NEVER writes inside `gs-watch`'s own `data/` directory.
 
 ---
 
-## Freeze record (v1.0) and v1.1 draft delta
+## Freeze records (v1.0, v1.1)
 
 - **v1.0 frozen (`22fc372d…0950`, 2026-12-30):** Reviews passed (`contract_state_file_0.7_review_steward.md`, `contract_state_file_0.8_review_claude.md`, `contract_state_file_0.9_r{1..4}_claude.md`, `r5_hermes.md`, `contract_state_file_1.0_r1_hermes.md`), Steward fit confirmed (`3a4cbb27`), owner `N1` approved, and frozen by owner with golden examples `nobility/CONTRACT_state_file_examples.json`.
-- **v1.1 draft delta (`castle/forebuilding/SPEC.md` §1.6 — pending Hermes review, Steward fit confirmation, and owner freeze):**
+- **v1.1 frozen (2026-12-31):** Hermes reviews passed (`contract_state_file_1.1_r1_hermes.md`, `r2_hermes.md`, the royal check `contract_state_file_1.1_royal_hermes.md`, and the `fb_*` fix in `watcher_w8a_spec_r1_hermes.md`), Steward fit confirmed 3/3 (`nobility/steward/HANDOFF.md`, 2026-12-31, `187a2575`), and frozen by the owner with the golden examples above. Delta from v1.0:
   1. Interface 1 (§1.3): added `"forebuilding"` to allowed `unit_actions` keys (both `"stop"` and `"restart"` valid; mapped by steward `gs-svc` and `/etc/sudoers.d/gsstew` to `forebuilding.service` under existing 1-restart-per-24h cooldown).
   2. Interface 2 (§2.3): added `forebuilding.service` to the hand-written stack unit cgroup `(deleted)` scan list for `services_waiting_count`.
   3. Golden examples (`nobility/CONTRACT_state_file_examples.json`): added `valid_forebuilding_stop`, `valid_forebuilding_restart`, `valid_forebuilding_stop_with_close_and_other_stop`, `invalid_forebuilding_bad_action`, and `invalid_unknown_unit_key` cases (32 total vectors; N-1 + royal check).

@@ -7,7 +7,7 @@
 #
 #   proving-ground fetch     download the Fedora 45 Cloud Base image; verify it against Fedora's signed CHECKSUM
 #   proving-ground create    make the VM disk, first boot, take the "clean" snapshot
-#   proving-ground start | stop | reset | status | destroy
+#   proving-ground start | stop | reset [--castle] | save-castle | status | destroy
 #   proving-ground ssh [cmd] SSH in as "rehearsal" (passwordless sudo inside the guest)
 #
 # Settings: /var/lib/proving-ground/vm.env (MEM_MB, CPUS, SSH_PORT; integers), written by `create`.
@@ -19,7 +19,7 @@ readonly IMG_URL_BASE="https://download.fedoraproject.org/pub/fedora/linux/relea
 readonly BASE=/var/lib/proving-ground UNIT=proving-ground.service
 readonly IMG_DIR="$BASE/images" VM_DIR="$BASE/vm"
 readonly DISK="$VM_DIR/disk.qcow2" SEED="$VM_DIR/seed.img" CONSOLE_LOG="$VM_DIR/console.log"
-readonly READY_MARK="$BASE/created.ok" FENCE_MARK="$BASE/fence.invocation"
+readonly READY_MARK="$BASE/created.ok" CASTLE_MARK="$BASE/castle.ok" FENCE_MARK="$BASE/fence.invocation"
 readonly KNOWN_HOSTS="$HOME/.ssh/proving_ground_known_hosts" SSH_KEY="$HOME/.ssh/proving_ground_ed25519"
 # vm.env (written by create) wins over the defaults, so start/ssh/status use the VM's real settings.
 envval() { [[ -f "$BASE/vm.env" ]] || return 0; sed -nE "s/^$1=([0-9]{1,6})$/\1/p" "$BASE/vm.env" | tail -n 1; }
@@ -162,6 +162,31 @@ fence_check() {
         fi
         log "fence probe ${target}: blocked (${host_note})"
     done
+    local host_gw lan_port=80 p
+    host_gw="$(ip -4 route show default | awk '/default via / {print $3; exit}')"
+    if [[ "$host_gw" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        for p in 80 53 443; do
+            if timeout 1 bash -c "</dev/tcp/${host_gw}/${p}" 2>/dev/null; then
+                lan_port="$p"; break
+            fi
+        done
+        if timeout 1 bash -c "</dev/tcp/${host_gw}/${lan_port}" 2>/dev/null; then
+            host_note="host reachable"
+            proven+=("lan-gateway")
+        else
+            host_note="host unreachable — inconclusive alone"
+        fi
+        rc=0
+        ssh_base "timeout 3 bash -c '</dev/tcp/${host_gw}/${lan_port}'" 2>/dev/null || rc=$?
+        if [[ "$rc" -eq 0 ]]; then
+            cmd_stop; die "FENCE FAILED: the guest reached lan-gateway (port ${lan_port})"
+        elif [[ "$rc" -eq 255 ]]; then
+            cmd_stop; die "FENCE CHECK ERROR: SSH failed while probing lan-gateway"
+        fi
+        log "fence probe lan-gateway/${lan_port}: blocked (${host_note})"
+    else
+        log "fence probe lan-gateway: skipped (no host IPv4 default gateway)"
+    fi
     ssh_base 'timeout 15 curl -fsS -o /dev/null https://fedoraproject.org' \
         || { cmd_stop; die "the guest has no internet (DNS or egress)"; }
     if [[ ${#proven[@]} -gt 0 ]]; then
@@ -235,7 +260,7 @@ cmd_create() {
     (cd "$IMG_DIR" && sha256sum -c --quiet "$(basename "$base.sha256")") \
         || die "base image SHA-256 verification failed ($base)"
     STOP_ON_EXIT=1
-    rm -f -- "$READY_MARK" "$FENCE_MARK"
+    rm -f -- "$READY_MARK" "$CASTLE_MARK" "$FENCE_MARK"
     install -d -m 2770 "$VM_DIR"
     printf 'MEM_MB=%s\nCPUS=%s\nSSH_PORT=%s\n' "$MEM_MB" "$CPUS" "$SSH_PORT" >"$BASE/vm.env"
     make_seed
@@ -270,25 +295,56 @@ cmd_ssh() {
 }
 
 cmd_reset() {
+    local snap="clean"
+    case "${1:-}" in
+        "") snap="clean" ;;
+        --castle) snap="castle" ;;
+        *) die "usage: proving-ground reset [--castle]" ;;
+    esac
     [[ -f "$DISK" && ! -L "$DISK" && -f "$READY_MARK" && ! -L "$READY_MARK" ]] || die "no completed VM"
+    if [[ "$snap" == "castle" ]]; then
+        [[ -f "$CASTLE_MARK" && ! -L "$CASTLE_MARK" ]] || die "no 'castle' snapshot saved yet; run: proving-ground save-castle"
+    fi
     cmd_stop
     [[ -f "$DISK" && ! -L "$DISK" && -d "$VM_DIR" && ! -L "$VM_DIR" ]] \
         || die "VM disk or directory changed to symlink/missing after stop; run: proving-ground destroy"
-    qemu-img snapshot -a clean "$DISK"
-    log "reset to clean"
+    qemu-img snapshot -a "$snap" "$DISK"
+    log "reset to $snap"
+}
+
+cmd_save_castle() {
+    [[ -f "$DISK" && ! -L "$DISK" && -f "$READY_MARK" && ! -L "$READY_MARK" ]] || die "no completed VM"
+    if active; then
+        fence_verified || { cmd_stop; die "refusing to save castle from an unverified running VM"; }
+        local stop_t0=$SECONDS
+        cmd_stop
+        local stop_dt=$(( SECONDS - stop_t0 ))
+        (( stop_dt < 80 )) || die "shutdown took ${stop_dt}s (graceful powerdown timed out); refusing to save castle from an unclean disk"
+    else
+        cmd_stop
+    fi
+    [[ -f "$DISK" && ! -L "$DISK" && -d "$VM_DIR" && ! -L "$VM_DIR" ]] \
+        || die "VM disk or directory changed to symlink/missing after stop; run: proving-ground destroy"
+    if [[ -f "$CASTLE_MARK" && ! -L "$CASTLE_MARK" ]]; then
+        qemu-img snapshot -d castle "$DISK" 2>/dev/null || true
+    fi
+    qemu-img snapshot -c castle "$DISK"
+    printf 'castle\n' >"$CASTLE_MARK"
+    log "saved 'castle' snapshot (clean snapshot untouched)"
 }
 
 cmd_status() {
     echo "image:  $(base_image || true)"
     echo "disk:   $([[ -f "$DISK" && ! -L "$DISK" ]] && echo "$DISK" || echo none)"
     echo "ready:  $([[ -f "$READY_MARK" && ! -L "$READY_MARK" ]] && echo yes || echo no)"
+    echo "castle: $([[ -f "$CASTLE_MARK" && ! -L "$CASTLE_MARK" ]] && echo yes || echo no)"
     echo "state:  $(systemctl is-active "$UNIT" 2>/dev/null || true) (ssh 127.0.0.1:${SSH_PORT})"
     echo "fence:  $(fence_verified && echo verified || echo unverified)"
 }
 
 cmd_destroy() {
     cmd_stop
-    rm -rf -- "$VM_DIR" "$BASE/vm.env" "$READY_MARK" "$FENCE_MARK"
+    rm -rf -- "$VM_DIR" "$BASE/vm.env" "$READY_MARK" "$CASTLE_MARK" "$FENCE_MARK"
     rm -f -- "$KNOWN_HOSTS"
     log "VM deleted (verified image kept in $IMG_DIR)"
 }
@@ -298,7 +354,8 @@ case "${1:-}" in
     create) cmd_create ;;
     start) cmd_start ;;
     stop) cmd_stop ;;
-    reset) cmd_reset ;;
+    reset) shift; cmd_reset "$@" ;;
+    save-castle) cmd_save_castle ;;
     ssh) shift; cmd_ssh "$@" ;;
     status) cmd_status ;;
     destroy) cmd_destroy ;;
