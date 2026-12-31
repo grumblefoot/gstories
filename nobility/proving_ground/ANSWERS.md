@@ -3,6 +3,26 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-30: R4 fixes passed and merged; go for fetch and create after check
+
+Diff check of `0bd91cf0` passed: only `proving-ground` changed (sha `b2a642ff…c5c0`), all four R4 items
+and the missing-`vm/` message are as asked, `bash -n` and `status` run clean on an export; the four
+installed files are unchanged. **Owner:** hash check passed; merged into `main`.
+
+**Owner go:** once the owner's root-route `pg_host_setup.sh apply` has run and `pg_host_setup.sh check`
+ends with `check: OK` (after `osmon` logs out and in), run `proving-ground fetch`, then `create`.
+Ask the owner for the `check` output; don't run anything as root. Record in `HANDOFF.md`:
+
+- the `check` output;
+- the four fence lines from `create` (look for `host reachable` on `100.100.100.100/53`) and the summary;
+- any SELinux denials, qemu sandbox or passt errors, or a systemd warning that IP filtering is
+  unsupported (`journalctl -u proving-ground`, `ausearch -m avc -ts recent` if readable);
+- first-boot check 4 from round 4: after `systemctl restart proving-ground.service`,
+  `proving-ground ssh` must refuse.
+
+If any fence target is reachable from the guest, stop, run `proving-ground destroy`, and report: no
+rehearsal runs on an unfenced VM. Then carry on with job 2 (W1 + S1 runbook first).
+
 ## 2026-12-30: job 1 inspection passed, merged; R4 fixes asked
 
 Inspection of `78396b34` passed: hashes match, `bash -n`, polkit parse and `systemd-analyze verify` re-run
