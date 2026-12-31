@@ -1181,3 +1181,103 @@ def test_w8a1_busy_journal_filtered_not_capped(tmp_path: Path) -> None:
     assert doc["journal"]["ip_filter_unsupported_since_boot"] == 1
     assert doc["collector_health"]["status"] == "ok"
 
+    # W8a.1 R1-N2: busy variant proving Group 3 (7ad2d189 stop with NO warning and empty systemctl
+    # timestamps -> graceful) and Group 4 (init.scope priority-4 IP-filter warning -> counted).
+    inv_clean = "dddd6666dddd6666dddd6666dddd6666"
+    busy_group34: list[dict[str, Any]] = [
+        {
+            "__CURSOR": f"s=b2;i={i}",
+            "_SYSTEMD_UNIT": "init.scope",
+            "_UID": "0",
+            "UNIT": "gs-aiserver-status.service",
+            "PRIORITY": "6",
+            "MESSAGE": "Finished routine timer",
+        }
+        for i in range(15000)
+    ] + [
+        {
+            "__CURSOR": "s=b2;i=15001",
+            "_SYSTEMD_UNIT": "init.scope",
+            "_UID": "0",
+            "UNIT": "proving-ground.service",
+            "INVOCATION_ID": inv_clean,
+            "MESSAGE_ID": "7ad2d189f7e94e70a38c781354912448",
+            "PRIORITY": "6",
+            "MESSAGE": "proving-ground.service: Deactivated successfully.",
+        },
+        {
+            "__CURSOR": "s=b2;i=15002",
+            "_SYSTEMD_UNIT": "init.scope",
+            "_UID": "0",
+            "PRIORITY": "4",
+            "MESSAGE": "proving-ground.service: unit configures an IP firewall, "
+            "but the local system does not support BPF/cgroup firewalling.",
+        },
+    ]
+
+    def runner_g34(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("journalctl"):
+            matched = _eval_journalctl_filter(cmd, busy_group34)
+            payload = ("\n".join(json.dumps(e) for e in matched) + "\n").encode("utf-8")
+            return (0, payload, b"", False)
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output("inactive", "success", "", 0, 0), b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"<no matches>\n", False)
+        return (0, b"", b"", False)
+
+    assert w8a_mod.run_once(**env, runner=runner_g34, now_ts=1798633050.0) == 0
+    doc_g34 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc_g34["journal"]["lines_capped"] is False
+    assert doc_g34["proving_ground"]["last_stop"] == "graceful"
+    assert doc_g34["journal"]["ip_filter_unsupported_since_last"] == 1
+    assert doc_g34["journal"]["ip_filter_unsupported_since_boot"] == 2
+
+    # W8a.1 R1-N1: ID-less warning for run A followed by A's stop in the same window must NOT
+    # pin run B's running pg_invocation as timed out.
+    inv_a = "eeee1111eeee1111eeee1111eeee1111"
+    inv_b = "ffff2222ffff2222ffff2222ffff2222"
+    j_ab = (
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "__CURSOR": "s=ab;i=1",
+                        "_SYSTEMD_UNIT": "proving-ground.service",
+                        "_UID": "980",
+                        "PRIORITY": "6",
+                        "MESSAGE": "proving-ground-run: warning: graceful powerdown timed out after 80s",
+                    }
+                ),
+                json.dumps(
+                    {
+                        "__CURSOR": "s=ab;i=2",
+                        "_SYSTEMD_UNIT": "init.scope",
+                        "_UID": "0",
+                        "UNIT": "proving-ground.service",
+                        "INVOCATION_ID": inv_a,
+                        "MESSAGE_ID": "7ad2d189f7e94e70a38c781354912448",
+                        "PRIORITY": "6",
+                        "MESSAGE": "proving-ground.service: Deactivated successfully.",
+                    }
+                ),
+            ]
+        )
+        + "\n"
+    ).encode("utf-8")
+
+    def runner_ab(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("journalctl"):
+            return (0, j_ab, b"", False)
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output("active", "success", inv_b, 0, 1798633100), b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"<no matches>\n", False)
+        return (0, b"", b"", False)
+
+    assert w8a_mod.run_once(**env, runner=runner_ab, now_ts=1798633110.0) == 0
+    doc_ab = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc_ab["proving_ground"]["last_stop"] == "forced"
+    cur_state = json.loads((env["state_dir"] / "cursors.json").read_text(encoding="ascii"))
+    assert inv_b not in cur_state["pg_timeout_invocations"]
+

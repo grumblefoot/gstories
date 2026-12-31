@@ -519,6 +519,7 @@ def collect_journal(
     bool,
     list[str],
     bool,
+    bool,
     list[tuple[str | None, str, str]],
     str | None,
     int,
@@ -527,13 +528,15 @@ def collect_journal(
     """Read journald JSON entries since after_cursor (or boot).
 
     Returns (warn_counts, ip_filter_count, lines_capped, pg_timeout_invs,
-             pg_timeout_no_inv, pg_stop_events, new_cursor, parse_errors, ok_bool).
+             pg_timeout_no_inv, pg_timeout_no_inv_pending, pg_stop_events,
+             new_cursor, parse_errors, ok_bool).
     pg_stop_events contains (inv_id_or_None, "succeeded"|"failed", unit_result_str).
     """
     warn_counts = {u: 0 for u in LISTED_UNITS}
     ip_filter_count = 0
     pg_timeout_invs: list[str] = []
     pg_timeout_no_inv = False
+    pg_timeout_no_inv_pending = False
     pg_stop_events: list[tuple[str | None, str, str]] = []
     parse_errors = 0
     new_cursor = after_cursor
@@ -574,9 +577,9 @@ def collect_journal(
     try:
         rc, out, _err, stdout_capped = runner(cmd, JOURNAL_TIMEOUT_S, JOURNAL_MAX_BYTES)
     except Exception:
-        return (warn_counts, 0, False, [], False, [], new_cursor, 0, False)
+        return (warn_counts, 0, False, [], False, False, [], new_cursor, 0, False)
     if rc != 0:
-        return (warn_counts, 0, stdout_capped, [], False, [], new_cursor, 0, False)
+        return (warn_counts, 0, stdout_capped, [], False, False, [], new_cursor, 0, False)
 
     lines_capped = stdout_capped
     raw_lines = out.splitlines()
@@ -646,6 +649,7 @@ def collect_journal(
                     pg_timeout_invs.append(inv_l)
             else:
                 pg_timeout_no_inv = True
+                pg_timeout_no_inv_pending = True
 
         # B2: ground PG per-invocation result events in unforgeable init.scope + _UID=0 messages.
         if is_root_init and entry.get("UNIT") == "proving-ground.service":
@@ -660,8 +664,10 @@ def collect_journal(
             unit_res = raw_ur if isinstance(raw_ur, str) and raw_ur in VALID_UNIT_RESULTS else ""
             if msg_id == SD_MESSAGE_UNIT_SUCCEEDED:
                 pg_stop_events.append((ev_inv, "succeeded", "success"))
+                pg_timeout_no_inv_pending = False
             elif msg_id == SD_MESSAGE_UNIT_FAILED:
                 pg_stop_events.append((ev_inv, "failed", unit_res))
+                pg_timeout_no_inv_pending = False
 
     return (
         warn_counts,
@@ -669,6 +675,7 @@ def collect_journal(
         lines_capped,
         pg_timeout_invs,
         pg_timeout_no_inv,
+        pg_timeout_no_inv_pending,
         pg_stop_events,
         new_cursor,
         parse_errors,
@@ -684,6 +691,7 @@ def compute_proving_ground(
     journal_clean: bool,
     pg_timeout_invs: list[str],
     pg_timeout_no_inv: bool,
+    pg_timeout_no_inv_pending: bool | None = None,
     pg_stop_events: list[tuple[str | None, str, str]],
     prev_last_stop: str,
     prev_stop_at: str | None,
@@ -711,10 +719,11 @@ def compute_proving_ground(
     for inv in list(prev_timeout_invs) + list(pg_timeout_invs):
         if INVOCATION_RE.match(inv) and inv not in merged_timeout_invs:
             merged_timeout_invs.append(inv)
-    # W8a.1 item 1: if an ID-less timeout warning arrives while PG is running and pg_invocation
-    # is known, persist pg_invocation so a stop landing in the next window stays forced.
+    # W8a.1 item 1 + R1-N1: if an ID-less timeout warning is still pending (no subsequent PG stop
+    # event cleared it) while PG is running and pg_invocation is known, persist pg_invocation.
+    pending_idless = pg_timeout_no_inv if pg_timeout_no_inv_pending is None else pg_timeout_no_inv_pending
     if (
-        pg_timeout_no_inv
+        pending_idless
         and units_ok
         and pg_unit["active"] in RUNNING_STATES
         and pg_invocation is not None
@@ -1114,6 +1123,7 @@ def build_aiserver_status(
         lines_capped,
         pg_timeout_invs,
         pg_timeout_no_inv,
+        pg_timeout_no_inv_pending,
         pg_stop_events,
         new_j_cursor,
         j_parse_err,
@@ -1130,6 +1140,7 @@ def build_aiserver_status(
         journal_clean=(j_ok and not lines_capped),
         pg_timeout_invs=pg_timeout_invs,
         pg_timeout_no_inv=pg_timeout_no_inv,
+        pg_timeout_no_inv_pending=pg_timeout_no_inv_pending,
         pg_stop_events=pg_stop_events,
         prev_last_stop=prev_pg_stop,
         prev_stop_at=prev_pg_stop_at,
