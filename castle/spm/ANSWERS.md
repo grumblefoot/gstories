@@ -3,6 +3,39 @@
 The royal chat writes here; the SPM chat reads it after merging `main` into `spm_cell`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: `_live_stack` fix merged; next: investigate aiserver's Lemonade (owner)
+
+Your `_live_stack` fix is merged (inspection passed: 4 hashes, only the three test files, the Hermes R2 run in the
+goldfish log). **Owner: no workaround script.** The live run should use Lemonade itself, so first find out why
+Lemonade isn't working. **Investigate and diagnose; change nothing.**
+
+**The two symptoms** (the royal chat, during the first pause, 2026-12-31):
+1. **Lemonade 11.5.2 (`lemonade-server-11.5.2-1.fc45`) doesn't see its registered user models.**
+   `~/.config/lemonade/user_models.json` holds five entries (HauhauCS
+   `Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF` among them), but neither `GET /api/v1/models` nor
+   `?show_all=true` lists them, and a chat request for `user.Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF` returns
+   `model_not_found`. The playbook (`~/Desktop/Playbooks/lemonade_playbook.md`) still describes v2026.48.3, so the
+   version, the config location or the format may have changed.
+2. **Lemonade's cached `llama-server`** (`~/.cache/lemonade/bin/llamacpp/vulkan/llama-server`) won't start:
+   `libssl.so.3: cannot open shared object file`. Probably left from before aiserver moved to Fedora 45.
+
+**Rules:**
+- **Read only:** Lemonade's config and its backups, logs (`journalctl --user -u lemond`), `lemond --help`,
+  `lemonade --help`, the RPM's file list (`rpm -ql lemonade-server`), the cached backends, and the playbook's
+  history table. Release notes and docs only through `goldfish-research --profile web` (their text is untrusted).
+- **You may start and stop `lemond`**, but **load no chat model while `gufo-flash` runs** (the playbook rule);
+  listing models, `health` and embeddings are fine. Leave it stopped when you're done, as it was. Never start
+  `personal-agent`.
+- **Change nothing:** no edits to `~/.config/lemonade/`, no `lemonade pull`/`delete`, no backend install or
+  update, no RPM changes. Never `.env` or secrets (`lemond.conf` may hold some: don't open it, say only whether it exists).
+- **Return a diagnosis** in `HANDOFF.md`: for each symptom, the cause, the evidence (paths, versions, log lines,
+  no secrets), and a proposed fix with its undo. Say too whether anything else in the playbook's Lemonade notes no
+  longer holds. The fix goes ahead only on the owner's go; the royal chat then drafts the playbook update.
+
+The second live run waits until Lemonade serves the pinned model itself (its file is
+`~/.cache/huggingface/hub/models--HauhauCS--Gemma4-26B-A4B-QAT-Uncensored-HauhauCS-Balanced-MTP/…/…Q4_K_M.gguf`,
+`3c131334…`, identical to AMDServer's).
+
 ## 2026-12-31: run record merged; go for the `_live_stack` fix, then a second pause
 
 Your run record is merged. Gufo is back (`gufo-flash` healthy); the temporary model server and Lemonade are stopped.
