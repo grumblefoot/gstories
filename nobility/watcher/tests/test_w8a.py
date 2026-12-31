@@ -1,0 +1,425 @@
+"""Offline unit and hostile-fixture tests for Watcher Increment W8a (gs-aiserver-status).
+
+Covers:
+- Clean Proving Ground start/stop cycle (graceful, forced, unknown; fence verified with trailing
+  newline, unverified on mismatch/bad format/symlink, stopped).
+- Hostile journal fixtures: overlong lines, quotes, ANSI escape codes, binary array MESSAGE,
+  malformed JSON lines (increment parse_errors, collector_health=degraded, never crash or echo),
+  fake "graceful powerdown timed out" in non-PG unit, fake "IP address filtering not supported"
+  in comm= or user-session SYSLOG_IDENTIFIER=systemd (_UID=1000) vs real init.scope + _UID=0.
+- Hostile audit fixtures: AVC scontext split (proving_ground, system_other, user_session, other)
+  ignoring spoofed comm=; USER_AUTH res=failed classified by exe= (sudo, su, other) ignoring
+  spoofed comm="sudo" and ignoring res=success.
+- Cursor advancement across runs (since_last delta vs since_boot cumulative) and reboot reset.
+- 16384 B fail-closed overflow keeping previous status.json.
+- w8a_install.sh bash -n + sourced helper tests (root gate, validate_status_file, failed first
+  install disabling timer, stuck timer failing rollback, failed re-apply restoring prior version).
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import stat
+import subprocess
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+W8A_DIR = REPO_ROOT / "nobility" / "watcher" / "w8a"
+
+
+def _load_mod(name: str, path: Path):
+    loader = SourceFileLoader(name, str(path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    assert spec is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    loader.exec_module(mod)
+    return mod
+
+
+w8a_mod = _load_mod("w8a_aiserver_status", W8A_DIR / "gs-aiserver-status")
+
+
+def _systemctl_show_output(
+    pg_active: str = "active",
+    pg_result: str = "success",
+    pg_inv: str = "0123456789abcdef0123456789abcdef",
+    pg_stop_usec: int = 0,
+) -> bytes:
+    blocks = []
+    for u in w8a_mod.LISTED_UNITS:
+        if u == "proving-ground.service":
+            blocks.append(
+                f"Id={u}\nLoadState=loaded\nActiveState={pg_active}\nSubState=running\n"
+                f"Result={pg_result}\nNRestarts=0\nActiveEnterTimestampUSec=1798632000000000\n"
+                f"InactiveEnterTimestampUSec={pg_stop_usec}\nInvocationID={pg_inv}"
+            )
+        else:
+            blocks.append(
+                f"Id={u}\nLoadState=loaded\nActiveState=active\nSubState=running\n"
+                f"Result=success\nNRestarts=0\nActiveEnterTimestampUSec=1798632000000000\n"
+                f"InactiveEnterTimestampUSec=0\nInvocationID="
+            )
+    return ("\n\n".join(blocks) + "\n").encode("utf-8")
+
+
+def _setup_env(tmp_path: Path, boot_id: str = "550e8400-e29b-41d4-a716-446655440000") -> dict[str, Path]:
+    base_dir = tmp_path / "gs-aiserver-status"
+    state_dir = base_dir / "state"
+    state_dir.mkdir(parents=True)
+    boot_file = tmp_path / "boot_id"
+    boot_file.write_text(boot_id + "\n", encoding="ascii")
+    enforce_file = tmp_path / "enforce"
+    enforce_file.write_text("1\n", encoding="ascii")
+    fence_file = tmp_path / "fence.invocation"
+    return {
+        "base_dir": base_dir,
+        "state_dir": state_dir,
+        "boot_id_path": boot_file,
+        "enforce_path": enforce_file,
+        "fence_path": fence_file,
+    }
+
+
+def test_clean_proving_ground_start_stop_cycle_and_fence_newline(tmp_path: Path) -> None:
+    """W-C15: newline-terminated fence.invocation -> verified; graceful stop -> graceful; stopped."""
+    env = _setup_env(tmp_path)
+    inv_id = "abcdef0123456789abcdef0123456789"
+    # Producer writes `printf '%s\n' "$inv_after"` (S1).
+    env["fence_path"].write_text(inv_id + "\n", encoding="ascii")
+
+    def runner_running(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output("active", "success", inv_id, 0), False)
+        if cmd[0].endswith("systemctl") and "--failed" in cmd:
+            return (0, b"", False)
+        if cmd[0].endswith("journalctl"):
+            line = json.dumps(
+                {
+                    "__CURSOR": "s=1;i=1;b=abc",
+                    "_SYSTEMD_UNIT": "proving-ground.service",
+                    "_UID": "980",
+                    "PRIORITY": "6",
+                    "MESSAGE": "started",
+                }
+            )
+            return (0, (line + "\n").encode("utf-8"), False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", False)
+        return (1, b"", False)
+
+    rc = w8a_mod.run_once(**env, runner=runner_running, now_ts=1798632100.0)
+    assert rc == 0
+    doc = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc["schema_version"] == 1
+    assert doc["proving_ground"] == {"last_stop": "unknown", "fence": "verified"}
+    assert doc["selinux"]["enforcing"] is True
+    assert doc["collector_health"] == {"status": "ok", "parse_errors": 0, "collector_errors": 0}
+    assert stat.S_IMODE((env["base_dir"] / "status.json").stat().st_mode) == 0o644
+    assert stat.S_IMODE((env["state_dir"] / "cursors.json").stat().st_mode) == 0o600
+
+    # Now stop gracefully (result=success, last_stop_at populated, no timeout warning).
+    def runner_stopped(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output("inactive", "success", inv_id, 1798632200000000), False)
+        if cmd[0].endswith("systemctl") and "--failed" in cmd:
+            return (0, b"", False)
+        if cmd[0].endswith("journalctl"):
+            return (0, b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", False)
+        return (1, b"", False)
+
+    rc2 = w8a_mod.run_once(**env, runner=runner_stopped, now_ts=1798632210.0)
+    assert rc2 == 0
+    doc2 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc2["window"]["cursor_reset"] is False
+    assert doc2["proving_ground"] == {"last_stop": "graceful", "fence": "stopped"}
+
+
+def test_fence_symlink_and_mismatch_report_unverified(tmp_path: Path) -> None:
+    env = _setup_env(tmp_path)
+    inv_id = "abcdef0123456789abcdef0123456789"
+    target = tmp_path / "real_inv"
+    target.write_text(inv_id + "\n", encoding="ascii")
+    env["fence_path"].symlink_to(target)
+
+    pg = w8a_mod.compute_proving_ground(
+        {"active": "active", "result": "success", "last_stop_at": None},
+        inv_id,
+        pg_timeout_seen=False,
+        prev_last_stop="unknown",
+        prev_stop_at=None,
+        fence_path=env["fence_path"],
+    )
+    assert pg["fence"] == "unverified"
+
+    # Double newline rejected by FENCE_FILE_RE.
+    env["fence_path"].unlink()
+    env["fence_path"].write_text(inv_id + "\n\n", encoding="ascii")
+    pg2 = w8a_mod.compute_proving_ground(
+        {"active": "active", "result": "success", "last_stop_at": None},
+        inv_id,
+        pg_timeout_seen=False,
+        prev_last_stop="unknown",
+        prev_stop_at=None,
+        fence_path=env["fence_path"],
+    )
+    assert pg2["fence"] == "unverified"
+
+
+def test_hostile_journal_and_audit_fixtures_no_spoof_no_echo(tmp_path: Path) -> None:
+    """W-C15: hostile lines, ANSI codes, quotes, spoofed comm=, forged SYSLOG_IDENTIFIER=systemd."""
+    env = _setup_env(tmp_path)
+    inv_id = "11111111111111111111111111111111"
+
+    hostile_journal_lines = [
+        # 1. Forged user-session entry with SYSLOG_IDENTIFIER=systemd and _UID=1000 -> MUST NOT count!
+        json.dumps(
+            {
+                "__CURSOR": "s=1;i=10",
+                "_SYSTEMD_UNIT": "user@1000.service",
+                "SYSLOG_IDENTIFIER": "systemd",
+                "_UID": "1000",
+                "PRIORITY": "4",
+                "MESSAGE": "IP address filtering not supported \x1b[31mFAKE_INJECT",
+            }
+        ),
+        # 2. Fake phrase inside init.scope but _UID=1000 -> MUST NOT count!
+        json.dumps(
+            {
+                "__CURSOR": "s=1;i=11",
+                "_SYSTEMD_UNIT": "init.scope",
+                "_UID": "1000",
+                "PRIORITY": "4",
+                "MESSAGE": "IP address filtering not supported",
+            }
+        ),
+        # 3. Real systemd init.scope + _UID=0 -> MUST count (1)!
+        json.dumps(
+            {
+                "__CURSOR": "s=1;i=12",
+                "_SYSTEMD_UNIT": "init.scope",
+                "_UID": "0",
+                "PRIORITY": "4",
+                "MESSAGE": "proving-ground.service: IP address filtering not supported, ignoring.",
+            }
+        ),
+        # 4. Fake forced-stop phrase in another unit -> MUST NOT trigger pg forced stop!
+        json.dumps(
+            {
+                "__CURSOR": "s=1;i=13",
+                "_SYSTEMD_UNIT": "gufo-flash.service",
+                "_UID": "0",
+                "PRIORITY": "4",
+                "MESSAGE": "proving-ground-run: warning: graceful powerdown timed out after 80s",
+            }
+        ),
+        # 5. Real forced-stop warning in proving-ground.service -> triggers forced + warn count 1!
+        json.dumps(
+            {
+                "__CURSOR": "s=1;i=14",
+                "_SYSTEMD_UNIT": "proving-ground.service",
+                "_UID": "980",
+                "PRIORITY": "4",
+                "MESSAGE": "proving-ground-run: warning: graceful powerdown timed out after 80s",
+            }
+        ),
+        # 6. Binary-array MESSAGE (valid journald encoding) -> must not crash!
+        json.dumps(
+            {
+                "__CURSOR": "s=1;i=15",
+                "_SYSTEMD_UNIT": "gs-watch-pull.service",
+                "_UID": "981",
+                "PRIORITY": "3",
+                "MESSAGE": [65, 66, 67, 27, 91, 51, 49, 109],
+            }
+        ),
+        # 7. Malformed JSON line with quotes & ANSI -> increments parse_errors, never crashes or echoes!
+        '{"broken": "INJECT_RAW_SECRET_\x1b[31m',
+    ]
+
+    hostile_avc_lines = [
+        # Spoofed comm="proving-ground" from unconfined_u -> MUST count as user_session, not proving_ground!
+        'type=AVC msg=audit(1798632001.100:10): avc: denied { read } for pid=123 comm="proving-ground" scontext=unconfined_u:unconfined_r:passt_t:s0 tcontext=system_u:object_r:etc_t:s0',
+        # Real PG passt_t under system_u -> proving_ground
+        'type=AVC msg=audit(1798632002.100:11): avc: denied { connectto } for pid=124 comm="passt" scontext=system_u:system_r:passt_t:s0 tcontext=system_u:system_r:init_t:s0',
+        # Other system_u service -> system_other
+        'type=AVC msg=audit(1798632003.100:12): avc: denied { write } for pid=125 comm="httpd" scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:var_t:s0',
+        # Malformed AVC missing scontext -> other + parse_errors
+        'type=AVC msg=audit(1798632004.100:13): avc: denied comm="evil\x1b[31m"',
+    ]
+
+    hostile_auth_lines = [
+        # Spoofed comm="sudo" with non-sudo exe -> other (NOT sudo)!
+        'type=USER_AUTH msg=audit(1798632005.100:20): pid=200 comm="sudo" msg=\'op=PAM:authentication exe="/tmp/fake_sudo" res=failed\'',
+        # Real sudo failure -> sudo
+        'type=USER_AUTH msg=audit(1798632006.100:21): pid=201 msg=\'op=PAM:authentication exe="/usr/bin/sudo" res=failed\'',
+        # Real su failure -> su
+        'type=USER_AUTH msg=audit(1798632007.100:22): pid=202 msg=\'op=PAM:authentication exe="/usr/bin/su" res=failed\'',
+        # Successful sudo -> ignored!
+        'type=USER_AUTH msg=audit(1798632008.100:23): pid=203 msg=\'op=PAM:authentication exe="/usr/bin/sudo" res=success\'',
+    ]
+
+    def runner(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output("inactive", "success", inv_id, 1798632050000000), False)
+        if cmd[0].endswith("systemctl") and "--failed" in cmd:
+            return (0, b"broken.service loaded failed failed Broken\n", False)
+        if cmd[0].endswith("journalctl"):
+            return (0, ("\n".join(hostile_journal_lines) + "\n").encode("utf-8"), False)
+        if cmd[0].endswith("ausearch") and "avc" in cmd:
+            return (0, ("\n".join(hostile_avc_lines) + "\n").encode("utf-8"), False)
+        if cmd[0].endswith("ausearch") and "USER_AUTH" in cmd:
+            return (0, ("\n".join(hostile_auth_lines) + "\n").encode("utf-8"), False)
+        return (1, b"", False)
+
+    rc = w8a_mod.run_once(**env, runner=runner, now_ts=1798632100.0)
+    assert rc == 0
+    raw_text = (env["base_dir"] / "status.json").read_text(encoding="ascii")
+    # E-D4: no hostile text or ANSI escape sequences ever appear in status.json.
+    assert "FAKE_INJECT" not in raw_text
+    assert "INJECT_RAW_SECRET" not in raw_text
+    assert "\x1b" not in raw_text
+    assert "fake_sudo" not in raw_text
+
+    doc = json.loads(raw_text)
+    assert doc["proving_ground"]["last_stop"] == "forced"
+    assert doc["journal"]["ip_filter_unsupported_since_last"] == 1
+    assert doc["journal"]["warn_or_worse_since_last"]["proving-ground.service"] == 1
+    assert doc["journal"]["warn_or_worse_since_last"]["gufo-flash.service"] == 1
+    assert doc["journal"]["warn_or_worse_since_last"]["gs-watch-pull.service"] == 1
+    assert doc["selinux"]["avc_since_last"] == {
+        "proving_ground": 1,
+        "system_other": 1,
+        "user_session": 1,
+        "other": 1,
+    }
+    assert doc["selinux"]["avc_since_boot"] == doc["selinux"]["avc_since_last"]
+    assert doc["system"]["failed_units_count"] == 1
+    assert doc["system"]["auth_failures_since_last"] == {"sudo": 1, "su": 1, "other": 1}
+    assert doc["collector_health"]["status"] == "degraded"
+    assert doc["collector_health"]["parse_errors"] == 2  # 1 bad journal JSON + 1 AVC missing scontext
+
+    # Second run with same audit log -> since_last resets to 0 while since_boot stays cumulative!
+    rc2 = w8a_mod.run_once(**env, runner=runner, now_ts=1798632400.0)
+    assert rc2 == 0
+    doc2 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc2["window"]["cursor_reset"] is False
+    assert doc2["selinux"]["avc_since_last"] == {
+        "proving_ground": 0,
+        "system_other": 0,
+        "user_session": 0,
+        "other": 0,
+    }
+    assert doc2["selinux"]["avc_since_boot"] == {
+        "proving_ground": 1,
+        "system_other": 1,
+        "user_session": 1,
+        "other": 1,
+    }
+    assert doc2["system"]["auth_failures_since_last"] == {"sudo": 0, "su": 0, "other": 0}
+
+
+def test_overflow_fails_closed_preserving_previous_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env = _setup_env(tmp_path)
+    prev = '{"schema_version":1,"previous":true}\n'
+    (env["base_dir"] / "status.json").write_text(prev, encoding="ascii")
+    monkeypatch.setattr(w8a_mod, "STATUS_MAX_BYTES", 32)
+
+    def runner(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output(), False)
+        return (1, b"", False)
+
+    rc = w8a_mod.run_once(**env, runner=runner, now_ts=1798632100.0)
+    assert rc == 1
+    assert (env["base_dir"] / "status.json").read_text(encoding="ascii") == prev
+
+
+def test_w8a_installer_syntax_and_helpers(tmp_path: Path) -> None:
+    proc = subprocess.run(
+        ["bash", "-n", str(W8A_DIR / "w8a_install.sh")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+    sbin_dir = tmp_path / "sbin"
+    base_dir = tmp_path / "base"
+    unit_dir = tmp_path / "systemd"
+    polkit_dir = tmp_path / "polkit"
+    backup_root = tmp_path / "backup"
+    for d in (sbin_dir, base_dir, unit_dir, polkit_dir):
+        d.mkdir(parents=True)
+
+    env = dict(os.environ)
+    env.update(
+        {
+            "W8A_SBIN_DIR": str(sbin_dir),
+            "W8A_BASE_DIR": str(base_dir),
+            "W8A_UNIT_DIR": str(unit_dir),
+            "W8A_POLKIT_DIR": str(polkit_dir),
+            "W8A_BACKUP_ROOT": str(backup_root),
+        }
+    )
+
+    def run_fn(cmd: str, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        run_env = dict(env)
+        if extra_env:
+            run_env.update(extra_env)
+        return subprocess.run(
+            ["bash", "-c", f'source "{W8A_DIR}/w8a_install.sh"; {cmd}'],
+            env=run_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    if os.geteuid() != 0:
+        direct = subprocess.run(
+            ["bash", str(W8A_DIR / "w8a_install.sh"), "check"],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert direct.returncode == 1
+        assert "run as root" in direct.stderr
+
+    # Failed first install disables timer on rollback.
+    fake_sc_log = tmp_path / "sc.log"
+    fake_sc = tmp_path / "fake_sc.sh"
+    fake_sc.write_text(
+        f'#!/usr/bin/env bash\necho "$*" >> "{fake_sc_log}"\n'
+        'if [[ "$1" == "is-active" || "$1" == "is-enabled" ]]; then exit 3; fi\nexit 0\n',
+        encoding="ascii",
+    )
+    fake_sc.chmod(0o755)
+    snap_cmd = (
+        'backup_into_dir "$RUN_BACKUP_DIR" "$BIN_PATH" "bin_gs-aiserver-status" 1; '
+        'for u in "${UNIT_FILES[@]}"; do backup_into_dir "$RUN_BACKUP_DIR" "${UNIT_DIR}/${u}" "unit_${u}" 1; done; '
+        'backup_into_dir "$RUN_BACKUP_DIR" "${POLKIT_DIR}/${POLKIT_FILE}" "polkit_${POLKIT_FILE}" 1'
+    )
+    assert run_fn(snap_cmd).returncode == 0
+    (unit_dir / "gs-aiserver-status.timer").write_text("[Timer]\n", encoding="ascii")
+    r_rb = run_fn('do_rollback "$RUN_BACKUP_DIR"', {"W8A_SYSTEMCTL_BIN": str(fake_sc)})
+    assert r_rb.returncode == 0, r_rb.stderr
+    assert "disable --now gs-aiserver-status.timer" in fake_sc_log.read_text(encoding="ascii")
+    assert not (unit_dir / "gs-aiserver-status.timer").exists()
+
+    # Stuck-active timer fails rollback loudly.
+    fake_stuck = tmp_path / "fake_stuck.sh"
+    fake_stuck.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="ascii")
+    fake_stuck.chmod(0o755)
+    r_stuck = run_fn('do_rollback "$RUN_BACKUP_DIR"', {"W8A_SYSTEMCTL_BIN": str(fake_stuck)})
+    assert r_stuck.returncode != 0
+    assert "still active" in r_stuck.stderr

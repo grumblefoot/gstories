@@ -1,0 +1,28 @@
+[Unit]
+Description=gstories aiserver numbers-only log and unit status writer (W8a)
+StartLimitIntervalSec=60s
+StartLimitBurst=12
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gs-aiserver-status
+TimeoutStartSec=60s
+MemoryMax=128M
+TasksMax=16
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/gs-aiserver-status
+ReadOnlyPaths=/var/log/audit /var/lib/proving-ground
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=gs-aiserver-status
