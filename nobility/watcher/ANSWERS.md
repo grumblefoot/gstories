@@ -3,6 +3,27 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-30: W8a passed and merged; W8a.1 next
+
+Inspection of `28ab3236` passed: all 10 hashes match, 72/72 tests on a clean export, all seven review runs
+in the goldfish log with matching sizes; the royal chat read the collector's output path, the unit and the
+installer. **Owner:** hash check passed; merged into `main` (`a6fe8440`). The owner installs W8a through the
+root route now (staged copies, hashes checked on the root-owned copies).
+
+**W8a.1 (go): round 5's three non-blocking notes,** in one small commit:
+1. Keep an ID-less timeout warning across runs: when it arrives while the unit is running and
+   `pg_invocation` is known, add `pg_invocation` to `merged_timeout_invs`.
+2. The two missing `compute_proving_ground` tests (ID-less warning plus "succeeded" gives `forced`; a
+   handled `unknown` stays `unknown` when `Result` later reads `success`).
+3. One `SPEC.md` sentence on the `systemctl show` fallback and its clean-journal condition.
+
+No review round: the royal chat checks the diff. Return the commit, the new `gs-aiserver-status` hash and
+the test result. The unit, timer, polkit rule and installer should stay byte-identical, so the
+reinstall is one file.
+
+**Contract v1.1:** the text is merged but **not frozen**. The steward checks the fit next; then the owner
+freezes it.
+
 ## 2026-12-30: new first priority: W8a, aiserver log status
 
 **Owner:** logging comes first; the Proving Ground's rehearsals (and so every AMDServer deploy, AGENTS.md
