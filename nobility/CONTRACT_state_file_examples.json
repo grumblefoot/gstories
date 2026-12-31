@@ -1,6 +1,6 @@
 {
-  "contract_version": "1.0",
-  "description": "Golden state.json test vectors for Watcher (W7) and Steward (S4) per nobility/CONTRACT_state_file.md v1.0 (Interface 1, N9).",
+  "contract_version": "1.1",
+  "description": "Golden state.json test vectors for Watcher (W7) and Steward (S4) per nobility/CONTRACT_state_file.md v1.1 (Interface 1, N9, forebuilding S12-R20).",
   "state_json_cases": [
     {
       "name": "valid_normal_clear",
@@ -141,6 +141,97 @@
         }
       },
       "note": "Steward fit confirmation (e): valid on read when source_status_at is non-null; steward honours close and stop and ignores restart rather than dropping close. Watcher itself never emits restart while front_door=close."
+    },
+    {
+      "name": "valid_forebuilding_stop",
+      "accepted": true,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:05:02Z",
+        "source_status_at": "2026-12-30T14:05:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {
+          "forebuilding": "stop"
+        }
+      },
+      "note": "v1.1 (forebuilding S12-R20): Bucket-S s_forebuilding mismatch latches unit_actions[forebuilding]=stop."
+    },
+    {
+      "name": "valid_forebuilding_restart",
+      "accepted": true,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:10:02Z",
+        "source_status_at": "2026-12-30T14:10:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {
+          "forebuilding": "restart"
+        }
+      },
+      "note": "v1.1 (forebuilding S12-R20): forebuilding in required_units allows restart under steward 1-per-24h cooldown."
+    },
+    {
+      "name": "valid_forebuilding_stop_with_close_and_other_stop",
+      "accepted": true,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:11:02Z",
+        "source_status_at": "2026-12-30T14:11:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "close",
+        "front_door_reason": "bucket_p_mismatch",
+        "unit_actions": {
+          "forebuilding": "stop",
+          "llm-chat": "stop"
+        }
+      },
+      "note": "v1.1: forebuilding=stop combined with another latched stop and front_door=close is valid."
+    },
+    {
+      "name": "invalid_forebuilding_bad_action",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:12:02Z",
+        "source_status_at": "2026-12-30T14:12:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {
+          "forebuilding": "reload"
+        }
+      },
+      "note": "v1.1 (N-1): forebuilding unit_actions value must be stop or restart, never reload."
+    },
+    {
+      "name": "invalid_unknown_unit_key",
+      "accepted": false,
+      "payload": {
+        "version": 1,
+        "generated_at": "2026-12-30T14:13:02Z",
+        "source_status_at": "2026-12-30T14:13:00Z",
+        "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+        "update_gate": "blocked",
+        "unreviewed_on_castle": false,
+        "front_door": "normal",
+        "front_door_reason": null,
+        "unit_actions": {
+          "unknown-unit": "restart"
+        }
+      },
+      "note": "v1.1: unknown unit_actions key must be rejected."
     },
     {
       "name": "invalid_stfront_stop",
