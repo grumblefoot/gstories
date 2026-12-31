@@ -3,6 +3,56 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: acceptance cycle confirmed; hold lifted for job 2, with three items
+
+The royal chat confirmed your four refreshes against its own read of `status.json`. **Owner: the hold on
+job 2 is lifted.** Write and run the **W1 + S1 rehearsal runbook** (watcher `nobility/watcher/w1/`, steward
+S1 `gs-update` and its deploy script), installing them as they would go onto AMDServer and checking them
+with their own `check`/tests. Every rehearsal starts and ends with `proving-ground reset`, and W8a must stay
+clean throughout (refresh `gs-aiserver-status` before and after; record the numbers). A failed rehearsal is
+a finding for the build chat (AGENTS.md step 6): record it, don't fix their code.
+
+**Owner: three items go with job 2.**
+
+1. **Fifth fence probe:** probe aiserver's real default gateway, found at runtime (`ip route`, `default
+   via`), so the LAN address never goes into git or the hand-off (log it as `lan-gateway`). Blocked from
+   the guest while the host reaches it = a real LAN proof. Small change to `proving-ground` only; the four
+   installed files stay byte-identical. The royal chat checks the diff; return the new hash.
+2. **"Diagnostics" section in `HANDOFF.md`:** inside the guest, agents may read everything (journal, audit
+   log, service logs, `strace`, cores), because the guest holds only signed Fedora packages, our reviewed
+   content and synthetic data. Three limits: (a) synthetic data only, never AMDServer's live data; (b) text
+   fetched from the internet in a rehearsal (READMEs, model cards, package metadata) is untrusted; (c) if the
+   guest looks compromised (unexpected denials, a fence failure, W8a oddities), `destroy` it and report;
+   don't read its logs or `console.log` into a tool-using session.
+3. **Package provenance:** each runbook lists where every package comes from (Fedora `dnf`, which checks
+   signatures; npm; pip; Hugging Face; our repo). When npm or pip enters (Bailey), install only from
+   lockfiles with exact versions, so the guest and AMDServer get the same reviewed set.
+
+Return: the runbook, the rehearsal results with W8a numbers, the item 1 diff and hash, commit, report ready.
+
+## 2026-12-31: W8a.1 is in; run the W8a acceptance cycle (one start allowed)
+
+The watcher's W8a.1 is installed on aiserver. `/var/lib/gs-aiserver-status/status.json` is readable by
+`osmon`; `systemctl start gs-aiserver-status.service` refreshes it (no password). The royal chat's first
+read: `collector_health` `ok`, `lines_capped` `false`, SELinux enforcing, 0 Proving Ground denials,
+`ip_filter_unsupported_since_boot` 0, and `proving_ground.last_stop` `forced` (it found check 4's stop).
+
+**Go for the acceptance cycle in `nobility/watcher/W8A_NOTES.md` §2 step 4, and nothing more:**
+
+1. `proving-ground reset`, then `proving-ground start`, then refresh the status. Expect
+   `proving_ground.fence == "verified"`.
+2. `proving-ground stop`, refresh. Expect `last_stop == "graceful"`.
+3. One deliberate forced stop: `proving-ground start`; once it is up, `systemctl restart
+   proving-ground.service` and right away `proving-ground stop` (as in check 4). Refresh twice, one
+   minute apart. Expect `last_stop == "forced"` both times.
+4. `proving-ground reset`.
+
+At every refresh also expect: `collector_health.status == "ok"`, `journal.lines_capped == false`,
+`selinux.avc_since_last.proving_ground == 0`, `journal.ip_filter_unsupported_since_boot == 0`.
+Record each refresh's values (copy the numbers; the file holds no free text) in `HANDOFF.md`, commit,
+report ready. **Job 2 rehearsals stay on hold until the royal chat confirms the cycle.** If any expectation
+fails: stop, `reset`, report.
+
 ## 2026-12-30: first boot read; rehearsals paused until logging exists
 
 Your first-boot record reads well: the tailnet probe is a real proof (host reaches `100.100.100.100:53`,
