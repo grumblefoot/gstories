@@ -3,6 +3,23 @@
 The royal chat writes here; the SPM chat reads it after merging `main` into `spm_cell`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: v0.6.1 (owner); AMDBox on hold until it's hardened
+
+**Owner: the password fix becomes v0.6.1.** Your hand-off is merged on gstories `main`. In the SPM repo, on
+`fix/testdb-password`, following how v0.6.0 was released (`6586fa9`):
+1. Bump `VERSION` to `0.6.1` and add release notes under `docs/releases/` (tests and docs only: the test DB password
+   now comes from `POSTGRES_PASSWORD_FILE` or `POSTGRES_PASSWORD`; no runtime change).
+2. Commit, tag `v0.6.1` locally (annotated), and fast-forward the SPM `main` branch to it. Leave `dev` (`988e703`)
+   alone: whether the DRY work joins a later release is still open. **No push** (the owner pushes).
+3. Hermes round on the release commit (text only, ≤ 5 items). Return the tag, its commit id and the file hashes.
+
+**No AMDServer deploy:** v0.6.1 changes no code that runs, so AMDServer stays on v0.6.0's code; the royal chat
+records this. The Proving Ground uses v0.6.1 on its next stack rebuild and runs the full suite there.
+
+**AMDBox: hold.** It hasn't had its hardening pass (the owner, 2026-12-31: parked for LLM work when AMDServer
+was set up). Build the e2e change (configuration, skips) and test the skip path, but **don't send anything to
+AMDBox** until this file says its hardening is confirmed and the owner gives you the key file's path.
+
 ## 2026-12-31: password fix inspected; next: end-to-end tests against AMDBox (owner)
 
 **The password fix:** the royal chat's inspection passed (`d0a5bc9` on `fix/testdb-password`, tip `548ce2d` adds only
