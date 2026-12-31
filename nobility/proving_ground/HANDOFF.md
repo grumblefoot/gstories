@@ -64,6 +64,25 @@ carry aiserver's tailnet identity (AMDServer's port 8000). systemd ignores `IPAd
 
 ## Builder's status
 
+### 2026-12-30 — First boot, fence check, clean snapshot, and check 4 passed (Proving Ground ready)
+
+- **`pg_host_setup.sh check`:** Owner confirmed `check: OK` after root-route `apply` and `osmon` re-login. (`getent group gs-proving` → `gs-proving:x:964:osmon`; `/var/lib/proving-ground` is `drwxrws--- gs-proving:gs-proving`; ran `proving-ground` via `sg gs-proving` because the IDE tool shell predated group refresh.)
+- **`proving-ground fetch`:** Verified `Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2` (`50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0`) against the clearsigned Fedora 45 CHECKSUM.
+- **`proving-ground create` (31 s, exit 0):**
+  - Unit rules reported:
+    - `IPAddressAllow=::1/128 127.0.0.0/8`
+    - `IPAddressDeny=192.168.0.0/16 240.0.0.0/4 172.16.0.0/12 224.0.0.0/4 ::/0 192.88.99.0/24 10.0.0.0/8 169.254.0.0/16 198.18.0.0/15 100.64.0.0/10 0.0.0.0/8`
+  - Four fence lines + summary:
+    - `proving-ground: fence probe 100.100.100.100/53: blocked (host reachable)`
+    - `proving-ground: fence probe 192.168.1.1/80: blocked (host unreachable — inconclusive alone)`
+    - `proving-ground: fence probe 10.0.0.1/80: blocked (host unreachable — inconclusive alone)`
+    - `proving-ground: fence probe 169.254.169.254/80: blocked (host unreachable — inconclusive alone)`
+    - `proving-ground: fence: loopback-gw and host-reachable targets (100.100.100.100/53) blocked, internet ok`
+  - Guest: SELinux `Enforcing`, `Fedora release 45 (Forty Five)`, `cloud-init` finished (exit 2 recoverable warnings), graceful shutdown succeeded, `clean` snapshot taken (`ready: yes`).
+- **Logs (`journalctl -u proving-ground`, `ausearch -m avc -ts recent`):** Not readable as unprivileged `osmon` (`osmon` is not in `adm`/`systemd-journal`/`wheel`; `/var/log/audit/audit.log` Permission denied). No boot, qemu `-sandbox`, or `passt` failures occurred during `create`. (Owner may inspect `journalctl -u proving-ground` and `ausearch -m avc -ts recent` via the root route if desired.)
+- **First-boot check 4:** `systemctl restart proving-ground.service` succeeded via polkit; `proving-ground ssh true` refused with exit 1 (`proving-ground: VM is not running with a verified fence; run: proving-ground start`). Stopped cleanly afterwards (`state: inactive`, `ready: yes`, `fence: unverified`).
+- **Proving Ground is ready for Job 2 (rehearsal runbooks, W1 + S1 first).**
+
 ### 2026-12-30 — Job 1 complete: clean Claude LGTM (Round 4)
 
 - **Reviewed commit:** `78396b34ebe8` (`78396b34ebe81a40f853a1716b4e3df5c3c4121e`, change `lylqqzwz`) on branch `proving_ground`.
