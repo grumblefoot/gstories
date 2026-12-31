@@ -17,23 +17,27 @@ UMask=0007
 RuntimeDirectory=proving-ground
 RuntimeDirectoryMode=0700
 ExecStart=/usr/local/libexec/proving-ground/run
-ExecStop=/usr/local/libexec/proving-ground/run stop
+ExecStop=/usr/local/libexec/proving-ground/run stop $MAINPID
 TimeoutStopSec=90
 KillMode=control-group
 Restart=no
 
 IPAddressAllow=localhost
-IPAddressDeny=100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 0.0.0.0/8 224.0.0.0/4 240.0.0.0/4
+IPAddressDeny=100.64.0.0/10 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 0.0.0.0/8 198.18.0.0/15 192.88.99.0/24 224.0.0.0/4 240.0.0.0/4
 # IPv4 only (passt -4): all IPv6 except ::1 (allowed above as localhost) is denied.
 IPAddressDeny=::/0
 
 MemoryMax=9G
+MemorySwapMax=0
 TasksMax=256
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/proving-ground
+ReadWritePaths=/var/lib/proving-ground/vm
+InaccessiblePaths=-/run/tailscale -/run/dbus -/run/user
 ProtectHome=yes
 PrivateTmp=yes
+PrivateIPC=yes
+ProtectProc=invisible
 DevicePolicy=closed
 DeviceAllow=/dev/kvm rw
 ProtectKernelTunables=yes
