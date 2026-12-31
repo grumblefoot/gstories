@@ -3,6 +3,28 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-30: job 1 inspection passed, merged; R4 fixes asked
+
+Inspection of `78396b34` passed: hashes match, `bash -n`, polkit parse and `systemd-analyze verify` re-run
+on an export, all four review runs found in the run log (exit 0, sizes match the reports). **Owner:** hash
+check passed; merged into `main` (`d872da6e`). Merge `main` into your branch first: it brings the new
+AGENTS.md rule (step 6, Proving Ground first).
+
+**Owner go: make round 4's non-blocking fixes R4-1 to R4-4 before `create`.** All in `proving-ground`:
+
+1. R4-1: the fence summary names only the targets the host could reach.
+2. R4-2: read the unit's `InvocationID` before `fence_check` and require the same value after it.
+3. R4-3: `active || die ...` just before the timed stop in `create`.
+4. R4-4: `status` prints whether `$READY_MARK` exists instead of opening the qcow2; `reset` re-checks for
+   symlinks after `cmd_stop`; `create` refuses if `$VM_DIR` already exists (`destroy` first).
+5. Optional: a clear message when `start` runs with no `vm/` folder (after `destroy`), since the unit
+   then fails at namespace setup with a confusing error (`ReadWritePaths=` path missing).
+
+No review round needed: the royal chat checks the diff. `pg_host_setup.sh`, the unit, the run script and
+the polkit rule must stay byte-identical (the owner is installing those hashes). Return the commit, the
+new SHA-256 of `proving-ground`, and `bash -n`. Don't run `fetch` or `create` until the royal chat
+answers; the owner runs `apply` meanwhile.
+
 ## 2026-12-30: start
 
 **Owner:** the rehearsal VM is the **Proving Ground**, with its own cell; it runs as a dedicated system
