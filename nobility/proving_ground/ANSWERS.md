@@ -3,6 +3,52 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: W1.3 passed; the castle snapshot (owner: middle way)
+
+Your W1.3 re-run is confirmed against the royal chat's own read of `status.json` (fence stopped, last stop
+graceful, health `ok`, 0 Proving Ground denials). W1.3 and S1 have both passed; the W1 + S1 window on
+AMDServer can now be planned.
+
+**Owner decision: the middle way.** Rehearsals stop being isolated. The VM keeps two snapshots:
+
+- `clean`: plain Fedora, as now.
+- `castle`: a running copy of what AMDServer should look like. Each step is added to it **after** it passes
+  its rehearsal, in the order it goes onto AMDServer. A new step is rehearsed on top of `castle`, so it meets
+  the steps before it.
+
+Before the rebuild and go-live (plan E 9a), one full rehearsal from `clean`, every step in order, proves the
+build from scratch.
+
+**Job 3:**
+1. **Tool change in `proving-ground`:** a way to save and return to `castle` (for example
+   `proving-ground save-castle` after a passed rehearsal, and `reset --castle`), keeping `clean` untouched and
+   `reset` meaning `clean` by default. The `READY_MARK`/fence rules apply as now. The four installed files
+   stay byte-identical; the royal chat checks the diff. Return the new hash.
+2. **First `castle`:** from `clean`, install W1.3 and S1 as the runbook does (no `rollback`), run their
+   `check`s and W8a before and after, then save `castle`. Record which steps it holds and their hashes in a
+   short "Castle contents" list in `HANDOFF.md`, kept up to date as steps are added.
+3. **Runbooks** say which snapshot they start from. Stand-ins for what the VM can't have (GPUs, the model
+   server, AMDServer's live v0.1 stack, `tailscale`) are named in each runbook, with what they don't prove.
+
+The same limits apply: synthetic data only; no live AMDServer data in `castle`, ever.
+
+## 2026-12-31: W1.3 merged; re-run the W1 rehearsal
+
+The watcher's W1.3 is on `main`: `gsmon-status` (`9ed20f53…866e`) reads the clock with read-only
+`adjtimex(2)` instead of running `chronyc` (W1-PG-1), and `w1_build.sh` (`25eabe13…daf`) starts the service
+once (W1-PG-2). Merge `main`, then re-run **the W1 rehearsal** from `runbook_w1_s1.md` (S1 passed; no need to
+repeat it unless the runbook does both together), `reset` first and last, W8a numbers before and after.
+
+Check as well (round 1's notes for the rehearsal):
+1. Zero SELinux denials from `gsmon-status` in the guest (`ausearch -m avc`), including its `tailscale` call
+   if the guest has `tailscale` (if not, say so; it gets checked in the window).
+2. `time_sync` in the guest's `status.json` reads `synced: true` with a small `offset_ms`; compare with
+   `chronyc tracking` run by hand in the guest, and record whether `/etc/chrony.conf` has `rtcsync`.
+3. `w1_build.sh check` passes 30/30 and `cancel` cancels the dead-man switch; the journal shows no
+   `Failed with result 'signal'` for `gsmon-status` after `apply`.
+
+Record results in `HANDOFF.md`, commit, report ready. A failure is a finding for the watcher.
+
 ## 2026-12-31: acceptance cycle confirmed; hold lifted for job 2, with three items
 
 The royal chat confirmed your four refreshes against its own read of `status.json`. **Owner: the hold on
