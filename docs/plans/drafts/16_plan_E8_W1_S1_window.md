@@ -54,7 +54,9 @@ and changes `gsmon`'s shell to `gsmon-dump` (`W1_NOTES.md` section 1).
   1. `sudo install -d -o root -g root -m 0700 /root/run /root/run/w1s1 /root/run/w1s1/h1`
   2. `sudo install -o root -g root -m 0700 /home/amdserveradmin/staging-w1s1/<file> /root/run/w1s1/<file>`
      for each file (and `h1/gs-update` into `/root/run/w1s1/h1/`).
-  3. `sudo sha256sum /root/run/w1s1/* /root/run/w1s1/h1/gs-update`, checked against section 2 **by the
+  3. `sudo sh -c 'cd /root/run/w1s1 && sha256sum s1_gs_update_deploy.sh h1/gs-update w1_build.sh gsmon-status gsmon-dump gsmon-status.service gsmon-status.timer 50-gs-caps.conf gs-app-logs.logrotate'`
+     (nine lines; a bare `sudo sha256sum /root/run/w1s1/*` expands the glob as the caller, who can't read
+     the folder, and hashes nothing; found in the 2026-12-31 window), checked against section 2 **by the
      owner**, from the royal chat's terminal output, before anything runs.
 
 ## 4. Steps
