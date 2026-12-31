@@ -78,6 +78,27 @@ synthetic data. Three limits apply:
 
 ## Builder's status
 
+### 2026-12-31 — W1.3 rehearsal re-run: PASS (30/30 check, cancel OK, 0 AVCs)
+
+- **Reviewed W1.3 inputs verified:**
+  - `nobility/watcher/w1/gsmon-status`: `9ed20f53ac50ca9a79b9c3bed888787b403f35d2f5a272acbd2ecdcc234a866e`
+  - `nobility/watcher/w1/w1_build.sh`: `25eabe13fd290b258c2fb1f91f4b9609d338ce8f7c46368c741c7f8d42a8adaf`
+- **Fence proof on start:** `100.100.100.100/53: blocked (host reachable)` and `lan-gateway/80: blocked (host reachable)` → `fence: loopback-gw and host-reachable targets (100.100.100.100/53 lan-gateway) blocked, internet ok`.
+- **W8a host status (before / after rehearsal):**
+  - Before (`2026-12-31T08:53:50Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `fence: stopped`, `auth_failures_since_last: 0/0/0`.
+  - After (`2026-12-31T08:54:52Z`, after `proving-ground reset`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `fence: stopped`, `auth_failures_since_last: 0/0/0`.
+- **Watcher W1.3 rehearsal (`runbook_w1_s1.md`, SELinux `Enforcing`): PASS**
+  - `apply` exit 0; `check` exit 0 (**30/30 PASS**, `CHECK: ALL PASS`; `status.json` `2524` bytes, `detail/p_egress_live.txt` present, `egress_rules_active: true`).
+  - **SELinux AVCs (`ausearch --input-logs -m avc -ts recent`):** `<no matches>` (**0 AVCs**) after `gsmon-status` and after `logrotate.service` (exit 0). Note: `tailscale` is not installed in the guest (checked in the live AMDServer window).
+  - **`time_sync` vs `chronyc tracking` + `rtcsync`:**
+    - `status.json`: `{'synced': True, 'offset_ms': 2}`
+    - `chronyc tracking`: `Stratum 3`, `Leap status: Normal`, `System time: 0.000001150 s fast`, `Last offset: -0.001147362 s`, `RMS offset: 0.001147362 s`
+    - `/etc/chrony.conf`: `rtcsync` present (line 21).
+  - **Journal (`gsmon-status.service`):** single clean run (`Starting` → `Deactivated successfully` → `Finished`); **0** `Failed with result 'signal'` / no killed first run (W1-PG-2 resolved).
+  - **`cancel`:** exit 0 (`CHECK: ALL PASS`, `dead-man's switch cancelled; W1.1 kept`).
+  - **`rollback`:** exit 0 (`20-gsmon.conf` removed, `sshd -t` OK).
+- **Post-rehearsal:** VM reset to `clean` (`ready: yes`, `state: inactive`, `fence: unverified`). Both W1.3 and S1 have now passed Proving Ground rehearsal.
+
 ### 2026-12-31 — Job 2: W1 + S1 rehearsal run (S1 PASS, W1 FAIL — real SELinux AVC finding)
 
 - **Three items completed:**
