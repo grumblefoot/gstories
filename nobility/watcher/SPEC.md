@@ -688,8 +688,9 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       and keep the previous `status.json` rather than writing truncated JSON). Readable by `osmon`,
       agents, and `gs-watch`.
     - `/var/lib/gs-aiserver-status/state/` (`root:root 0700`, `cursors.json` `root:root 0600`):
-      root-only cursor state (`boot_id`, `journal_cursor`, `audit_last_epoch_s`, `audit_last_serial`,
-      `last_run_at`, `last_pg_stop`) so `osmon` can neither read nor tamper with cursors.
+      root-only cursor state (`boot_id`, `journal_cursor`, `avc_cursor`, `auth_cursor`,
+      `avc_since_boot`, `last_run_at`, `last_pg_stop`, `last_pg_stop_at`, `last_pg_stop_inv`,
+      `pg_timeout_invocations`) so `osmon` can neither read nor tamper with cursors.
   - **Numbers and fixed words only (E-D4):** MUST NEVER emit raw log lines, `comm=`, file paths,
     usernames, or free-form messages. Anything outside fixed enums counts as `other`.
   - **Exact `status.json` v1 schema (`schema_version: 1`, max `16384` bytes):**
@@ -703,8 +704,8 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       `gs-watch-liveness.timer`, `gufo-flash.service`, `gs-aiserver-status.timer`), each
       `{ "active": <enum>, "sub": <enum>, "result": <enum>, "restarts": <int>,
       "last_start_at": <UTC|null>, "last_stop_at": <UTC|null> }` (strictly clamped enums,
-      `0 <= restarts <= 4294967295`; timestamps from `ActiveEnterTimestampUSec` /
-      `InactiveEnterTimestampUSec`).
+      `0 <= restarts <= 4294967295`; timestamps from `systemctl show --timestamp=unix`
+      `ActiveEnterTimestamp` / `InactiveEnterTimestamp`).
     - `proving_ground`: `{ "last_stop": <"graceful"|"forced"|"unknown">,
       "fence": <"verified"|"unverified"|"stopped"> }`:
       - `last_stop`: inspects `proving-ground.service` journal entries for its latest stop;
@@ -733,13 +734,14 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       everything else → `other`.
     - `journal`: `{ "warn_or_worse_since_last": { <each listed unit>: <int> },
       "ip_filter_unsupported_since_last": <int>, "lines_capped": <bool> }`. Read via
-      `/usr/bin/journalctl -o json --output-fields=__CURSOR,_SYSTEMD_UNIT,_UID,PRIORITY,MESSAGE`
+      `/usr/bin/journalctl -o json --output-fields=__CURSOR,_SYSTEMD_UNIT,_UID,PRIORITY,MESSAGE,_SYSTEMD_INVOCATION_ID,INVOCATION_ID,UNIT,MESSAGE_ID`
       (with `--after-cursor=<cursor>` when valid, else `-b`), capped at `10000` lines, `4 MiB`
       stdout, and `15 s` timeout per run. Counts per listed unit where `_SYSTEMD_UNIT == <unit>`
       and `PRIORITY ∈ {"0","1","2","3","4"}`; counts `ip_filter_unsupported_since_last` strictly
-      when `_SYSTEMD_UNIT == "init.scope"` **AND** `_UID == "0"` and `MESSAGE` contains
-      `"IP address filtering not supported"` (never matching client-forgeable `SYSLOG_IDENTIFIER`
-      or `comm=`; S2).
+      when `_SYSTEMD_UNIT == "init.scope"` **AND** `_UID == "0"` and `MESSAGE` contains a systemd
+      `bpf-firewall.c` unsupported phrase (`"unit configures an IP firewall"`,
+      `"BPF firewalling not supported"`, or `"does not support BPF/cgroup"`; never matching
+      client-forgeable `SYSLOG_IDENTIFIER` or `comm=`; S2).
     - `system`: `{ "failed_units_count": <int>, "auth_failures_since_last": { "sudo": <int>,
       "su": <int>, "other": <int> } }`. `failed_units_count` counts lines from
       `systemctl --failed --no-legend --no-pager --plain`; `auth_failures_since_last` counts

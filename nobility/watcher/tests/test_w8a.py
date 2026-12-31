@@ -51,22 +51,24 @@ def _systemctl_show_output(
     pg_active: str = "active",
     pg_result: str = "success",
     pg_inv: str = "0123456789abcdef0123456789abcdef",
-    pg_stop_usec: int = 0,
-    pg_start_usec: int = 1798632000000000,
+    pg_stop_sec: int = 0,
+    pg_start_sec: int = 1798632000,
 ) -> bytes:
+    start_val = f"@{pg_start_sec}" if pg_start_sec > 0 else ""
+    stop_val = f"@{pg_stop_sec}" if pg_stop_sec > 0 else ""
     blocks = []
     for u in w8a_mod.LISTED_UNITS:
         if u == "proving-ground.service":
             blocks.append(
                 f"Id={u}\nLoadState=loaded\nActiveState={pg_active}\nSubState=running\n"
-                f"Result={pg_result}\nNRestarts=0\nActiveEnterTimestampUSec={pg_start_usec}\n"
-                f"InactiveEnterTimestampUSec={pg_stop_usec}\nInvocationID={pg_inv}"
+                f"Result={pg_result}\nNRestarts=0\nActiveEnterTimestamp={start_val}\n"
+                f"InactiveEnterTimestamp={stop_val}\nInvocationID={pg_inv}"
             )
         else:
             blocks.append(
                 f"Id={u}\nLoadState=loaded\nActiveState=active\nSubState=running\n"
-                f"Result=success\nNRestarts=0\nActiveEnterTimestampUSec=1798632000000000\n"
-                f"InactiveEnterTimestampUSec=0\nInvocationID="
+                f"Result=success\nNRestarts=0\nActiveEnterTimestamp=@1798632000\n"
+                f"InactiveEnterTimestamp=\nInvocationID="
             )
     return ("\n\n".join(blocks) + "\n").encode("utf-8")
 
@@ -80,12 +82,15 @@ def _setup_env(tmp_path: Path, boot_id: str = "550e8400-e29b-41d4-a716-446655440
     enforce_file = tmp_path / "enforce"
     enforce_file.write_text("1\n", encoding="ascii")
     fence_file = tmp_path / "fence.invocation"
+    audit_log = tmp_path / "audit.log"
+    audit_log.write_text("", encoding="ascii")
     return {
         "base_dir": base_dir,
         "state_dir": state_dir,
         "boot_id_path": boot_file,
         "enforce_path": enforce_file,
         "fence_path": fence_file,
+        "audit_log_path": audit_log,
     }
 
 
@@ -98,9 +103,10 @@ def test_clean_proving_ground_start_stop_cycle_and_fence_newline(tmp_path: Path)
 
     def runner_running(cmd: list[str], timeout_s: float, max_bytes: int):
         if cmd[0].endswith("systemctl") and "show" in cmd:
-            return (0, _systemctl_show_output("active", "success", inv_id, 0), False)
+            assert "--timestamp=unix" in cmd
+            return (0, _systemctl_show_output("active", "success", inv_id, 0), b"", False)
         if cmd[0].endswith("systemctl") and "--failed" in cmd:
-            return (0, b"", False)
+            return (0, b"", b"", False)
         if cmd[0].endswith("journalctl"):
             line = json.dumps(
                 {
@@ -111,10 +117,10 @@ def test_clean_proving_ground_start_stop_cycle_and_fence_newline(tmp_path: Path)
                     "MESSAGE": "started",
                 }
             )
-            return (0, (line + "\n").encode("utf-8"), False)
+            return (0, (line + "\n").encode("utf-8"), b"", False)
         if cmd[0].endswith("ausearch"):
-            return (1, b"", False)
-        return (1, b"", False)
+            return (1, b"", b"<no matches>\n", False)
+        return (1, b"", b"", False)
 
     rc = w8a_mod.run_once(**env, runner=runner_running, now_ts=1798632100.0)
     assert rc == 0
@@ -129,14 +135,14 @@ def test_clean_proving_ground_start_stop_cycle_and_fence_newline(tmp_path: Path)
     # Now stop gracefully (result=success, last_stop_at populated, no timeout warning).
     def runner_stopped(cmd: list[str], timeout_s: float, max_bytes: int):
         if cmd[0].endswith("systemctl") and "show" in cmd:
-            return (0, _systemctl_show_output("inactive", "success", inv_id, 1798632200000000), False)
+            return (0, _systemctl_show_output("inactive", "success", inv_id, 1798632200), b"", False)
         if cmd[0].endswith("systemctl") and "--failed" in cmd:
-            return (0, b"", False)
+            return (0, b"", b"", False)
         if cmd[0].endswith("journalctl"):
-            return (0, b"", False)
+            return (0, b"", b"", False)
         if cmd[0].endswith("ausearch"):
-            return (1, b"", False)
-        return (1, b"", False)
+            return (1, b"", b"<no matches>\n", False)
+        return (1, b"", b"", False)
 
     rc2 = w8a_mod.run_once(**env, runner=runner_stopped, now_ts=1798632210.0)
     assert rc2 == 0
@@ -152,12 +158,17 @@ def test_fence_symlink_and_mismatch_report_unverified(tmp_path: Path) -> None:
     target.write_text(inv_id + "\n", encoding="ascii")
     env["fence_path"].symlink_to(target)
 
-    pg = w8a_mod.compute_proving_ground(
-        {"active": "active", "result": "success", "last_stop_at": None},
+    pg, _, _ = w8a_mod.compute_proving_ground(
+        {"active": "active", "result": "success", "last_start_at": None, "last_stop_at": None},
         inv_id,
-        pg_timeout_seen=False,
+        units_ok=True,
+        pg_timeout_invs=[],
+        pg_timeout_no_inv=False,
+        pg_stop_events=[],
         prev_last_stop="unknown",
         prev_stop_at=None,
+        prev_stop_inv=None,
+        prev_timeout_invs=[],
         fence_path=env["fence_path"],
     )
     assert pg["fence"] == "unverified"
@@ -165,15 +176,36 @@ def test_fence_symlink_and_mismatch_report_unverified(tmp_path: Path) -> None:
     # Double newline rejected by FENCE_FILE_RE.
     env["fence_path"].unlink()
     env["fence_path"].write_text(inv_id + "\n\n", encoding="ascii")
-    pg2 = w8a_mod.compute_proving_ground(
-        {"active": "active", "result": "success", "last_stop_at": None},
+    pg2, _, _ = w8a_mod.compute_proving_ground(
+        {"active": "active", "result": "success", "last_start_at": None, "last_stop_at": None},
         inv_id,
-        pg_timeout_seen=False,
+        units_ok=True,
+        pg_timeout_invs=[],
+        pg_timeout_no_inv=False,
+        pg_stop_events=[],
         prev_last_stop="unknown",
         prev_stop_at=None,
+        prev_stop_inv=None,
+        prev_timeout_invs=[],
         fence_path=env["fence_path"],
     )
     assert pg2["fence"] == "unverified"
+
+    # NB3: failed systemctl reports fence="unverified", never "stopped".
+    pg3, _, _ = w8a_mod.compute_proving_ground(
+        {"active": "failed", "result": "other", "last_start_at": None, "last_stop_at": None},
+        None,
+        units_ok=False,
+        pg_timeout_invs=[],
+        pg_timeout_no_inv=False,
+        pg_stop_events=[],
+        prev_last_stop="unknown",
+        prev_stop_at=None,
+        prev_stop_inv=None,
+        prev_timeout_invs=[],
+        fence_path=env["fence_path"],
+    )
+    assert pg3["fence"] == "unverified"
 
 
 def test_hostile_journal_and_audit_fixtures_no_spoof_no_echo(tmp_path: Path) -> None:
@@ -190,7 +222,7 @@ def test_hostile_journal_and_audit_fixtures_no_spoof_no_echo(tmp_path: Path) -> 
                 "SYSLOG_IDENTIFIER": "systemd",
                 "_UID": "1000",
                 "PRIORITY": "4",
-                "MESSAGE": "IP address filtering not supported \x1b[31mFAKE_INJECT",
+                "MESSAGE": "unit configures an IP firewall, but the local system does not support BPF/cgroup firewalling. \x1b[31mFAKE_INJECT",
             }
         ),
         # 2. Fake phrase inside init.scope but _UID=1000 -> MUST NOT count!
@@ -200,17 +232,17 @@ def test_hostile_journal_and_audit_fixtures_no_spoof_no_echo(tmp_path: Path) -> 
                 "_SYSTEMD_UNIT": "init.scope",
                 "_UID": "1000",
                 "PRIORITY": "4",
-                "MESSAGE": "IP address filtering not supported",
+                "MESSAGE": "bpf-firewall: BPF firewalling not supported, proceeding without.",
             }
         ),
-        # 3. Real systemd init.scope + _UID=0 -> MUST count (1)!
+        # 3. Real systemd init.scope + _UID=0 (exact bpf-firewall.c wording) -> MUST count (1)!
         json.dumps(
             {
                 "__CURSOR": "s=1;i=12",
                 "_SYSTEMD_UNIT": "init.scope",
                 "_UID": "0",
                 "PRIORITY": "4",
-                "MESSAGE": "proving-ground.service: IP address filtering not supported, ignoring.",
+                "MESSAGE": "proving-ground.service: unit configures an IP firewall, but the local system does not support BPF/cgroup firewalling.",
             }
         ),
         # 4. Fake forced-stop phrase in another unit -> MUST NOT trigger pg forced stop!
@@ -228,6 +260,7 @@ def test_hostile_journal_and_audit_fixtures_no_spoof_no_echo(tmp_path: Path) -> 
             {
                 "__CURSOR": "s=1;i=14",
                 "_SYSTEMD_UNIT": "proving-ground.service",
+                "_SYSTEMD_INVOCATION_ID": inv_id,
                 "_UID": "980",
                 "PRIORITY": "4",
                 "MESSAGE": "proving-ground-run: warning: graceful powerdown timed out after 80s",
@@ -269,18 +302,21 @@ def test_hostile_journal_and_audit_fixtures_no_spoof_no_echo(tmp_path: Path) -> 
         'type=USER_AUTH msg=audit(1798632008.100:23): pid=203 msg=\'op=PAM:authentication exe="/usr/bin/sudo" res=success\'',
     ]
 
+    seen_ausearch_cmds: list[list[str]] = []
+
     def runner(cmd: list[str], timeout_s: float, max_bytes: int):
         if cmd[0].endswith("systemctl") and "show" in cmd:
-            return (0, _systemctl_show_output("inactive", "success", inv_id, 1798632050000000), False)
+            return (0, _systemctl_show_output("inactive", "success", inv_id, 1798632050), b"", False)
         if cmd[0].endswith("systemctl") and "--failed" in cmd:
-            return (0, b"broken.service loaded failed failed Broken\n", False)
+            return (0, b"broken.service loaded failed failed Broken\n", b"", False)
         if cmd[0].endswith("journalctl"):
-            return (0, ("\n".join(hostile_journal_lines) + "\n").encode("utf-8"), False)
+            return (0, ("\n".join(hostile_journal_lines) + "\n").encode("utf-8"), b"", False)
         if cmd[0].endswith("ausearch") and "avc" in cmd:
-            return (0, ("\n".join(hostile_avc_lines) + "\n").encode("utf-8"), False)
+            seen_ausearch_cmds.append(list(cmd))
+            return (0, ("\n".join(hostile_avc_lines) + "\n").encode("utf-8"), b"", False)
         if cmd[0].endswith("ausearch") and "USER_AUTH" in cmd:
-            return (0, ("\n".join(hostile_auth_lines) + "\n").encode("utf-8"), False)
-        return (1, b"", False)
+            return (0, ("\n".join(hostile_auth_lines) + "\n").encode("utf-8"), b"", False)
+        return (1, b"", b"", False)
 
     rc = w8a_mod.run_once(**env, runner=runner, now_ts=1798632100.0)
     assert rc == 0
@@ -327,6 +363,8 @@ def test_hostile_journal_and_audit_fixtures_no_spoof_no_echo(tmp_path: Path) -> 
         "other": 1,
     }
     assert doc2["system"]["auth_failures_since_last"] == {"sudo": 0, "su": 0, "other": 0}
+    # NB2: second run uses incremental --start <MM/DD/YYYY> <HH:MM:SS> instead of --start boot.
+    assert "boot" not in seen_ausearch_cmds[1]
 
 
 def test_overflow_fails_closed_preserving_previous_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -337,8 +375,8 @@ def test_overflow_fails_closed_preserving_previous_status(tmp_path: Path, monkey
 
     def runner(cmd: list[str], timeout_s: float, max_bytes: int):
         if cmd[0].endswith("systemctl") and "show" in cmd:
-            return (0, _systemctl_show_output(), False)
-        return (1, b"", False)
+            return (0, _systemctl_show_output(), b"", False)
+        return (1, b"", b"", False)
 
     rc = w8a_mod.run_once(**env, runner=runner, now_ts=1798632100.0)
     assert rc == 1
@@ -462,7 +500,7 @@ def test_w8a_installer_syntax_and_helpers(tmp_path: Path) -> None:
 
 
 def test_hostile_audit_quoted_value_spoofing_blocked(tmp_path: Path) -> None:
-    """B1: quoted name=/path=/acct= values containing scontext=/exe=/res= cannot spoof counts."""
+    """R1-B1 + R2-NB4: quoted values cannot spoof counts; apostrophe in acct= doesn't hide failure."""
     env = _setup_env(tmp_path)
     avc_lines = "\n".join(
         [
@@ -484,17 +522,20 @@ def test_hostile_audit_quoted_value_spoofing_blocked(tmp_path: Path) -> None:
             # Real failed auth with spoofed acct= trying to redirect exe= to /usr/bin/sudo.
             'type=USER_AUTH msg=audit(1798632201.002:602): pid=902 uid=1000 auid=1000 ses=1 '
             'msg=\'op=PAM:authentication acct="exe=/usr/bin/sudo" exe="/usr/bin/su" res=failed\'',
+            # NB4: apostrophe inside acct= must not truncate msg='...' and hide res=failed.
+            'type=USER_AUTH msg=audit(1798632201.003:603): pid=903 uid=1000 auid=1000 ses=1 '
+            'msg=\'op=PAM:authentication acct="o\'malley" exe="/usr/bin/sudo" res=failed\'',
         ]
     ).encode("utf-8")
 
-    def runner(cmd: list[str], timeout_s: float, max_bytes: int) -> tuple[int, bytes, bool]:
+    def runner(cmd: list[str], timeout_s: float, max_bytes: int) -> tuple[int, bytes, bytes, bool]:
         if cmd[0].endswith("systemctl") and "show" in cmd:
-            return (0, _systemctl_show_output(pg_active="inactive", pg_inv=""), False)
+            return (0, _systemctl_show_output(pg_active="inactive", pg_inv=""), b"", False)
         if cmd[0].endswith("ausearch") and "avc" in cmd:
-            return (0, avc_lines, False)
+            return (0, avc_lines, b"", False)
         if cmd[0].endswith("ausearch") and "USER_AUTH" in cmd:
-            return (0, auth_lines, False)
-        return (0, b"", False)
+            return (0, auth_lines, b"", False)
+        return (0, b"", b"", False)
 
     rc = w8a_mod.run_once(
         **env,
@@ -509,20 +550,22 @@ def test_hostile_audit_quoted_value_spoofing_blocked(tmp_path: Path) -> None:
         "user_session": 0,
         "other": 0,
     }
-    assert doc["system"]["auth_failures_since_last"] == {"sudo": 0, "su": 1, "other": 0}
+    assert doc["system"]["auth_failures_since_last"] == {"sudo": 1, "su": 1, "other": 0}
     assert doc["collector_health"]["status"] == "ok"
 
 
 def test_reboot_preserves_forced_stop_and_resets_cursors(tmp_path: Path) -> None:
-    """B2: reboot with non-zero InactiveEnterTimestampUSec (never started this boot) keeps forced."""
+    """R1-B2: reboot with non-zero InactiveEnterTimestamp (never started this boot) keeps forced."""
     env = _setup_env(tmp_path, boot_id="11111111-1111-1111-1111-111111111111")
     seen_journal_cmds: list[list[str]] = []
+    inv1 = "aaaa1111aaaa1111aaaa1111aaaa1111"
 
     j_boot1 = (
         json.dumps(
             {
                 "__CURSOR": "s=boot1;i=10",
                 "_SYSTEMD_UNIT": "proving-ground.service",
+                "_SYSTEMD_INVOCATION_ID": inv1,
                 "_UID": "0",
                 "PRIORITY": "4",
                 "MESSAGE": "proving-ground-run: warning: graceful powerdown timed out after 80s",
@@ -531,54 +574,43 @@ def test_reboot_preserves_forced_stop_and_resets_cursors(tmp_path: Path) -> None
         + "\n"
     ).encode("utf-8")
 
-    def runner_boot1(cmd: list[str], timeout_s: float, max_bytes: int) -> tuple[int, bytes, bool]:
+    def runner_boot1(cmd: list[str], timeout_s: float, max_bytes: int) -> tuple[int, bytes, bytes, bool]:
         if cmd[0].endswith("journalctl"):
             seen_journal_cmds.append(list(cmd))
-            return (0, j_boot1, False)
+            return (0, j_boot1, b"", False)
         if cmd[0].endswith("systemctl") and "show" in cmd:
             return (
                 0,
                 _systemctl_show_output(
                     pg_active="inactive",
                     pg_result="timeout",
-                    pg_inv="",
-                    pg_start_usec=1798632000000000,
-                    pg_stop_usec=1798632100000000,
+                    pg_inv=inv1,
+                    pg_start_sec=1798632000,
+                    pg_stop_sec=1798632100,
                 ),
+                b"",
                 False,
             )
-        return (0, b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"<no matches>\n", False)
+        return (0, b"", b"", False)
 
-    assert (
-        w8a_mod.run_once(
-            **env,
-            runner=runner_boot1,
-            now_ts=1798632200.0,
-        )
-        == 0
-    )
+    assert w8a_mod.run_once(**env, runner=runner_boot1, now_ts=1798632200.0) == 0
     doc1 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
     assert doc1["proving_ground"]["last_stop"] == "forced"
 
     # Second run in same boot reuses --after-cursor=s=boot1;i=10.
-    assert (
-        w8a_mod.run_once(
-            **env,
-            runner=runner_boot1,
-            now_ts=1798632260.0,
-        )
-        == 0
-    )
+    assert w8a_mod.run_once(**env, runner=runner_boot1, now_ts=1798632260.0) == 0
     assert any("--after-cursor=s=boot1;i=10" in c for c in seen_journal_cmds[1])
 
-    # Reboot: new boot_id, PG has never started this boot (ActiveEnterTimestampUSec=0),
-    # but systemd reports InactiveEnterTimestampUSec = boot time with Result=success.
+    # Reboot: new boot_id, PG has never started this boot (ActiveEnterTimestamp=""),
+    # even if systemd reports InactiveEnterTimestamp=@boot_time with Result=success.
     env["boot_id_path"].write_text("22222222-2222-2222-2222-222222222222\n", encoding="ascii")
 
-    def runner_boot2_idle(cmd: list[str], timeout_s: float, max_bytes: int) -> tuple[int, bytes, bool]:
+    def runner_boot2_idle(cmd: list[str], timeout_s: float, max_bytes: int) -> tuple[int, bytes, bytes, bool]:
         if cmd[0].endswith("journalctl"):
             seen_journal_cmds.append(list(cmd))
-            return (0, b"", False)
+            return (0, b"", b"", False)
         if cmd[0].endswith("systemctl") and "show" in cmd:
             return (
                 0,
@@ -586,21 +618,17 @@ def test_reboot_preserves_forced_stop_and_resets_cursors(tmp_path: Path) -> None
                     pg_active="inactive",
                     pg_result="success",
                     pg_inv="",
-                    pg_start_usec=0,
-                    pg_stop_usec=1798633000000000,
+                    pg_start_sec=0,
+                    pg_stop_sec=1798633000,
                 ),
+                b"",
                 False,
             )
-        return (0, b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"<no matches>\n", False)
+        return (0, b"", b"", False)
 
-    assert (
-        w8a_mod.run_once(
-            **env,
-            runner=runner_boot2_idle,
-            now_ts=1798633060.0,
-        )
-        == 0
-    )
+    assert w8a_mod.run_once(**env, runner=runner_boot2_idle, now_ts=1798633060.0) == 0
     doc2 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
     assert doc2["window"]["cursor_reset"] is True
     assert doc2["window"]["since_at"] is None
@@ -608,45 +636,198 @@ def test_reboot_preserves_forced_stop_and_resets_cursors(tmp_path: Path) -> None
     assert doc2["proving_ground"]["last_stop"] == "forced"
 
     # Once PG actually starts and stops gracefully in boot 2, last_stop updates to graceful.
-    def runner_boot2_graceful(cmd: list[str], timeout_s: float, max_bytes: int) -> tuple[int, bytes, bool]:
+    inv2 = "bbbb2222bbbb2222bbbb2222bbbb2222"
+
+    def runner_boot2_graceful(cmd: list[str], timeout_s: float, max_bytes: int) -> tuple[int, bytes, bytes, bool]:
         if cmd[0].endswith("systemctl") and "show" in cmd:
             return (
                 0,
                 _systemctl_show_output(
                     pg_active="inactive",
                     pg_result="success",
-                    pg_inv="",
-                    pg_start_usec=1798633100000000,
-                    pg_stop_usec=1798633200000000,
+                    pg_inv=inv2,
+                    pg_start_sec=1798633100,
+                    pg_stop_sec=1798633200,
                 ),
+                b"",
                 False,
             )
-        return (0, b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"<no matches>\n", False)
+        return (0, b"", b"", False)
 
-    assert (
-        w8a_mod.run_once(
-            **env,
-            runner=runner_boot2_graceful,
-            now_ts=1798633260.0,
-        )
-        == 0
-    )
+    assert w8a_mod.run_once(**env, runner=runner_boot2_graceful, now_ts=1798633260.0) == 0
     doc3 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
     assert doc3["proving_ground"]["last_stop"] == "graceful"
 
 
+def test_r2_b2_split_window_forced_stop_and_crash_after_graceful(tmp_path: Path) -> None:
+    """R2-B2: collector landing between timeout warning and stop cannot overwrite forced -> graceful;
+    a crash after a graceful stop resets last_stop to unknown."""
+    env = _setup_env(tmp_path)
+    inv_a = "1111aaaa1111aaaa1111aaaa1111aaaa"
+    inv_b = "2222bbbb2222bbbb2222bbbb2222bbbb"
+    inv_c = "3333cccc3333cccc3333cccc3333cccc"
+
+    # Run 1: PG is still deactivating when timeout warning is logged for inv_a.
+    j_warn = (
+        json.dumps(
+            {
+                "__CURSOR": "s=1;i=100",
+                "_SYSTEMD_UNIT": "proving-ground.service",
+                "_SYSTEMD_INVOCATION_ID": inv_a,
+                "_UID": "980",
+                "PRIORITY": "4",
+                "MESSAGE": "proving-ground-run: warning: graceful powerdown timed out after 80s",
+            }
+        )
+        + "\n"
+    ).encode("utf-8")
+
+    def run1(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output("deactivating", "success", inv_a, 0, 1798632000), b"", False)
+        if cmd[0].endswith("journalctl"):
+            return (0, j_warn, b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"<no matches>\n", False)
+        return (0, b"", b"", False)
+
+    assert w8a_mod.run_once(**env, runner=run1, now_ts=1798632080.0) == 0
+    doc1 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc1["proving_ground"]["last_stop"] == "forced"
+
+    # Run 2: PG finishes stopping with Result=success and SD_MESSAGE_UNIT_STOPPED for inv_a,
+    # with NO warning in this second window -> MUST stay forced!
+    j_stop_a = (
+        json.dumps(
+            {
+                "__CURSOR": "s=1;i=101",
+                "_SYSTEMD_UNIT": "init.scope",
+                "_UID": "0",
+                "UNIT": "proving-ground.service",
+                "INVOCATION_ID": inv_a,
+                "MESSAGE_ID": w8a_mod.SD_MESSAGE_UNIT_STOPPED,
+                "PRIORITY": "6",
+                "MESSAGE": "Stopped Proving Ground VM.",
+            }
+        )
+        + "\n"
+    ).encode("utf-8")
+
+    def run2(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output("inactive", "success", inv_a, 1798632085, 1798632000), b"", False)
+        if cmd[0].endswith("journalctl"):
+            return (0, j_stop_a, b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"<no matches>\n", False)
+        return (0, b"", b"", False)
+
+    assert w8a_mod.run_once(**env, runner=run2, now_ts=1798632090.0) == 0
+    doc2 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc2["proving_ground"]["last_stop"] == "forced"
+
+    # Run 3: New clean invocation inv_b stops gracefully even if unit was unloaded (empty timestamps).
+    j_stop_b = (
+        json.dumps(
+            {
+                "__CURSOR": "s=1;i=102",
+                "_SYSTEMD_UNIT": "init.scope",
+                "_UID": "0",
+                "UNIT": "proving-ground.service",
+                "INVOCATION_ID": inv_b,
+                "MESSAGE_ID": w8a_mod.SD_MESSAGE_UNIT_STOPPED,
+                "PRIORITY": "6",
+                "MESSAGE": "Stopped Proving Ground VM.",
+            }
+        )
+        + "\n"
+    ).encode("utf-8")
+
+    def run3(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output("inactive", "success", "", 0, 0), b"", False)
+        if cmd[0].endswith("journalctl"):
+            return (0, j_stop_b, b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"<no matches>\n", False)
+        return (0, b"", b"", False)
+
+    assert w8a_mod.run_once(**env, runner=run3, now_ts=1798632200.0) == 0
+    doc3 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc3["proving_ground"]["last_stop"] == "graceful"
+
+    # Run 4: Subsequent crash (exit-code / SD_MESSAGE_UNIT_FAILED) for inv_c -> unknown (not graceful).
+    j_fail_c = (
+        json.dumps(
+            {
+                "__CURSOR": "s=1;i=103",
+                "_SYSTEMD_UNIT": "init.scope",
+                "_UID": "0",
+                "UNIT": "proving-ground.service",
+                "INVOCATION_ID": inv_c,
+                "MESSAGE_ID": w8a_mod.SD_MESSAGE_UNIT_FAILED,
+                "PRIORITY": "3",
+                "MESSAGE": "proving-ground.service: Failed with result 'exit-code'.",
+            }
+        )
+        + "\n"
+    ).encode("utf-8")
+
+    def run4(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output("failed", "exit-code", inv_c, 1798632300, 1798632250), b"", False)
+        if cmd[0].endswith("journalctl"):
+            return (0, j_fail_c, b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"<no matches>\n", False)
+        return (0, b"", b"", False)
+
+    assert w8a_mod.run_once(**env, runner=run4, now_ts=1798632310.0) == 0
+    doc4 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc4["proving_ground"]["last_stop"] == "unknown"
+
+
+def test_r2_b1_missing_unit_prop_and_b3_unreadable_audit_degrade_health(tmp_path: Path) -> None:
+    """R2-B1 & R2-B3: missing systemctl prop or unreadable audit.log degrades collector_health."""
+    env = _setup_env(tmp_path)
+    # Remove audit.log so _audit_log_readable fails -> ausearch rc=1 MUST degrade collector_health.
+    env["audit_log_path"].unlink()
+
+    # Also omit ActiveEnterTimestamp on proving-ground.service -> B1 missing property degrades health.
+    bad_show = _systemctl_show_output("inactive", "success", "", 0, 0).replace(
+        b"ActiveEnterTimestamp=\n", b"", 1
+    )
+
+    def runner(cmd: list[str], timeout_s: float, max_bytes: int):
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, bad_show, b"", False)
+        if cmd[0].endswith("ausearch"):
+            return (1, b"", b"Error opening config file (Permission denied)\n", False)
+        return (0, b"", b"", False)
+
+    assert w8a_mod.run_once(**env, runner=runner, now_ts=1798632500.0) == 0
+    doc = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc["collector_health"]["status"] == "degraded"
+    # 1 from missing systemctl prop + 2 from avc & auth unreadable audit.log
+    assert doc["collector_health"]["collector_errors"] == 3
+    assert doc["proving_ground"]["fence"] == "unverified"
+
+
 def test_default_capped_runner_enforces_byte_cap_and_timeout() -> None:
-    """Exercise the real streaming _default_capped_runner byte cap and timeout."""
-    rc, out, capped = w8a_mod._default_capped_runner(
-        [sys.executable, "-c", "import sys; sys.stdout.write('A' * 65536)"],
+    """Exercise the real streaming _default_capped_runner byte cap, stderr cap, and timeout."""
+    rc, out, err, capped = w8a_mod._default_capped_runner(
+        [sys.executable, "-c", "import sys; sys.stdout.write('A' * 65536); sys.stderr.write('E' * 2048)"],
         timeout_s=5.0,
         max_bytes=1024,
     )
     assert rc == 0
     assert capped is True
     assert len(out) == 1024
+    assert len(err) <= w8a_mod.STDERR_MAX_BYTES
 
-    rc_t, _out_t, capped_t = w8a_mod._default_capped_runner(
+    rc_t, _out_t, _err_t, capped_t = w8a_mod._default_capped_runner(
         [sys.executable, "-c", "import time; time.sleep(5)"],
         timeout_s=0.3,
         max_bytes=1024,

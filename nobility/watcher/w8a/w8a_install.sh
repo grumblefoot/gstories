@@ -129,7 +129,7 @@ do_rollback() {
     return 1
   fi
 
-  if [[ "$bdir" == "$INITIAL_BACKUP_DIR" || -e "${bdir}/unit_gs-aiserver-status.timer.absent" ]]; then
+  if [[ "$bdir" == "$INITIAL_BACKUP_DIR" || -e "${bdir}/unit_gs-aiserver-status.timer.absent" || -e "${bdir}/timer_was_disabled" ]]; then
     "$SYSTEMCTL_BIN" disable --now gs-aiserver-status.timer 2>/dev/null || true
     "$SYSTEMCTL_BIN" stop gs-aiserver-status.service 2>/dev/null || true
     if "$SYSTEMCTL_BIN" is-active --quiet gs-aiserver-status.timer 2>/dev/null; then
@@ -184,19 +184,23 @@ do_apply() {
   done
   backup_into_dir "$INITIAL_BACKUP_DIR" "${POLKIT_DIR}/${POLKIT_FILE}" "polkit_${POLKIT_FILE}" 0
   backup_into_dir "$RUN_BACKUP_DIR" "${POLKIT_DIR}/${POLKIT_FILE}" "polkit_${POLKIT_FILE}" 1
+  rm -f "${RUN_BACKUP_DIR}/timer_was_disabled"
+  if ! "$SYSTEMCTL_BIN" is-enabled --quiet gs-aiserver-status.timer 2>/dev/null; then
+    : > "${RUN_BACKUP_DIR}/timer_was_disabled"
+  fi
 
-  trap 'trap "" INT TERM HUP PIPE; set +e; echo "w8a_install: error during apply, rolling back to pre-apply state" >&2; do_rollback "$RUN_BACKUP_DIR"; exit 1' ERR INT TERM HUP
+  trap 'trap "" INT TERM HUP PIPE; set +e; echo "w8a_install: error during apply, rolling back to pre-apply state" >&2; do_rollback "$RUN_BACKUP_DIR"; exit 1' ERR INT TERM HUP PIPE
 
   # 1. Create root-owned directories (status.json readable by osmon; state/ root-only 0700).
   install -d -o root -g root -m 0755 "$BASE_DIR"
   install -d -o root -g root -m 0700 "$STATE_DIR"
 
-  # 2. Install executable, systemd units, and polkit rule.
+  # 2. Install executable, systemd units, and polkit rule (never alter existing POLKIT_DIR perms).
+  [[ -d "$POLKIT_DIR" && ! -L "$POLKIT_DIR" ]] || { echo "FAIL: ${POLKIT_DIR} is missing or a symlink" >&2; return 1; }
   install -o root -g root -m 0755 "${SCRIPT_DIR}/gs-aiserver-status" "$BIN_PATH"
   for u in "${UNIT_FILES[@]}"; do
     install -o root -g root -m 0644 "${SCRIPT_DIR}/${u}" "${UNIT_DIR}/${u}"
   done
-  install -d -o root -g root -m 0755 "$POLKIT_DIR"
   install -o root -g root -m 0644 "${SCRIPT_DIR}/${POLKIT_FILE}" "${POLKIT_DIR}/${POLKIT_FILE}"
 
   if command -v restorecon >/dev/null 2>&1; then
