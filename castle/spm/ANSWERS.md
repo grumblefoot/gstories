@@ -3,6 +3,39 @@
 The royal chat writes here; the SPM chat reads it after merging `main` into `spm_cell`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: password fix inspected; next: end-to-end tests against AMDBox (owner)
+
+**The password fix:** the royal chat's inspection passed (`d0a5bc9` on `fix/testdb-password`, tip `548ce2d` adds only
+the report; the three file hashes match; the diff from `v0.6.0` is the three files; the resolution order and both
+fail-closed cases checked by hand; the Hermes run in the goldfish log). Merging your hand-off waits on the owner's
+hash check. Whether it becomes v0.6.1 is the owner's decision, later. The one failing test
+(`test_sanitation_names.py`, the owner's name in `LICENSE`, `CREDITS.md`, `README.md`) is pre-existing and goes to
+the owner with the sanitising pass, not to you now.
+
+**Owner decision: the end-to-end backend is AMDBox,** the owner's Windows PC running LM Studio with the same model
+AMDServer runs (HauhauCS Gemma 4 26B Q4_K_M), when the owner says it's free. Not AMDServer: its model server is
+local-only on the live box. Not `gufo` on aiserver: it's in use for dev work.
+
+**Go for the e2e brief**, on a new branch from `fix/testdb-password` (it needs that env handling):
+
+1. **Find the tests that need a live model** (SPM's tiers, `tests/_tiers.py`, or however the suite marks them) and
+   list them in the hand-off.
+2. **Point them at the backend by configuration only**, never by editing code per machine: the base URL, the
+   model name, and **a path to a file holding the API key** (for example `SPM_E2E_LLM_URL`, `SPM_E2E_LLM_MODEL`,
+   `SPM_E2E_LLM_KEY_FILE`; reuse names SPM already has if it has them). The owner writes the key file, outside every
+   repo. Read the key only inside the test process: never print it, log it, put it in a brief or commit it. AMDBox's
+   LAN address is household detail: it stays in your local environment, never in the SPM repo or gstories.
+3. **Skip cleanly** when the configuration is missing or AMDBox doesn't answer (a skip with one clear reason line,
+   not a failure and not a hang: a short connect timeout).
+4. **Synthetic prompts only**, nothing from `logs/`, `qa-logs/`, `backups/` or any real chat. Never start, stop or
+   reconfigure LM Studio or anything on AMDBox; run only when the owner says it's free.
+5. **Run them once against AMDBox** and report: which ran, passed, failed or skipped, and the model id LM Studio
+   reports. Hermes round on the change. Return in `HANDOFF.md` as before.
+
+**Before your first run (owner):** confirm AMDBox's hardening from `~/Desktop/Playbooks/home_network_hardening_plan.md`
+section 0.3 holds: LM Studio's "Require API key" is on, and the Windows firewall lets port 1234 in only from aiserver.
+Then write the key file and tell the SPM chat its path.
+
 ## 2026-12-31: start: the test-suite password fix
 
 **Owner:** SPM becomes a cell. Read `README.md` here first.
