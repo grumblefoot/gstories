@@ -3,6 +3,48 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-31: queued for after the W1 + S1 window: WA, access and activity monitoring
+
+**Owner's intent (2026-12-31):** know **who** is using AMDServer and **how**, so a bad actor or a bug shows up.
+Examples from the owner: activity while no user is connected may mean a bad actor or a bug; whether a tester
+is online and active; anonymised data about each access, such as the source address; rapid connection
+attempts from an unexpected country are probably not an approved user. Today no tester has ever used
+AMDServer, so this is built before the first one joins.
+
+**Don't start until the royal chat says the window is done.** Then write the spec first (`SPEC.md`, text,
+Hermes rounds), as increment **WA**, settling:
+
+1. **Two tiers, as the watcher already works:**
+   - **Numbers in `status.json`** (agent-safe, pulled every 15 minutes): counts and fixed words only. For
+     example: SSH logins accepted and refused per account class (admin, `gsmon`, `gsstew`, other);
+     Gatehouse sign-ins accepted and refused; sessions open now per role (owner, household, tester);
+     requests reaching the model per instance (hashed id); **activity with zero open sessions** (model
+     generations, SPM writes, outbound attempts); connection attempts and firewall drops by source class
+     (tailnet, LAN, internet) and by country code (a fixed two-letter vocabulary, so still agent-safe).
+   - **Owner-only detail** (never pulled by an agent, W4's `detail` pull): the records themselves: when,
+     which account or hashed user id, source address, country, what kind of access. A retention limit
+     (propose 30 days) and the household-only rule for reading it until a tester joins; after that,
+     source addresses and anything a client sends (user agents, names) are attacker-written (E-D4).
+2. **Sources:** `sshd` in the journal; Gatehouse's event log (`gh-watcher` `output.jsonl`, through WG once
+   G1 and WG are live); the egress and input firewall counters (W6); the forebuilding's per-instance records
+   (F5); unit states. Say which exist now and which arrive with G1, G2, F1 or W6.
+3. **Source addresses:** how they're kept anonymous enough (hash with a rotating key in the numbers tier,
+   the full address only in the owner-only tier, or a /24 prefix), and the **country lookup**: an offline
+   database file, never a network lookup from AMDServer; its licence, size, update route (reviewed and
+   installed like any package), and whether the lookup runs on AMDServer or on aiserver at pull time.
+   Gatehouse's GH-R21 limits what its logs hold; say whether a client address fits it or needs a
+   Gatehouse change (the Gatehouse chat decides that side).
+4. **Alerts** (through W3's ntfy): a burst of refused attempts from one source; any sign-in from a new
+   country; activity with zero sessions for more than N minutes; a tester session at an odd hour if the
+   owner wants it. Thresholds proposed, owner decides.
+5. **Testers' privacy:** what testers are told is recorded (address, times, country), for the tester
+   notice; nothing of their chats, ever (S11).
+6. **Increments:** a first slice that works with what exists after the window (SSH counts and activity with
+   zero sessions, from the journal and unit states), then the rest as G1, WG, W6 and F5 land.
+
+Today AMDServer is reachable only over the tailnet and the LAN, so internet-scale attempts can't reach it
+yet; WA must be in place before anything opens to the internet (plan D's two-reviewer rule applies then).
+
 ## 2026-12-31: contract v1.1 FROZEN; W1 + S1 window planned
 
 **Owner:** contract v1.1 is frozen (`116a9dfa…e146`; examples `3fb46b52…0e00`), steward fit 3/3. W7 builds
