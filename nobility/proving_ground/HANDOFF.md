@@ -76,6 +76,63 @@ synthetic data. Three limits apply:
    denials, a fence failure, or W8a oddities), run `proving-ground destroy` and report; do not read
    its logs or `console.log` into a tool-using session.
 
+## Job 4 Plan: Stack v0.1 (synthetic) inside the Proving Ground
+
+*Written 2026-12-31; updated after Round 1 Hermes review (`docs/audits/proving_ground_stack_plan_r1_hermes.md`, fixing B1–B3 and N1–N7).*
+
+### 1. Pinned sources (fetched on aiserver, copied into fenced guest)
+
+All external fetches run on aiserver in `nobility/proving_ground/stage_stack.sh` (non-root, git over HTTPS with no credentials; reviewed by `claude-goldfish` before it runs). Nothing is copied from aiserver's `../SillyTavern/SillyTavern/`, SPM's `logs/`/`qa-logs/`/`backups/`, or AMDServer.
+
+| Component | Source | Pin / Verification |
+|---|---|---|
+| SPM (`v0.6.0`) | `https://github.com/grumblefoot/SovereignPersonaMesh.git` (note: GitHub repo is `SovereignPersonaMesh`, while aiserver dev checkout is `SovereignPersistanceMesh`) | Tag `v0.6.0`, commit `6586fa94735f3649463eb731d346b53d6728919e`; compare against aiserver SPM `v0.6.0` commit (any difference is a finding, not resolved by picking). Commit hash is the invariant (git-archive tarballs need not match E7a's `5008fedc…` gzip bytes). |
+| SPM Python 3.14 wheels | Exact 24 wheels pinned in `amdserver/e7/staged_hashes.txt` (lines 19–42) | Generate `requirements-py314.lock` deterministically from `staged_hashes.txt` (`<pkg>==<ver> --hash=sha256:<sha>`), download via `python3.14 -m pip download --require-hashes --only-binary=:all:`, verify every wheel SHA-256 against `staged_hashes.txt`, and install offline in guest with `--no-index --require-hashes` (zero PyPI drift). |
+| `SPM-Chat-ID` extension | `st_extension/SPM-Chat-ID` from `git archive 6586fa94…` of the GitHub SPM clone | Placed in `public/scripts/extensions/third-party/SPM-Chat-ID/`; separately clone `https://github.com/grumblefoot/SillyTavern-SPM.git` into temp dir **only** to record file SHA-256 comparison (never installed). |
+| Postgres (`pgvector`) | `docker.io/pgvector/pgvector:pg16@sha256:1d533553fefe4f12e5d80c7b80622ba0c382abb5758856f52983d8789179f0fb` | Image ID `5fa1d4c74299c466a1a051ed66ce7a44b69cf27b66444a202f7e5592963ed596`; tagged `localhost/pgvector-pg16:e7a`, saved as OCI archive (`pgvector-pg16.oci.tar`). |
+| SillyTavern `1.20.2` | `https://github.com/SillyTavern/SillyTavern.git` at tag `1.20.2` + release tarball | Commit `ee4bd4fd7bcafc58e35bbad0df2af8b8498859e4` and tarball SHA-256 `f4d373a5…798f` (from `amdserver/e8/apps/st_stage.sh`); `diff -r` git archive vs tarball; verify `package.json` version == `1.20.2`; build with `npm ci --no-audit --no-fund --omit=dev` (Node 26, pinned `package-lock.json`); S8-R6 symlink check. (1.20.1 `OLD_BUILD` update-provenance diff is omitted for this fresh build.) |
+| Guest OS packages | Fedora 45 official `dnf` repos (RPM GPG verified) | `nodejs26`, `python3.14`, `podman`, `sudo` (installed before egress rules; `nftables`, `logrotate`, `audit` already in base image). |
+
+### 2. Guest layout (matching AMDServer E7/H1)
+
+Built from `clean` as a full from-scratch base (since `p1`/`p3`/`p4` establish the real `spm` user + `egress-rules.service` that W1.3/S1 sit on top of; W1.3 + S1 are re-applied on top before `save-castle`, and `save-castle` runs **only** after every check passes so the existing `castle` snapshot survives any failure):
+
+- **Accounts:** `llm`, `spm` (`nologin`, subuid/subgid `200000-265535`, `loginctl enable-linger spm`), `st`, `stfront`, `gsmon`, `amdserveradmin`.
+- **Units & ports (`127.0.0.1` only, SELinux `Enforcing`):**
+  - `egress-rules.service` (`table inet egress`) + fail-closed `user@<spm_uid>.service.d/egress.conf`
+  - `llm-chat@hauhau.service` (`127.0.0.1:8081`, user `llm`, stub) and `llm-embed.service` (`127.0.0.1:8082`, user `llm`, stub)
+  - `spm-postgres.service` (lingering **Quadlet user unit** under `spm`, `127.0.0.1:5432`, `Pull=never`, Podman secret `spm_db_password`)
+  - `spm-engine.service` (`127.0.0.1:4005`, user `spm`) and `spm-proxy.service` (`127.0.0.1:5050`, user `spm`)
+  - `sillytavern.service` (`127.0.0.1:8001`, user `st`, Layer-2 `st-lock-content.sh`) and `stfront.service` (`127.0.0.1:8000` & `127.0.0.1:5051`, user `stfront`)
+  - W1.3 (`gsmon-status.{service,timer}`, `gsmon-dump`, `20-gsmon.conf`) and S1 (`gs-update`).
+
+### 3. Reuse of AMDServer E7/H1 scripts & known guest deltas (recorded as findings)
+
+- **`p3_spm.sh`:** run unchanged (after creating synthetic `llm_chat.key` and `llm_embed.key` in `/etc/gstories/secrets/`).
+- **`p4_setup_accounts.sh`:** run unchanged with `--admin admin pguser1` (keeps AMDServer's default `admin` handle so `probe_stfront_live.py --check-stream` works unmodified; synthetic-ness is in the generated random password; `p4_setup_accounts.sh` re-runs `/usr/local/sbin/st-lock-content.sh` at the end so all new user dirs are locked read-only).
+- **Known deltas to record (not silently edited in `amdserver/e7/` or `amdserver/e8/`):**
+  1. `p1_host_prep.sh`: hardcodes `AllowUsers amdserveradmin` (would lock out `rehearsal`), `enp6s0`/`Wired connection 1`, and `firewall-cmd --set-default-zone=drop` without the VM's `passt` gateway. Guest prep mirrors its accounts/subuid/linger/egress logic while keeping `rehearsal` in `AllowUsers`.
+  2. `p4_sillytavern_stfront.sh`: hardcodes `SillyTavern-1.20.1-built-node26.tar.gz` and its 1.20.1 SHA-256 instead of 1.20.2 (finding for 9a rebuild). Guest install follows the exact same steps using the staged 1.20.2 archive.
+  3. `h1_build.sh` / `egress.nft`: expects ROCm/tailscale RPMs, `enp6s0`, and a private IPv4 `ROUTER4` in `/etc/resolv.conf` (guest uses `passt -D 9.9.9.9`). Also H1's whole-box default-drop drops `rehearsal` outbound, which would fail `proving-ground`'s `fence_check` (`curl fedoraproject.org` as `rehearsal`) on subsequent `start`. Plan: load H1's `egress.nft` only ephemerally via `nft -c -f` / transient `nft -f` during rehearsal (recovery if interrupted: `proving-ground reset --castle`), while `castle` persists P1 per-account egress + `gsmon` drop + `forward` drop (identical confinement for all 5 service accounts, keeping `proving-ground start` functional).
+
+### 4. LLM stubs (`llm-chat@hauhau`, `llm-embed`) & what they don't prove
+
+- Stdlib-only Python HTTP stub (`nobility/proving_ground/stack_stubs/llm_stub.py`) running as `llm` with `LoadCredential=` Bearer token enforcement (`llm_chat.key` on `8081`, `llm_embed.key` on `8082`):
+  - `8081` (`llm-chat@hauhau.service`): `/health`, `/v1/models` (`gstories-chat`), `/v1/chat/completions` (non-streaming JSON and SSE streaming `data:` chunks returning a fixed short synthetic reply); `404` on `/`.
+  - `8082` (`llm-embed.service`): `/health`, `/v1/models` (`Qwen3-Embedding-0.6B`), `/v1/embeddings` (deterministic 1024-dim unit vector); `404` on `/`.
+- **What stubs do NOT prove:** GPU VRAM/GTT usage, `gpu-tune.service`, `/dev/kfd` device confinement, `llama-server` CLI flags, real SSE chunk timing/framing under load, stop-token/tool-call semantics, embedding similarity/retrieval quality, or real model inference quality/latency.
+
+### 5. Checks, synthetic limits, and review gates
+
+- **Synthetic only:** fresh random secrets in `/etc/gstories/secrets/`, synthetic ST accounts `admin`/`pguser1` (random admin password), synthetic test prompts only; zero live AMDServer or household data.
+- **Checks inside guest:**
+  1. SPM's own test suite inside the guest (offline).
+  2. `amdserver/e7/probe_stfront_live.py --check-stream` against `127.0.0.1:8000` (with stub model).
+  3. E7 P1 checks: all listeners strictly `127.0.0.1`, per-account egress (`stfront`/`st`/`spm`/`llm`/`gsmon`), `spm-postgres` container egress blocked, fail-closed when `egress-rules.service` is stopped (all stack units + `user@<spm_uid>.service`), persistence across a guest reboot.
+  4. `0` guest SELinux AVCs (`ausearch --input-logs -m avc -ts recent`), W8a host status clean before and after.
+  5. `proving-ground save-castle` (only on full pass) and update **Castle contents** with `stack v0.1 (synthetic)`.
+- **Review gates:** (1) Hermes round on this plan (`docs/audits/proving_ground_stack_plan_r1_hermes.md`, findings applied); (2) `claude-goldfish` (`docs/reviewers/security-architect.md`) final round covering `stage_stack.sh` (fetches from internet on aiserver) AND `stack_stubs/llm_stub.py` + `stack_stubs/install_stack_guest.sh` (root-inside-guest units and egress) before running `stage_stack.sh`.
+
 ## Castle contents
 
 Updated whenever a passed step is added to the `castle` snapshot (synthetic data only; never live AMDServer data).
@@ -95,6 +152,20 @@ Updated whenever a passed step is added to the `castle` snapshot (synthetic data
   - `amdserver/e8/h1/gs-update`: `72187d3e1571259bf205c5f63b9c9b34db6f8d252e9e81d0f4e0397b209df7f2`
 
 ## Builder's status
+
+### 2026-12-31 — Job 4: Plan + staging/guest scripts reviewed (clean Claude LGTM R3); blocked on private GitHub repos
+
+- **Plan & script reviews (all committed):**
+  - Plan (`HANDOFF.md` Job 4 Plan): Hermes R1 (`docs/audits/proving_ground_stack_plan_r1_hermes.md`) — 3 blocking (B1 exact 24 wheels from `staged_hashes.txt`, B2 `admin` handle for `probe_stfront_live.py`, B3 include guest scripts in review gate) + N1–N7; all applied.
+  - Scripts (`stage_stack.sh`, `stack_stubs/llm_stub.py`, `stack_stubs/install_stack_guest.sh`):
+    - Claude R1 (`docs/audits/proving_ground_stack_stage_r1_claude.md`): `stage_stack.sh` & `llm_stub.py` LGTM; B1 + N1–N13 applied.
+    - Claude R2 (`docs/audits/proving_ground_stack_stage_r2_claude.md`): `stage_stack.sh` & `llm_stub.py` LGTM; R2-B1 (`nft list` numeric UIDs) + R2-N1..R2-N3 applied.
+    - Claude R3 (`docs/audits/proving_ground_stack_stage_r3_claude.md`): **Clean LGTM (0 blocking)** across all 3 scripts (`bash -n` and `ast.parse` OK).
+- **Blocked on running `stage_stack.sh`:**
+  - `https://github.com/SillyTavern/SillyTavern.git` (`refs/tags/1.20.2` → `ee4bd4fd7bcafc58e35bbad0df2af8b8498859e4`) is public and reachable over unauthenticated HTTPS.
+  - `https://github.com/grumblefoot/SovereignPersonaMesh.git` and `https://github.com/grumblefoot/SillyTavern-SPM.git` both require authentication over HTTPS (private repos; `git ls-remote` with `GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false` fails with `fatal: could not read Username for 'https://github.com': terminal prompts disabled`).
+  - Note: without `GIT_ASKPASS=/bin/false`, `git clone` launched a headless Qt askpass dialog (`qt.qpa.wayland: There are no outputs`). Will add `GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false` when unblocking.
+  - Stopped per instructions (no credential bypass, no VM build started; VM remains at `castle` with W1.3 + S1, inactive). See Question 1 below.
 
 ### 2026-12-31 — Job 3: `castle` snapshot support added and first `castle` built (W1.3 + S1)
 
@@ -211,6 +282,17 @@ Ran the W8a.1 acceptance cycle (`nobility/watcher/W8A_NOTES.md` §2 step 4) via 
 *(Antigravity: newest first, dated.)*
 
 ## Questions for the royal chat
+
+### 2026-12-31 — Question 1: Private GitHub repos for SPM (`SovereignPersonaMesh`) and `SillyTavern-SPM`
+
+`ANSWERS.md` specifies fetching SPM (`https://github.com/grumblefoot/SovereignPersonaMesh.git`, tag `v0.6.0` / `6586fa94…`) and comparing `https://github.com/grumblefoot/SillyTavern-SPM.git` over HTTPS with no credentials. Both repos currently require authentication on GitHub (private), whereas `SillyTavern/SillyTavern.git` (`1.20.2` → `ee4bd4fd…`) is public and succeeds.
+
+How should this cell proceed?
+1. Owner makes `grumblefoot/SovereignPersonaMesh` (and `SillyTavern-SPM`) public on GitHub so unauthenticated HTTPS works as specified;
+2. Owner fetches/exports the GitHub `v0.6.0` archive (or provides a read-only deploy key / token flow); or
+3. Fall back to `git archive 6586fa94735f3649463eb731d346b53d6728919e` from aiserver's SPM checkout (`../../SillyTavern/SovereignPersistanceMesh`, which already has tag `v0.6.0` at `6586fa94735f3649463eb731d346b53d6728919e`).
+
+*(Also planning to add `export GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false` to `stage_stack.sh` so unauthenticated git failures exit immediately instead of spawning a Qt askpass prompt.)*
 
 ### 2026-12-30 — Answer: 16:13 `passt` run from desktop session
 
