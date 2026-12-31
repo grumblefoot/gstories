@@ -140,6 +140,10 @@ do_rollback() {
       echo "FAIL: gs-aiserver-status.timer is still enabled after disable --now" >&2
       fail=1
     fi
+    if "$SYSTEMCTL_BIN" is-active --quiet gs-aiserver-status.service 2>/dev/null; then
+      echo "FAIL: gs-aiserver-status.service is still active after stop" >&2
+      fail=1
+    fi
   fi
 
   restore_snapshot "$bdir" || fail=1
@@ -207,7 +211,7 @@ do_apply() {
   "$SYSTEMCTL_BIN" enable --now gs-aiserver-status.timer
   "$SYSTEMCTL_BIN" start gs-aiserver-status.service
 
-  trap - ERR INT TERM HUP
+  trap - ERR INT TERM HUP PIPE
   echo "--- W8a apply complete ---"
 }
 
@@ -309,3 +313,4 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     *) echo "usage: $0 apply|check|rollback" >&2; exit 2 ;;
   esac
 fi
+

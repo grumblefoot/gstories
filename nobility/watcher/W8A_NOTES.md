@@ -40,6 +40,8 @@ Runtime paths created by `apply`:
 ## 3. Rollback
 
 `sudo bash /root/run/w8a/w8a_install.sh rollback` disables and stops `gs-aiserver-status.timer`
-and `.service`, verifies both `is-active` and `is-enabled` are false, restores/removes installed
-files from `/root/w8a-backup/initial/`, reloads systemd, and preserves `/var/lib/gs-aiserver-status/`
-unless `PURGE_DATA=1` is passed. Mid-apply errors roll back to `/root/w8a-backup/last-apply/`.
+and stops `gs-aiserver-status.service`, verifies the timer is neither active nor enabled and the
+service is not active, restores/removes installed files from `/root/w8a-backup/initial/`, reloads
+systemd, and preserves `/var/lib/gs-aiserver-status/` unless `PURGE_DATA=1` is passed. Mid-apply
+errors roll back to `/root/w8a-backup/last-apply/`.
+

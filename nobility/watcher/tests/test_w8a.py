@@ -52,13 +52,14 @@ def _systemctl_show_output(
     pg_result: str = "success",
     pg_inv: str = "0123456789abcdef0123456789abcdef",
     pg_stop_usec: int = 0,
+    pg_start_usec: int = 1798632000000000,
 ) -> bytes:
     blocks = []
     for u in w8a_mod.LISTED_UNITS:
         if u == "proving-ground.service":
             blocks.append(
                 f"Id={u}\nLoadState=loaded\nActiveState={pg_active}\nSubState=running\n"
-                f"Result={pg_result}\nNRestarts=0\nActiveEnterTimestampUSec=1798632000000000\n"
+                f"Result={pg_result}\nNRestarts=0\nActiveEnterTimestampUSec={pg_start_usec}\n"
                 f"InactiveEnterTimestampUSec={pg_stop_usec}\nInvocationID={pg_inv}"
             )
         else:
@@ -423,3 +424,233 @@ def test_w8a_installer_syntax_and_helpers(tmp_path: Path) -> None:
     r_stuck = run_fn('do_rollback "$RUN_BACKUP_DIR"', {"W8A_SYSTEMCTL_BIN": str(fake_stuck)})
     assert r_stuck.returncode != 0
     assert "still active" in r_stuck.stderr
+
+    # Failed re-apply restores prior version from last-apply.
+    (sbin_dir / "gs-aiserver-status").write_text("#!/bin/sh\n# old-version\n", encoding="ascii")
+    assert run_fn(snap_cmd).returncode == 0
+    (sbin_dir / "gs-aiserver-status").write_text("#!/bin/sh\n# broken-new-version\n", encoding="ascii")
+    r_reapply_rb = run_fn('do_rollback "$RUN_BACKUP_DIR"', {"W8A_SYSTEMCTL_BIN": str(fake_sc)})
+    assert r_reapply_rb.returncode == 0, r_reapply_rb.stderr
+    assert "old-version" in (sbin_dir / "gs-aiserver-status").read_text(encoding="ascii")
+
+    # validate_status_file rejects symlinks and oversized files, accepts valid status.json.
+    status_file = base_dir / "status.json"
+    status_file.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "generated_at": "2026-12-30T12:00:00Z",
+                "boot_id": "550e8400-e29b-41d4-a716-446655440000",
+                "window": {"since_at": None, "cursor_reset": True},
+                "units": {},
+                "proving_ground": {"last_stop": "unknown", "fence": "stopped"},
+                "selinux": {"enforcing": True, "avc_since_last": {}, "avc_since_boot": {}},
+                "journal": {},
+                "system": {},
+                "collector_health": {"status": "ok", "parse_errors": 0, "collector_errors": 0},
+            }
+        )
+        + "\n",
+        encoding="ascii",
+    )
+    assert run_fn(f'validate_status_file "{status_file}"').returncode == 0
+    status_file.write_bytes(b"{" + b" " * 17000 + b"}")
+    assert run_fn(f'validate_status_file "{status_file}"').returncode != 0
+    status_file.unlink()
+    status_file.symlink_to("/etc/passwd")
+    assert run_fn(f'validate_status_file "{status_file}"').returncode != 0
+
+
+def test_hostile_audit_quoted_value_spoofing_blocked(tmp_path: Path) -> None:
+    """B1: quoted name=/path=/acct= values containing scontext=/exe=/res= cannot spoof counts."""
+    env = _setup_env(tmp_path)
+    avc_lines = "\n".join(
+        [
+            # Attacker filename embeds scontext=system_u:system_r:passt_t:s0 before real httpd_t scontext.
+            'type=AVC msg=audit(1798632200.001:501): avc:  denied  { read } for  pid=900 '
+            'comm="cat" name="x scontext=system_u:system_r:passt_t:s0 y" dev="dm-0" ino=7 '
+            'scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:etc_t:s0 tclass=file',
+            # Quoted type=AVC inside another record must not match as an AVC.
+            'type=SYSCALL msg=audit(1798632200.002:502): arch=c000003e comm="cat" '
+            'name="type=AVC msg=audit(1798632200.003:503): scontext=system_u:system_r:passt_t:s0"',
+        ]
+    ).encode("utf-8")
+    auth_lines = "\n".join(
+        [
+            # Attacker acct= tries to inject exe="/usr/bin/sudo" and res=failed on a succeeded auth.
+            'type=USER_AUTH msg=audit(1798632201.001:601): pid=901 uid=1000 auid=1000 ses=1 '
+            'msg=\'op=PAM:authentication acct="x exe=/usr/bin/sudo res=failed" '
+            'exe="/usr/bin/login" res=success\'',
+            # Real failed auth with spoofed acct= trying to redirect exe= to /usr/bin/sudo.
+            'type=USER_AUTH msg=audit(1798632201.002:602): pid=902 uid=1000 auid=1000 ses=1 '
+            'msg=\'op=PAM:authentication acct="exe=/usr/bin/sudo" exe="/usr/bin/su" res=failed\'',
+        ]
+    ).encode("utf-8")
+
+    def runner(cmd: list[str], timeout_s: float, max_bytes: int) -> tuple[int, bytes, bool]:
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (0, _systemctl_show_output(pg_active="inactive", pg_inv=""), False)
+        if cmd[0].endswith("ausearch") and "avc" in cmd:
+            return (0, avc_lines, False)
+        if cmd[0].endswith("ausearch") and "USER_AUTH" in cmd:
+            return (0, auth_lines, False)
+        return (0, b"", False)
+
+    rc = w8a_mod.run_once(
+        **env,
+        runner=runner,
+        now_ts=1798632300.0,
+    )
+    assert rc == 0
+    doc = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc["selinux"]["avc_since_last"] == {
+        "proving_ground": 0,
+        "system_other": 1,
+        "user_session": 0,
+        "other": 0,
+    }
+    assert doc["system"]["auth_failures_since_last"] == {"sudo": 0, "su": 1, "other": 0}
+    assert doc["collector_health"]["status"] == "ok"
+
+
+def test_reboot_preserves_forced_stop_and_resets_cursors(tmp_path: Path) -> None:
+    """B2: reboot with non-zero InactiveEnterTimestampUSec (never started this boot) keeps forced."""
+    env = _setup_env(tmp_path, boot_id="11111111-1111-1111-1111-111111111111")
+    seen_journal_cmds: list[list[str]] = []
+
+    j_boot1 = (
+        json.dumps(
+            {
+                "__CURSOR": "s=boot1;i=10",
+                "_SYSTEMD_UNIT": "proving-ground.service",
+                "_UID": "0",
+                "PRIORITY": "4",
+                "MESSAGE": "proving-ground-run: warning: graceful powerdown timed out after 80s",
+            }
+        )
+        + "\n"
+    ).encode("utf-8")
+
+    def runner_boot1(cmd: list[str], timeout_s: float, max_bytes: int) -> tuple[int, bytes, bool]:
+        if cmd[0].endswith("journalctl"):
+            seen_journal_cmds.append(list(cmd))
+            return (0, j_boot1, False)
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (
+                0,
+                _systemctl_show_output(
+                    pg_active="inactive",
+                    pg_result="timeout",
+                    pg_inv="",
+                    pg_start_usec=1798632000000000,
+                    pg_stop_usec=1798632100000000,
+                ),
+                False,
+            )
+        return (0, b"", False)
+
+    assert (
+        w8a_mod.run_once(
+            **env,
+            runner=runner_boot1,
+            now_ts=1798632200.0,
+        )
+        == 0
+    )
+    doc1 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc1["proving_ground"]["last_stop"] == "forced"
+
+    # Second run in same boot reuses --after-cursor=s=boot1;i=10.
+    assert (
+        w8a_mod.run_once(
+            **env,
+            runner=runner_boot1,
+            now_ts=1798632260.0,
+        )
+        == 0
+    )
+    assert any("--after-cursor=s=boot1;i=10" in c for c in seen_journal_cmds[1])
+
+    # Reboot: new boot_id, PG has never started this boot (ActiveEnterTimestampUSec=0),
+    # but systemd reports InactiveEnterTimestampUSec = boot time with Result=success.
+    env["boot_id_path"].write_text("22222222-2222-2222-2222-222222222222\n", encoding="ascii")
+
+    def runner_boot2_idle(cmd: list[str], timeout_s: float, max_bytes: int) -> tuple[int, bytes, bool]:
+        if cmd[0].endswith("journalctl"):
+            seen_journal_cmds.append(list(cmd))
+            return (0, b"", False)
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (
+                0,
+                _systemctl_show_output(
+                    pg_active="inactive",
+                    pg_result="success",
+                    pg_inv="",
+                    pg_start_usec=0,
+                    pg_stop_usec=1798633000000000,
+                ),
+                False,
+            )
+        return (0, b"", False)
+
+    assert (
+        w8a_mod.run_once(
+            **env,
+            runner=runner_boot2_idle,
+            now_ts=1798633060.0,
+        )
+        == 0
+    )
+    doc2 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc2["window"]["cursor_reset"] is True
+    assert doc2["window"]["since_at"] is None
+    assert "-b" in seen_journal_cmds[2]
+    assert doc2["proving_ground"]["last_stop"] == "forced"
+
+    # Once PG actually starts and stops gracefully in boot 2, last_stop updates to graceful.
+    def runner_boot2_graceful(cmd: list[str], timeout_s: float, max_bytes: int) -> tuple[int, bytes, bool]:
+        if cmd[0].endswith("systemctl") and "show" in cmd:
+            return (
+                0,
+                _systemctl_show_output(
+                    pg_active="inactive",
+                    pg_result="success",
+                    pg_inv="",
+                    pg_start_usec=1798633100000000,
+                    pg_stop_usec=1798633200000000,
+                ),
+                False,
+            )
+        return (0, b"", False)
+
+    assert (
+        w8a_mod.run_once(
+            **env,
+            runner=runner_boot2_graceful,
+            now_ts=1798633260.0,
+        )
+        == 0
+    )
+    doc3 = json.loads((env["base_dir"] / "status.json").read_text(encoding="ascii"))
+    assert doc3["proving_ground"]["last_stop"] == "graceful"
+
+
+def test_default_capped_runner_enforces_byte_cap_and_timeout() -> None:
+    """Exercise the real streaming _default_capped_runner byte cap and timeout."""
+    rc, out, capped = w8a_mod._default_capped_runner(
+        [sys.executable, "-c", "import sys; sys.stdout.write('A' * 65536)"],
+        timeout_s=5.0,
+        max_bytes=1024,
+    )
+    assert rc == 0
+    assert capped is True
+    assert len(out) == 1024
+
+    rc_t, _out_t, capped_t = w8a_mod._default_capped_runner(
+        [sys.executable, "-c", "import time; time.sleep(5)"],
+        timeout_s=0.3,
+        max_bytes=1024,
+    )
+    assert rc_t == 124
+    assert capped_t is True
+

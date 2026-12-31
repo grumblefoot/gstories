@@ -106,16 +106,21 @@ UUID_RE = re.compile(
 INVOCATION_RE = re.compile(r"^[0-9a-f]{32}\Z")
 FENCE_FILE_RE = re.compile(r"^[0-9a-f]{32}\n?\Z")
 CURSOR_RE = re.compile(r"^[A-Za-z0-9_=;.,:-]{1,512}\Z")
+UTC_TS_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
 
-# Audit fixed-field regexes (never match comm= or path=).
-AUDIT_TYPE_AVC_RE = re.compile(r"(?:^|\s)type=AVC(?:\s|$)")
-AUDIT_TYPE_USER_AUTH_RE = re.compile(r"(?:^|\s)type=USER_AUTH(?:\s|$)")
-AUDIT_MSG_ID_RE = re.compile(r"\bmsg=audit\(([0-9]{1,12})\.[0-9]{1,6}:([0-9]{1,12})\):")
+# Audit fixed-field regexes (anchored headers; quoted spans stripped/tokenized, never comm=/path=).
+AUDIT_AVC_HEADER_RE = re.compile(
+    r"^(?:node=\S+\s+)?type=AVC\s+msg=audit\(([0-9]{1,12})\.[0-9]{1,6}:([0-9]{1,12})\):(.*)\Z"
+)
+AUDIT_USER_AUTH_HEADER_RE = re.compile(
+    r"^(?:node=\S+\s+)?type=USER_AUTH\s+msg=audit\(([0-9]{1,12})\.[0-9]{1,6}:([0-9]{1,12})\):(.*)\Z"
+)
+AUDIT_QUOTED_SPAN_RE = re.compile(r'"[^"\r\n]*"|\'[^\'\r\n]*\'')
 AUDIT_SCONTEXT_RE = re.compile(
     r"(?:^|\s)scontext=([A-Za-z0-9_.-]{1,64}):([A-Za-z0-9_.-]{1,64}):([A-Za-z0-9_.-]{1,64}):"
 )
-AUDIT_RES_FAILED_RE = re.compile(r"(?:^|\s)res=failed(?:\s|'\s|'$|$)")
-AUDIT_EXE_RE = re.compile(r'(?:^|\s)exe="([^"\r\n]{1,256})"')
+AUDIT_MSG_QUOTED_RE = re.compile(r"(?:^|\s)msg='([^'\r\n]*)'")
+AUDIT_KV_RE = re.compile(r'(?:^|\s)([A-Za-z0-9_-]+)=("[^"\r\n]*"|[^\s\']+)')
 
 _SAFE_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 
@@ -301,10 +306,13 @@ def _load_cursors(path: Path, boot_id: str) -> tuple[dict[str, Any], bool]:
     if not isinstance(data, dict):
         return ({}, True)
     if data.get("boot_id") != boot_id:
-        # Preserve last_pg_stop across reboots, reset journal/audit cursors.
+        # Preserve last_pg_stop and last_pg_stop_at across reboots; reset journal/audit cursors.
         preserved: dict[str, Any] = {}
         if data.get("last_pg_stop") in ("graceful", "forced", "unknown"):
             preserved["last_pg_stop"] = data["last_pg_stop"]
+        raw_stop_at = data.get("last_pg_stop_at")
+        if isinstance(raw_stop_at, str) and UTC_TS_RE.match(raw_stop_at):
+            preserved["last_pg_stop_at"] = raw_stop_at
         return (preserved, True)
     return (data, False)
 
@@ -372,7 +380,7 @@ def collect_units(
         for u in LISTED_UNITS
     }
     try:
-        rc, out, _capped = runner(
+        rc, out, capped = runner(
             [
                 BIN_SYSTEMCTL,
                 "show",
@@ -401,7 +409,7 @@ def collect_units(
         )
     except Exception:
         return (default_failed, None, False)
-    if rc != 0:
+    if rc != 0 or capped:
         return (default_failed, None, False)
 
     results = {
@@ -471,6 +479,9 @@ def collect_journal(
 
     lines_capped = stdout_capped
     raw_lines = out.splitlines()
+    if stdout_capped and raw_lines and not out.endswith(b"\n"):
+        # Drop truncated trailing line so a byte-cap cut does not count as a parse error.
+        raw_lines = raw_lines[:-1]
     if len(raw_lines) > JOURNAL_MAX_LINES:
         raw_lines = raw_lines[:JOURNAL_MAX_LINES]
         lines_capped = True
@@ -553,11 +564,13 @@ def compute_proving_ground(
     else:
         fence = "stopped"
 
+    cur_start_at = pg_unit.get("last_start_at")
     cur_stop_at = pg_unit.get("last_stop_at")
     if pg_timeout_seen or pg_unit.get("result") in ("timeout", "signal"):
         last_stop = "forced"
     elif (
-        cur_stop_at is not None
+        cur_start_at is not None
+        and cur_stop_at is not None
         and pg_unit.get("result") == "success"
         and (cur_stop_at != prev_stop_at or prev_last_stop == "unknown")
     ):
@@ -611,7 +624,7 @@ def collect_selinux_avcs(
     max_id = prev_cursor
 
     try:
-        rc, out, _capped = runner(
+        rc, out, capped = runner(
             [BIN_AUSEARCH, "-m", "avc", "--raw", "--start", "boot"],
             AUDIT_TIMEOUT_S,
             AUDIT_MAX_BYTES,
@@ -641,22 +654,27 @@ def collect_selinux_avcs(
             False,
         )
 
-    raw_lines = out.splitlines()[:AUDIT_MAX_LINES]
+    all_lines = out.splitlines()
+    if capped and all_lines and not out.endswith(b"\n"):
+        all_lines = all_lines[:-1]
+    audit_truncated = capped or (len(all_lines) > AUDIT_MAX_LINES)
+    raw_lines = all_lines[:AUDIT_MAX_LINES]
     for raw_line in raw_lines:
         if not raw_line.strip():
             continue
         line = raw_line.decode("ascii", errors="replace")
-        if not AUDIT_TYPE_AVC_RE.search(line):
+        m_hdr = AUDIT_AVC_HEADER_RE.match(line)
+        if m_hdr is None:
+            if line.startswith("type=AVC ") or line == "type=AVC":
+                parse_errors += 1
+                since_boot["other"] += 1
+                if cursor_reset or prev_cursor is None:
+                    since_last["other"] += 1
             continue
-        m_id = AUDIT_MSG_ID_RE.search(line)
-        if m_id is None:
-            parse_errors += 1
-            since_boot["other"] += 1
-            if cursor_reset or prev_cursor is None:
-                since_last["other"] += 1
-            continue
-        rec_id = (int(m_id.group(1)), int(m_id.group(2)))
-        m_sc = AUDIT_SCONTEXT_RE.search(line)
+        rec_id = (int(m_hdr.group(1)), int(m_hdr.group(2)))
+        # Strip quoted spans (name=, path=, comm=, msg=) before matching kernel scontext=.
+        unquoted_body = AUDIT_QUOTED_SPAN_RE.sub('""', m_hdr.group(3))
+        m_sc = AUDIT_SCONTEXT_RE.search(unquoted_body)
         if m_sc is None:
             parse_errors += 1
             bucket = "other"
@@ -677,7 +695,7 @@ def collect_selinux_avcs(
         },
         max_id,
         parse_errors,
-        True,
+        not audit_truncated,
     )
 
 
@@ -693,7 +711,7 @@ def collect_auth_failures(
     max_id = prev_cursor
 
     try:
-        rc, out, _capped = runner(
+        rc, out, capped = runner(
             [BIN_AUSEARCH, "-m", "USER_AUTH", "--raw", "--start", "boot"],
             AUDIT_TIMEOUT_S,
             AUDIT_MAX_BYTES,
@@ -704,26 +722,38 @@ def collect_auth_failures(
     if rc != 0 and not (rc == 1 and not out.strip()):
         return (counts, max_id, 0, False)
 
-    raw_lines = out.splitlines()[:AUDIT_MAX_LINES]
+    all_lines = out.splitlines()
+    if capped and all_lines and not out.endswith(b"\n"):
+        all_lines = all_lines[:-1]
+    audit_truncated = capped or (len(all_lines) > AUDIT_MAX_LINES)
+    raw_lines = all_lines[:AUDIT_MAX_LINES]
     for raw_line in raw_lines:
         if not raw_line.strip():
             continue
         line = raw_line.decode("ascii", errors="replace")
-        if not AUDIT_TYPE_USER_AUTH_RE.search(line):
+        m_hdr = AUDIT_USER_AUTH_HEADER_RE.match(line)
+        if m_hdr is None:
+            if line.startswith("type=USER_AUTH ") or line == "type=USER_AUTH":
+                parse_errors += 1
             continue
-        m_id = AUDIT_MSG_ID_RE.search(line)
-        if m_id is None:
-            parse_errors += 1
-            continue
-        rec_id = (int(m_id.group(1)), int(m_id.group(2)))
+        rec_id = (int(m_hdr.group(1)), int(m_hdr.group(2)))
         if max_id is None or rec_id > max_id:
             max_id = rec_id
         if not (cursor_reset or prev_cursor is None or rec_id > prev_cursor):
             continue
-        if not AUDIT_RES_FAILED_RE.search(line):
+        body = m_hdr.group(3)
+        m_msg = AUDIT_MSG_QUOTED_RE.search(body)
+        kv_source = m_msg.group(1) if m_msg is not None else body
+        fields: dict[str, str] = {}
+        for tok in AUDIT_KV_RE.finditer(kv_source):
+            fields[tok.group(1)] = tok.group(2)
+        if fields.get("res") != "failed":
             continue
-        m_exe = AUDIT_EXE_RE.search(line)
-        exe = m_exe.group(1) if m_exe is not None else ""
+        raw_exe = fields.get("exe", "")
+        if len(raw_exe) >= 2 and raw_exe[0] == '"' and raw_exe[-1] == '"':
+            exe = raw_exe[1:-1]
+        else:
+            exe = raw_exe
         if exe == "/usr/bin/sudo":
             counts["sudo"] += 1
         elif exe == "/usr/bin/su":
@@ -731,19 +761,19 @@ def collect_auth_failures(
         else:
             counts["other"] += 1
 
-    return (counts, max_id, parse_errors, True)
+    return (counts, max_id, parse_errors, not audit_truncated)
 
 
 def collect_failed_units_count(runner: CappedRunner) -> tuple[int, bool]:
     try:
-        rc, out, _capped = runner(
+        rc, out, capped = runner(
             [BIN_SYSTEMCTL, "--failed", "--no-legend", "--no-pager", "--plain"],
             5.0,
             262144,
         )
     except Exception:
         return (0, False)
-    if rc != 0:
+    if rc != 0 or capped:
         return (0, False)
     count = sum(1 for ln in out.splitlines() if ln.strip())
     return (min(count, MAX_FAILED_UNITS), True)
@@ -782,7 +812,7 @@ def build_aiserver_status(
 
     prev_state, cursor_reset = _load_cursors(s_dir / "cursors.json", boot_id)
     since_at = prev_state.get("last_run_at") if not cursor_reset else None
-    if not isinstance(since_at, str):
+    if not (isinstance(since_at, str) and UTC_TS_RE.match(since_at)):
         since_at = None
 
     prev_journal_cursor = prev_state.get("journal_cursor") if not cursor_reset else None
@@ -794,7 +824,7 @@ def build_aiserver_status(
     if prev_pg_stop not in ("graceful", "forced", "unknown"):
         prev_pg_stop = "unknown"
     prev_pg_stop_at = prev_state.get("last_pg_stop_at")
-    if not isinstance(prev_pg_stop_at, str):
+    if not (isinstance(prev_pg_stop_at, str) and UTC_TS_RE.match(prev_pg_stop_at)):
         prev_pg_stop_at = None
 
     parse_errors = 0
@@ -878,6 +908,12 @@ def build_aiserver_status(
         },
     }
 
+    pg_u = units["proving-ground.service"]
+    next_pg_stop_at = (
+        pg_u["last_stop_at"]
+        if (units_ok and pg_u["last_start_at"] is not None and pg_u["last_stop_at"] is not None)
+        else prev_pg_stop_at
+    )
     new_state: dict[str, Any] = {
         "boot_id": boot_id,
         "last_run_at": now_utc,
@@ -885,7 +921,7 @@ def build_aiserver_status(
         "avc_cursor": list(new_avc_cursor) if new_avc_cursor is not None else None,
         "auth_cursor": list(new_auth_cursor) if new_auth_cursor is not None else None,
         "last_pg_stop": pg_info["last_stop"],
-        "last_pg_stop_at": units["proving-ground.service"]["last_stop_at"],
+        "last_pg_stop_at": next_pg_stop_at,
     }
     return (status, new_state)
 
@@ -933,3 +969,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
