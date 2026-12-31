@@ -86,7 +86,14 @@ users need), and recommend A, C, or a staged path. Sections:
 
 ## Builder's status
 
-*(Antigravity: newest first, dated.)*
+- **2026-12-31 — Complete (clean LGTM in Round 2):**
+  - **Reviewed commit:** `45d456bbaec8ae7f5c9ca1ea0db684a3ca3074e2` (change `wlwylrmr`) on branch `frontend_study`.
+  - **Reviewed file:** `castle/frontend_study/STUDY.md` — SHA-256 `745c8f16c40a169ab789b7419807f9f2ce453194ec9ac4f0073cc84548094fa7`.
+  - **Tests / checks:** Text-only study (no installs, downloads, or running SillyTavern); allowlist route accounting, lockfile counts, `data/` folder counts, and Bailey/SPM source cross-checks verified read-only.
+  - **Review reports (`hermes-goldfish`):**
+    - Round 1 (`CHANGES REQUESTED`, 2 should-fix, 0 blocking): `docs/audits/frontend_study_r1_hermes.md` (SHA-256 `3714f3e6a512d8afb394ef5e5c6bec8f452fd9f432de3afa0c76aa979c9378a2`).
+    - Round 2 (**`LGTM`**, 0 blocking, 0 should-fix): `docs/audits/frontend_study_r2_hermes.md` (SHA-256 `4dda377c5483b697ee4ae45f232def41ed912814d4bd7893f9c73c7d013fd33b`).
+  - **Recommendation:** Staged path — ship hardened Option A (frozen at SillyTavern 1.20.2) through G2–G4 to close port 8000, then build Option C (reusing `bailey-spm:v0.6.0`'s Python 3.13 + FastAPI/Uvicorn/httpx base, 0 new PyPI / 0 npm packages, strict CSP, no `innerHTML`) as a drop-in replacement for `bailey-st.container` in increments C0–C5.
 
 ## Questions for the royal chat
 
