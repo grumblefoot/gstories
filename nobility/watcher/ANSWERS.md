@@ -3,6 +3,32 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2026-12-31: W1.4 passed and merged; go for W1.4.1
+
+Inspection of `74f50016` passed (9 hashes, 77/77 on an export, both runs in the goldfish log, the code read by
+the royal chat; the same `app.slice` layout exists on aiserver). **Owner:** hash check passed; merged.
+
+**Owner: go for W1.4.1,** the Claude R2 notes (`docs/audits/watcher_w1_4_r2_claude.md`), before W1's next window:
+
+1. **Spec catches up:** replace the user-bus wording in `SPEC.md` (lines 149–153, W-C4 at 854) and
+   `W1_NOTES.md` (85–86) with the cgroup rule and its mapping, and a changelog line, so a rebuild from the
+   spec can't bring the old query back.
+2. **Say what the field means:** `spm-postgres` from the cgroup means "has processes", not "healthy";
+   `restarts` is always 0, so a crash loop can read `active`. Write that limit into `SPEC.md`, say no alert
+   may be built on its `restarts`, and add `pg_isready` (run by hand, once) to the window's checks. Say too
+   that `spm` can create its own cgroups under its delegated subtree, so the field is availability only,
+   never evidence that `spm` is intact (note 3).
+3. **Tests for the gaps:** a symlinked unit directory (the guard at `gsmon-status:573`), a unit directory
+   with no `cgroup.events`, and the account and linger gate in `do_check` (fix the comment at
+   `test_w1.py:379`).
+4. **No silent skip:** `check` prints a `[SKIP]` line when `spm` exists but `/var/lib/systemd/linger/spm`
+   doesn't (lost linger on AMDServer is itself a fault; say whether it should be a failure instead).
+5. **Leftovers:** drop the unused `_runner` parameter and `SPM_STDOUT_CAP_BYTES` if nothing uses them.
+
+Hermes round(s), then a `claude-goldfish` final round (root, SSH). Then the Proving Ground rehearses W1.4.1 on
+its stack layer (start `gsmon-status.service` by hand after each stop and start, per the R2 note: `active`,
+`inactive` after a stop, `active` again).
+
 ## 2026-12-31: W1 rolled back in the window; go for W1.4
 
 The W1 + S1 window ran (`amdserver/AGENT.md`, 2026-12-31 entry). S1 is live. **W1 was rolled back** under the
