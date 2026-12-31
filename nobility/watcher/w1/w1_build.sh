@@ -137,6 +137,35 @@ print("age=%ds" % age, "spm-postgres=%s" % d["units"].get("spm-postgres"), "time
 ' "$req_spm"
 }
 
+check_spm_linger_gate() {
+  # Verify spm-postgres == active when spm exists and lingers; print explicit [SKIP] otherwise
+  # (never silent). Test overrides are honored ONLY when sourced with W1_BUILD_LIB_ONLY=1 (W1.4.1).
+  local raw_status="$1"
+  local spm_exists linger_file
+  if [[ "${W1_BUILD_LIB_ONLY:-0}" == "1" && -n "${2:-}" ]]; then
+    spm_exists="$2"
+    linger_file="${3:-/var/lib/systemd/linger/spm}"
+  else
+    if getent passwd spm >/dev/null 2>&1; then spm_exists=1; else spm_exists=0; fi
+    linger_file="/var/lib/systemd/linger/spm"
+  fi
+  if [[ "$spm_exists" != "1" ]]; then
+    echo "[SKIP] spm account absent; skipping spm-postgres active check"
+    return 0
+  fi
+  if [[ ! -f "$linger_file" ]]; then
+    echo "[SKIP] spm exists without linger (${linger_file} missing; lost linger is a fault on AMDServer)"
+    return 0
+  fi
+  if validate_status_json --require-spm-active <<<"$raw_status" >/dev/null; then
+    echo "[PASS] spm-postgres is active while spm exists and lingers"
+    return 0
+  else
+    echo "[FAIL] spm-postgres is not active while spm exists and lingers" >&2
+    return 1
+  fi
+}
+
 save_if_exists() {
   # Record original state once using .absent markers so a second `apply` never overwrites
   # the original pre-W1 state (S4).
@@ -396,13 +425,7 @@ do_check() {
   if raw_status="$(sudo -u gsmon SSH_ORIGINAL_COMMAND="status" "${DUMP_BIN}" -c "${DUMP_BIN}")" \
     && dump_summary="$(validate_status_json <<<"$raw_status")"; then
     pass "gsmon-dump status valid/fresh/egress-ok (${dump_summary})"
-    if getent passwd spm >/dev/null 2>&1 && [[ -f /var/lib/systemd/linger/spm ]]; then
-      if validate_status_json --require-spm-active <<<"$raw_status" >/dev/null; then
-        pass "spm-postgres is active while spm exists and lingers"
-      else
-        err "spm-postgres is not active while spm exists and lingers"
-      fi
-    fi
+    check_spm_linger_gate "$raw_status" || fail=1
   else
     err "gsmon-dump status failed freshness/egress validation"
   fi

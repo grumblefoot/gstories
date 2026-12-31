@@ -376,7 +376,7 @@ def test_spm_postgres_cgroup_mapping_all_rows(tmp_path: Path, monkeypatch: pytes
         "restarts": 0,
     }
 
-    # 8. Symlinked cgroup.events or symlinked unit_dir -> failed/unknown.
+    # 8a. Symlinked cgroup.events -> failed/unknown.
     cg_root8, _, unit_dir8 = _make_spm_cgroup(tmp_path / "c8")
     unit_dir8.mkdir(parents=True)
     real_ev = tmp_path / "real_events"
@@ -387,6 +387,32 @@ def test_spm_postgres_cgroup_mapping_all_rows(tmp_path: Path, monkeypatch: pytes
         "sub": "unknown",
         "restarts": 0,
     }
+
+    # 8b. Symlinked unit_dir (exercises _read_cgroup_populated symlink guard) -> failed/unknown.
+    cg_root8b, _, unit_dir8b = _make_spm_cgroup(tmp_path / "c8b")
+    unit_dir8b.parent.mkdir(parents=True)
+    real_dir = tmp_path / "real_unit_dir"
+    real_dir.mkdir()
+    (real_dir / "cgroup.events").write_text("populated 1\n", encoding="ascii")
+    unit_dir8b.symlink_to(real_dir)
+    assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root8b) == {
+        "active": "failed",
+        "sub": "unknown",
+        "restarts": 0,
+    }
+
+    # 8c. Unit dir exists with no cgroup.events -> falls through to user@<uid>.service check.
+    cg_root8c, user_mgr8c, unit_dir8c = _make_spm_cgroup(tmp_path / "c8c")
+    unit_dir8c.mkdir(parents=True)
+    (user_mgr8c / "cgroup.events").write_text("populated 1\nfrozen 0\n", encoding="ascii")
+    assert status_mod.query_spm_postgres(spm_pw=fake_pw, cgroup_root=cg_root8c) == {
+        "active": "inactive",
+        "sub": "dead",
+        "restarts": 0,
+    }
+
+    # W1.4.1 item 5: leftover SPM_STDOUT_CAP_BYTES removed.
+    assert not hasattr(status_mod, "SPM_STDOUT_CAP_BYTES")
 
     # 9. Oversized cgroup.events (> 512 B) -> failed/unknown.
     cg_root9, _, unit_dir9 = _make_spm_cgroup(tmp_path / "c9")
@@ -1173,3 +1199,58 @@ def test_w1_build_sh_validate_status_json() -> None:
     # egress_rules_active == False MUST fail (R2-B1)
     bad_egress = dict(good, drops={"egress_rules_active": False})
     assert _run_val(bad_egress).returncode != 0
+
+
+def test_w1_build_sh_check_spm_linger_gate(tmp_path: Path) -> None:
+    """W1.4.1 items 3 & 4: account + linger gate in do_check (explicit [SKIP], [PASS], [FAIL])."""
+    import datetime
+
+    now_str = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    active_doc = json.dumps(
+        {
+            "schema_version": 1,
+            "generated_at": now_str,
+            "drops": {"egress_rules_active": True},
+            "units": {"spm-postgres": {"active": "active", "sub": "running", "restarts": 0}},
+            "time_sync": {"synced": True, "offset_ms": 1},
+        }
+    )
+    failed_doc = json.dumps(
+        {
+            "schema_version": 1,
+            "generated_at": now_str,
+            "drops": {"egress_rules_active": True},
+            "units": {"spm-postgres": {"active": "failed", "sub": "unknown", "restarts": 0}},
+            "time_sync": {"synced": True, "offset_ms": 1},
+        }
+    )
+    linger_file = tmp_path / "spm"
+
+    def _run_gate(raw: str, spm_exists: str, linger: Path) -> subprocess.CompletedProcess[str]:
+        script = (
+            f'export W1_BUILD_LIB_ONLY=1; source "{W1_BUILD_SH}"; '
+            f'raw="$(cat)"; check_spm_linger_gate "$raw" "{spm_exists}" "{linger}"'
+        )
+        return subprocess.run(["bash", "-c", script], input=raw, capture_output=True, text=True)
+
+    # 1. spm account absent -> explicit [SKIP], rc 0.
+    r_absent = _run_gate(failed_doc, "0", linger_file)
+    assert r_absent.returncode == 0
+    assert "[SKIP]" in r_absent.stdout
+
+    # 2. spm exists without linger file -> explicit [SKIP] (never silent), rc 0.
+    r_no_linger = _run_gate(failed_doc, "1", linger_file)
+    assert r_no_linger.returncode == 0
+    assert "[SKIP]" in r_no_linger.stdout
+    assert "without linger" in r_no_linger.stdout
+
+    # 3. spm exists with linger file + spm-postgres active -> [PASS], rc 0.
+    linger_file.write_text("", encoding="ascii")
+    r_pass = _run_gate(active_doc, "1", linger_file)
+    assert r_pass.returncode == 0
+    assert "[PASS]" in r_pass.stdout
+
+    # 4. spm exists with linger file + spm-postgres failed -> [FAIL], rc 1.
+    r_fail = _run_gate(failed_doc, "1", linger_file)
+    assert r_fail.returncode == 1
+    assert "[FAIL]" in r_fail.stderr
