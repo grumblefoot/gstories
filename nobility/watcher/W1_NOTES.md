@@ -44,6 +44,12 @@ shell backed up to `/root/w1-backup/gsmon.shell`).
      + non-zero exit for `id`.
    - Proves effective journald caps, `logrotate -d`, `gsmon-status.timer` active, and 0 recent
      AVCs (`ausearch --input-logs`).
+   - **Expected `[PASS]` count:** **32** on AMDServer (`12` `sshd -T` + `5` `gsmon` account/egress
+     + `8` file modes/SELinux labels + `3` `gsmon-dump` & `spm`-linger gate + `4`
+     journald/logrotate/timer/`ausearch`). Two lines are conditional: `check_spm_linger_gate` (+1
+     `[PASS]` only when `spm` exists and `/var/lib/systemd/linger/spm` is present; `[SKIP]`
+     otherwise) and `ausearch` (+1 `[PASS]` only when `ausearch` is installed). That explains 31 in
+     minimal guests lacking one of the two and 32 on AMDServer.
    - *(Note: live "gsmon refused from any other address" SSH test runs at W2 once `gs-watch`'s key
      is installed in `/etc/ssh/authorized_keys/gsmon`.)*
 3. **Royal chat post-deploy checks (before `cancel`):**
