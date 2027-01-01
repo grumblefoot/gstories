@@ -70,15 +70,25 @@ if [ "$VER" = "2026.48.3" ]; then ok "health reports version $VER"; else bad "he
 LOADED="$(printf '%s' "$HEALTH" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(len(d.get("all_models_loaded") or []))' 2>/dev/null || echo "?")"
 if [ "$LOADED" = 0 ]; then ok "no model loaded"; else bad "models loaded: $LOADED (expected 0)"; fi
 
-USER_MODELS="$(curl -fsS --max-time 10 "http://127.0.0.1:$PORT/api/v1/models?show_all=true" \
-    | python3 -c 'import json,sys;d=json.load(sys.stdin);print("\n".join(sorted(m["id"] for m in d.get("data",[]) if m["id"].startswith("user."))))' 2>/dev/null || true)"
-N="$(printf '%s' "$USER_MODELS" | grep -c . || true)"
-printf '%s\n' "$USER_MODELS" | sed 's/^/[INFO]   /'
-if [ "$N" = 5 ]; then ok "5 user models listed"; else bad "$N user models listed (expected 5)"; fi
-if printf '%s\n' "$USER_MODELS" | grep -qx 'user.Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF'; then
-    ok "the HauhauCS Gemma 4 model is listed"
+# 2026.48.3 lists user models by their bare name (labelled "custom"), not as "user.<name>";
+# check every name registered in ~/.config/lemonade/user_models.json.
+MODELS_JSON="$(curl -fsS --max-time 10 "http://127.0.0.1:$PORT/api/v1/models?show_all=true" || true)"
+MISSING="$(printf '%s' "$MODELS_JSON" | python3 -c 'import json,sys,os
+ids={m["id"] for m in json.load(sys.stdin).get("data",[])}
+want=json.load(open(os.path.expanduser("~/.config/lemonade/user_models.json")))
+print("\n".join(k for k in want if k not in ids and "user."+k not in ids))
+print("COUNT", len(want))' 2>/dev/null || echo "QUERY_FAILED")"
+WANT_N="$(printf '%s\n' "$MISSING" | sed -n 's/^COUNT //p')"
+MISSING="$(printf '%s\n' "$MISSING" | grep -v '^COUNT ' | grep . || true)"
+if [ -z "$MISSING" ] && [ "$WANT_N" = 5 ]; then
+    ok "all 5 user models listed"
 else
-    bad "user.Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF not listed"
+    bad "user models missing or query failed (registered: ${WANT_N:-?}): $(echo $MISSING)"
+fi
+if printf '%s' "$MODELS_JSON" | grep -F '"Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF"' >/dev/null; then
+    ok "the HauhauCS Gemma 4 model is listed (the name SPM uses)"
+else
+    bad "Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF not listed"
 fi
 
 PID="$(systemctl --user show -p MainPID --value lemond)"

@@ -18,3 +18,20 @@
   honestly this run (as osmon, `rpm -V` prints nothing outside config files). All four pipeline
   `grep -q` uses replaced by `grep … >/dev/null` in the committed script (not re-run; not needed).
 - Missed by three Hermes rounds and by the royal chat: lesson for the seed (pipefail + `grep -q`).
+
+## 2027-01-01 09:12: user step (royal chat, as osmon; owner go)
+
+- First run: moved `~/.cache/lemonade/config.json` (11.5.2's default) to
+  `config.json.pre-upstream-20261231`; engines find all libraries; health reports 2026.48.3, no
+  model loaded; listens on `127.0.0.1:13305` and `127.0.0.1:9000` only; journal shows `Host:
+  127.0.0.1`, so `~/.config/lemonade/config.json` is read again. Two checks failed, falsely: the
+  check looked for `user.<name>` IDs, but 2026.48.3 lists user models by bare name (labelled
+  `custom`). Checked by hand: all 5 names in `user_models.json` listed and downloaded, including
+  `Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF`, which is the name SPM uses.
+- Check fixed (reads the names from `user_models.json`, accepts either form). Re-run: all checks
+  pass, exit 0; lemond stopped after; gufo-flash stayed up throughout; no model loaded at any point.
+- Unchanged from before 12-29 (seen in the 12-22 journal): the LAN discovery broadcast (playbook
+  open item: `"broadcast": false`) and two harmless bind warnings (IPv6 for 127.0.0.1, lws
+  bind-to-device).
+- Lemonade on aiserver is back to its 12-01 state. Next: the playbook update, then SPM's second
+  live run through Lemonade under a Gufo pause.
