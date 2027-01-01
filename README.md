@@ -16,6 +16,8 @@ service box (AMDServer) for SPM and, later, the tunnel and allowlisted users.
 
 - `castle/`: the services users touch (bailey now; Gatehouse moves in after G1). See `castle/README.md`.
 - `nobility/`: the management cells that look after the castle (watcher, steward). See `nobility/README.md`.
+- `royalty/`: the royal chat's own records: `STATE_OF_THE_REALM.md`, where things stand, kept current each
+  session. A record, not authority (the seed: `docs/plans/drafts/nobility_seed.md`).
 - `gatehouse/`: the Gatehouse service, until it moves into `castle/`.
 - `amdserver/`, `aiserver/`: machine setup, tuning and benches; sorted into `hosts/` at the rebuild recipe (E8 H4).
 - `docs/`: plans, specs, audits, research.
