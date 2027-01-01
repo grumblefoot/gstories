@@ -8,7 +8,7 @@ chat that reads it next. This file is a record, not authority: rules live in the
 whenever something goes live, rolls back, or changes hands. One commit per update, dated in the heading
 below. Sections keep their order, so a diff shows what changed.
 
-_Last updated: 2027-01-01 (after SPM v0.6.2 and the Lemonade fix)._
+_Last updated: 2027-01-01 (after the W1 window: W1 live)._
 
 ---
 
@@ -46,11 +46,12 @@ _Last updated: 2027-01-01 (after SPM v0.6.2 and the Lemonade fix)._
   (`spm-postgres`, rootless Quadlet for `spm`).
 - **Controls in place:** per-account and whole-box egress rules (E7a, H1), DNS closed (H1a), controlled
   updates through `gs-update` (**S1 live** since 2026-12-31), dnf excludes, version locks (kernel, ROCm,
-  tailscale), Titan-only admin login (B1a), Tailscale 1.106.6.
-- **Not yet:** **W1** (the watcher's monitoring) was rolled back on 2026-12-31; W1.4.1 is built,
-  rehearsed and waiting for its window (runbook `docs/plans/drafts/17_plan_E8_W1_window.md`, draft 0.2).
-  S1's network checks (3, 7–11) are still to run, before S2.
-- **Leftovers from the 12-31 window:** `/var/lib/gsmon/`, `/root/w1_build.sh`, `/root/w1-backup/`.
+  tailscale), Titan-only admin login (B1a), Tailscale 1.106.6, **W1 live** since 2027-01-01 (the watcher's
+  numbers-only `status.json` every 15 min; `gsmon` may log in from aiserver's LAN address, key empty until W2).
+- **Not yet:** W2 (aiserver pulls `status.json`; its key goes into `/etc/ssh/authorized_keys/gsmon`). S1's
+  network checks (3, 7–11), before S2.
+- **Kept on purpose:** `/root/run/w1/` and `/root/run/w1s1/` (rollback files); `/root/w1_build.sh` (W1's
+  `rollback`).
 - Full history and rollbacks: `amdserver/AGENT.md`.
 
 ### aiserver (the dev box)
@@ -60,15 +61,15 @@ _Last updated: 2027-01-01 (after SPM v0.6.2 and the Lemonade fix)._
   build: `openssl3-libs` installed, Fedora's build pinned out, FLM v1.0.13. Started on demand, stopped
   otherwise. Never load a chat model while Gufo runs. Record: `aiserver/lemonade/RUNS.md`.
 - **W8a** numbers-only log status: `/var/lib/gs-aiserver-status/status.json`.
-- **Proving Ground VM** (`nobility/proving_ground/`): castle = stack v0.1 (synthetic data) + S1, no W1.
+- **Proving Ground VM** (`nobility/proving_ground/`): castle = stack v0.1 (synthetic data) + S1; W1 being re-applied.
 
 ## 4. Cells
 
 | Cell | Where | State | Waiting on |
 |---|---|---|---|
-| Watcher | `nobility/watcher/` | W1.4.1 built, rehearsed, merged | the W1 window; then the WA spec (brief amended: tamper-evident records, retention, AU-3 format) |
-| Steward | `nobility/steward/` | S1 live; contract v1.1 frozen | the W1 window; then S1.1 |
-| Proving Ground | `nobility/proving_ground/` | stack cell added; W1.4.1 rehearsal PASS | after W1: re-apply W1, save the castle; v0.6.2 on the next stack rebuild |
+| Watcher | `nobility/watcher/` | W1 live on AMDServer | writing the WA spec (go 2027-01-01); reconcile `check`'s 31/32 count |
+| Steward | `nobility/steward/` | S1 live; contract v1.1 frozen | building S1.1 (go 2027-01-01) |
+| Proving Ground | `nobility/proving_ground/` | stack cell; W1.4.1 rehearsal PASS | re-applying W1 and saving the castle (go 2027-01-01); v0.6.2 on the next stack rebuild |
 | SPM | `castle/spm/` | v0.6.2 released locally (live tests); AMDServer on v0.6.0 | owner: the 12-19 DRY commit in `dev`; the sanitising pass |
 | Frontend study | `castle/frontend_study/` | study + Appendix B (Kotatsu: not a base for C) merged | owner: frontend decisions 2–4 |
 | Bailey | `castle/bailey/` | G3/G4 specs merged; SillyTavern frozen at 1.20.2 | owner gos (G1 and later) |
@@ -77,12 +78,11 @@ _Last updated: 2027-01-01 (after SPM v0.6.2 and the Lemonade fix)._
 
 ## 5. The queue (next first)
 
-1. **The W1 window on AMDServer** (owner + Titan, ~30 min, runbook 17). Unblocks the watcher, steward
-   and Proving Ground.
-2. After W1: W2 on aiserver (root route) and W2's key on AMDServer; the Proving Ground re-applies W1;
-   the steward starts S1.1; the watcher starts the WA spec.
-3. S1's network-check window (before S2).
-4. **Succession to Generation 2** (owner, 2027-01-01: after the W1 window; section 8).
+1. **W2:** aiserver's pull job through the root route, then its key on AMDServer (short Titan step), and the
+   live "`gsmon` refused from any other address" check. Needs its own short runbook.
+2. Inspect returns as they come: the Proving Ground's castle, the watcher's WA spec, the steward's S1.1.
+3. S1's network-check window, with S1.1 (after W2, before S2).
+4. **Succession to Generation 2** (owner, 2027-01-01: after the W1 window, which is done; section 8).
 5. AMDBox hardening (owner at its keyboard): LM Studio answers on the LAN without a key. Until then it's
    off the test plan. Steps: `~/Desktop/Playbooks/home_network_hardening_plan.md` 0.3.
 
