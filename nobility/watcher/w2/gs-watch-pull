@@ -23,10 +23,22 @@ import time
 from pathlib import Path
 from typing import Any
 
-# Isolated mode (-I) omits script dir from sys.path; add our own root-owned directory explicitly.
-_SCRIPT_DIR = str(Path(__file__).resolve().parent)
-if _SCRIPT_DIR not in sys.path:
-    sys.path.insert(0, _SCRIPT_DIR)
+# Isolated mode (-I) omits script dir from sys.path. When installed in /usr/local/sbin (bin_t),
+# import schema.py strictly from the fixed root-owned library dir /usr/local/lib/gs-watch (W2.1);
+# in an offline repo checkout, fall back to the script's own directory.
+INSTALLED_SBIN_DIR = Path("/usr/local/sbin")
+FIXED_LIB_DIR = Path("/usr/local/lib/gs-watch")
+
+
+def _resolve_schema_dir(script_dir: Path) -> Path:
+    if script_dir == INSTALLED_SBIN_DIR:
+        return FIXED_LIB_DIR
+    return script_dir
+
+
+_SCHEMA_DIR = str(_resolve_schema_dir(Path(__file__).resolve().parent))
+if _SCHEMA_DIR not in sys.path:
+    sys.path.insert(0, _SCHEMA_DIR)
 
 from schema import (  # noqa: E402
     EXPECTED_UNIT_KEYS,

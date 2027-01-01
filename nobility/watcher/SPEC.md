@@ -1,10 +1,10 @@
 # Watcher cell spec (`gs-watch` / `gsmon`)
 
-Version 0.15 (draft — WA access & activity monitoring spec), 2027-01-01 (adds Increment WA
-`W-R20` / `W-C16`: two-tier access & activity monitoring, per-record SHA-256 tamper-evident detail
-chain, 30-day/90-day retention with monthly rotating HMAC key, OWASP Logging Cheat Sheet & NIST
-SP 800-53 AU-3 record format, offline country lookup, tester privacy notice, and staged WA.1–WA.3
-rollout). Format and wording rules: `docs/specs/README.md`.
+Version 0.16 (draft — W2.1 SELinux executable layout + WA access & activity monitoring spec),
+2027-01-01 (moves aiserver W2 executables to `/usr/local/sbin/` (`bin_t`) while keeping shared
+modules in `/usr/local/lib/gs-watch/` (`0644`), records the 2027-01-01 W2 first-try SELinux
+rollback in §9; retains Increment WA `W-R20` / `W-C16` from v0.15). Format and wording rules:
+`docs/specs/README.md`.
 
 ## 1. Purpose and boundary
 
@@ -93,8 +93,11 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
   Python standard library with `#!/usr/bin/python3 -IB` (isolated mode: ignores `PYTHONPATH`,
   user-site, and script directory, and suppresses `.pyc` bytecode writes so bucket P never churns;
   `gh_collector.py` appends `/usr/local/lib/gatehouse/src` explicitly in code):
-  - on aiserver: `/usr/local/lib/gs-watch/` (`root:root 0755`, files `0644`, entrypoints `0755`) as
-    the interim path until B1 steps 4–5 replace it with the root-owned export;
+  - on aiserver: executables in `/usr/local/sbin/` (`gs-watch-pull`, `gs-watch-liveness`,
+    `root:root 0755`, SELinux `bin_t` so systemd transitions to `unconfined_service_t` rather than
+    staying in `init_t`) and shared Python modules in `/usr/local/lib/gs-watch/` (`root:root 0755`,
+    files `0644`, imported from that fixed path) as the interim path until B1 steps 4–5 replace it
+    with the root-owned export;
   - on AMDServer: `/usr/local/bin/gsmon-dump`, `/usr/local/sbin/gsmon-status`,
     `/usr/local/sbin/gsmon-hash`, `/usr/local/sbin/gs-heat-guard`
     (`root:root 0755`, SELinux `bin_t`).
@@ -1231,8 +1234,21 @@ from this repo alone (including `p_egress_live` digest before/after an `nftables
   priority err this boot (uptime ~64 h), 159 `amdgpu` lines; `kernel_errors` categories (aer, gpu_reset,
   gpu_ring_timeout, mce) all 0. Drops since boot: `st` 4 (its DNS attempts at start, as since H1a), all
   others 0. `time_sync` 2 ms (chrony tracking 0.7 ms at step A).
+- **2027-01-01 (W2 first try on aiserver, rolled back):** 10/10 file hashes matched in `/root/run/w2/`;
+  `apply` completed and generated the `gs-watch` key; `check` failed on 1 line (`reason=spawn_error`,
+  SELinux AVC denying `init_t` `{ execute }` on `ssh_exec_t`). Root cause: `/usr/local/lib/gs-watch/*`
+  is labelled `lib_t` (`/usr/local/libexec/` is `usr_t`), so systemd did not transition either W2 unit
+  to `unconfined_service_t` (both ran in `init_t`); `/usr/local/sbin` and `/usr/local/bin` are `bin_t`.
+  Rolled back cleanly (0 AMDServer changes, both timers inactive); fixed in W2.1 by moving both
+  executables to `/usr/local/sbin/` (`bin_t`), keeping `schema.py` in `/usr/local/lib/gs-watch/`, and
+  adding `bin_t`, `unconfined_service_t` (not `init_t`), and `ausearch` 0-AVC checks to `w2_install.sh check`.
 
 ## 10. Changelog
+
+- `0.16` (2027-01-01, W2.1 SELinux executable layout): Updated `W-R1` to place aiserver watcher
+  executables in `/usr/local/sbin/` (`bin_t`) while keeping shared modules (`schema.py`) in
+  `/usr/local/lib/gs-watch/` (`0644`, imported from that fixed path); recorded the 2027-01-01 W2
+  first-try SELinux rollback in §9.
 
 - `0.15` (2027-01-01, WA access & activity monitoring spec): Added `W-R20` / `W-C16`, `access` in
   `W-R5`, `wa-tail <after_seq>` in `W-R6`, and staged `WA.1`–`WA.3` rows in §7: two-tier monitoring

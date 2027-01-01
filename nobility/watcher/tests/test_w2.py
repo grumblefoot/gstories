@@ -13,6 +13,7 @@ import datetime
 import importlib.util
 import json
 import os
+import shlex
 import stat
 import subprocess
 import sys
@@ -642,10 +643,11 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
     ssh_dir = state_root / "ssh"
     data_dir = state_root / "data"
     etc_dir = tmp_path / "etc_gs_watch"
+    sbin_dir = tmp_path / "sbin"
     lib_dir = tmp_path / "lib_gs_watch"
     unit_dir = tmp_path / "systemd"
     backup_root = tmp_path / "backup"
-    for d in (ssh_dir, data_dir, etc_dir, lib_dir, unit_dir):
+    for d in (ssh_dir, data_dir, etc_dir, sbin_dir, lib_dir, unit_dir):
         d.mkdir(parents=True)
 
     env = dict(os.environ)
@@ -653,6 +655,7 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
         {
             "W2_STATE_ROOT": str(state_root),
             "W2_ETC_DIR": str(etc_dir),
+            "W2_SBIN_DIR": str(sbin_dir),
             "W2_LIB_DIR": str(lib_dir),
             "W2_UNIT_DIR": str(unit_dir),
             "W2_BACKUP_ROOT": str(backup_root),
@@ -761,19 +764,23 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
     fake_sc.chmod(0o755)
     # Snapshot empty pre-install state into RUN_BACKUP_DIR (creates .absent markers)
     snap_absent = (
-        'for s in "${CODE_FILES[@]}"; do f="${s%%:*}"; backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "code_${f}" 1; done; '
+        'for s in "${LIB_FILES[@]}"; do f="${s%%:*}"; backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "lib_${f}" 1; done; '
+        'for s in "${SBIN_FILES[@]}"; do f="${s%%:*}"; backup_into_dir "$RUN_BACKUP_DIR" "${SBIN_DIR}/${f}" "sbin_${f}" 1; done; '
+        'for f in "${LEGACY_LIB_PROGS[@]}"; do backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "legacy_${f}" 1; done; '
         'for u in "${UNIT_FILES[@]}"; do backup_into_dir "$RUN_BACKUP_DIR" "${UNIT_DIR}/${u}" "unit_${u}" 1; done; '
         'backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/config.json" "etc_config.json" 1; '
         'backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/known_hosts" "etc_known_hosts" 1'
     )
     assert run_fn(snap_absent).returncode == 0
     (unit_dir / "gs-watch-pull.timer").write_text("[Timer]\n", encoding="ascii")
+    (sbin_dir / "gs-watch-pull").write_text("# new\n", encoding="ascii")
     r_rb = run_fn('do_rollback "$RUN_BACKUP_DIR"', {"W2_SYSTEMCTL_BIN": str(fake_sc)})
     assert r_rb.returncode == 0, r_rb.stderr
     sc_calls = fake_sc_log.read_text(encoding="ascii")
     assert "disable --now gs-watch-pull.timer" in sc_calls
     assert "disable --now gs-watch-liveness.timer" in sc_calls
     assert not (unit_dir / "gs-watch-pull.timer").exists()
+    assert not (sbin_dir / "gs-watch-pull").exists()
 
     # N5 (R4): do_rollback fails loudly if a timer remains active after disable --now
     fake_sc_stuck = tmp_path / "fake_systemctl_stuck.sh"
@@ -796,21 +803,162 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
     assert updated["w4_enabled"] is True
     assert updated["required_units"] == ["stfront"]
 
-    # S2: per-run backup/restore restores previous working version (not wiping to pre-W2)
+    # S2 & W2.1: per-run backup/restore restores previous working version (including legacy LIB_DIR migration)
     lib_dir.mkdir(exist_ok=True)
     (lib_dir / "schema.py").write_text("# v1\n", encoding="ascii")
-    (lib_dir / "gs-watch-pull").write_text("# v1\n", encoding="ascii")
-    (lib_dir / "gs-watch-liveness").write_text("# v1\n", encoding="ascii")
+    (lib_dir / "gs-watch-pull").write_text("# legacy v1\n", encoding="ascii")
+    (lib_dir / "gs-watch-liveness").write_text("# legacy v1\n", encoding="ascii")
     (etc_dir / "known_hosts").write_text("192.0.2.10 ssh-ed25519 " + ("A" * 64) + "\n", encoding="ascii")
     for u in ("gs-watch-pull.service", "gs-watch-pull.timer", "gs-watch-liveness.service", "gs-watch-liveness.timer"):
         (unit_dir / u).write_text("[Unit]\n", encoding="ascii")
 
     assert run_fn(snap_absent).returncode == 0
+    # Simulate W2.1 apply: install to sbin_dir, update schema.py, remove legacy lib_dir binaries
     (lib_dir / "schema.py").write_text("# broken v2\n", encoding="ascii")
+    (sbin_dir / "gs-watch-pull").write_text("# v2\n", encoding="ascii")
+    (sbin_dir / "gs-watch-liveness").write_text("# v2\n", encoding="ascii")
+    (lib_dir / "gs-watch-pull").unlink()
+    (lib_dir / "gs-watch-liveness").unlink()
+
     # N5 (R4): failed re-apply (no .absent markers for timers) restores previous files & leaves timers alone
     fake_sc_log.write_text("", encoding="ascii")
     r_rb_reapply = run_fn('do_rollback "$RUN_BACKUP_DIR"', {"W2_SYSTEMCTL_BIN": str(fake_sc)})
     assert r_rb_reapply.returncode == 0, r_rb_reapply.stderr
     assert "disable --now" not in fake_sc_log.read_text(encoding="ascii")
     assert (lib_dir / "schema.py").read_text(encoding="ascii") == "# v1\n"
+    assert (lib_dir / "gs-watch-pull").read_text(encoding="ascii") == "# legacy v1\n"
+    assert (lib_dir / "gs-watch-liveness").read_text(encoding="ascii") == "# legacy v1\n"
+    assert not (sbin_dir / "gs-watch-pull").exists()
+    assert not (sbin_dir / "gs-watch-liveness").exists()
+
+    # W2.1: rollback against a pre-W2.1 initial/ backup (code_*.absent only, no sbin_*/lib_*/legacy_*)
+    init_dir = backup_root / "initial"
+    init_dir.mkdir(parents=True, exist_ok=True)
+    for tag in (
+        "code_schema.py",
+        "code_gs-watch-pull",
+        "code_gs-watch-liveness",
+        "unit_gs-watch-pull.service",
+        "unit_gs-watch-pull.timer",
+        "unit_gs-watch-liveness.service",
+        "unit_gs-watch-liveness.timer",
+        "etc_config.json",
+        "etc_known_hosts",
+    ):
+        (init_dir / f"{tag}.absent").write_text("", encoding="ascii")
+    (sbin_dir / "gs-watch-pull").write_text("# v2.1\n", encoding="ascii")
+    (sbin_dir / "gs-watch-liveness").write_text("# v2.1\n", encoding="ascii")
+    r_rb_init = run_fn('do_rollback "$INITIAL_BACKUP_DIR"', {"W2_SYSTEMCTL_BIN": str(fake_sc)})
+    assert r_rb_init.returncode == 0, r_rb_init.stderr
+    assert not (sbin_dir / "gs-watch-pull").exists()
+    assert not (sbin_dir / "gs-watch-liveness").exists()
+    assert not (lib_dir / "schema.py").exists()
+    assert not (lib_dir / "gs-watch-pull").exists()
+    assert not (lib_dir / "gs-watch-liveness").exists()
+
+
+# --- 3. W2.1 SELinux layout, fixed import path, and check helper tests ---------------------------
+
+
+def test_w2_1_fixed_schema_import_path_and_unit_paths() -> None:
+    """W2.1: executables in /usr/local/sbin import schema.py from /usr/local/lib/gs-watch; units match."""
+    assert pull_mod._resolve_schema_dir(Path("/usr/local/sbin")) == Path("/usr/local/lib/gs-watch")
+    assert pull_mod._resolve_schema_dir(W2_DIR) == W2_DIR
+    assert liveness_mod._resolve_schema_dir(Path("/usr/local/sbin")) == Path("/usr/local/lib/gs-watch")
+    assert liveness_mod._resolve_schema_dir(W2_DIR) == W2_DIR
+
+    pull_unit = (W2_DIR / "gs-watch-pull.service").read_text(encoding="ascii")
+    assert "ExecStart=/usr/local/sbin/gs-watch-pull\n" in pull_unit
+    assert "/usr/local/lib/gs-watch" in pull_unit
+    assert "/usr/local/sbin/gs-watch-pull" in pull_unit
+
+    live_unit = (W2_DIR / "gs-watch-liveness.service").read_text(encoding="ascii")
+    assert "ExecStart=/usr/local/sbin/gs-watch-liveness\n" in live_unit
+    assert "/usr/local/lib/gs-watch" in live_unit
+    assert "/usr/local/sbin/gs-watch-liveness" in live_unit
+    assert "/usr/local/sbin/gs-watch-pull" in live_unit
+
+
+def test_w2_1_selinux_label_domain_and_avc_check_helpers(tmp_path: Path) -> None:
+    """W2.1: check_bin_label, check_selinux_domain (init_t fails), and count_avc_lines."""
+    prog = tmp_path / "gs-watch-pull"
+    prog.write_text("#!/usr/bin/python3 -IB\n", encoding="ascii")
+    sym = tmp_path / "gs-watch-sym"
+    sym.symlink_to(prog)
+
+    def run_fn(cmd: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", "-c", f'source "{W2_DIR}/w2_install.sh"; {cmd}'],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    # check_bin_label
+    r_ok = run_fn(f'check_bin_label "{prog}" "system_u:object_r:bin_t:s0"')
+    assert r_ok.returncode == 0, r_ok.stderr
+    assert "OK:" in r_ok.stdout
+
+    r_lib = run_fn(f'check_bin_label "{prog}" "system_u:object_r:lib_t:s0"')
+    assert r_lib.returncode != 0
+    assert "expected bin_t" in r_lib.stderr
+
+    r_usr = run_fn(f'check_bin_label "{prog}" "system_u:object_r:usr_t:s0"')
+    assert r_usr.returncode != 0
+
+    r_sym = run_fn(f'check_bin_label "{sym}" "system_u:object_r:bin_t:s0"')
+    assert r_sym.returncode != 0
+
+    # check_selinux_domain: mixed stream with init.scope (init_t) + unit in unconfined_service_t -> PASS
+    good_json = "\n".join(
+        [
+            json.dumps({"_SYSTEMD_UNIT": "init.scope", "_SELINUX_CONTEXT": "system_u:system_r:init_t:s0"}),
+            json.dumps(
+                {
+                    "_SYSTEMD_UNIT": "gs-watch-pull.service",
+                    "_SELINUX_CONTEXT": "system_u:system_r:unconfined_service_t:s0",
+                }
+            ),
+        ]
+    )
+    r_dom_ok = run_fn(f"check_selinux_domain gs-watch-pull.service {shlex.quote(good_json)}")
+    assert r_dom_ok.returncode == 0, r_dom_ok.stderr
+    assert "domain=unconfined_service_t" in r_dom_ok.stdout
+
+    # check_selinux_domain: unit ran in init_t -> MUST FAIL
+    init_t_json = json.dumps(
+        {"_SYSTEMD_UNIT": "gs-watch-pull.service", "_SELINUX_CONTEXT": "system_u:system_r:init_t:s0"}
+    )
+    r_dom_init = run_fn(f"check_selinux_domain gs-watch-pull.service {shlex.quote(init_t_json)}")
+    assert r_dom_init.returncode != 0
+    assert "init_t" in r_dom_init.stderr
+
+    # check_selinux_domain: unexpected domain -> FAIL
+    other_dom_json = json.dumps(
+        {"_SYSTEMD_UNIT": "gs-watch-liveness.service", "_SELINUX_CONTEXT": "unconfined_u:unconfined_r:unconfined_t:s0"}
+    )
+    r_dom_other = run_fn(f"check_selinux_domain gs-watch-liveness.service {shlex.quote(other_dom_json)}")
+    assert r_dom_other.returncode != 0
+    assert "expected unconfined_service_t" in r_dom_other.stderr
+
+    # check_selinux_domain: no matching unit record (only init.scope) -> FAIL
+    only_init_scope = json.dumps(
+        {"_SYSTEMD_UNIT": "init.scope", "_SELINUX_CONTEXT": "system_u:system_r:init_t:s0"}
+    )
+    assert run_fn(f"check_selinux_domain gs-watch-liveness.service {shlex.quote(only_init_scope)}").returncode != 0
+    assert run_fn('check_selinux_domain gs-watch-liveness.service ""').returncode != 0
+
+    # count_avc_lines
+    r_zero = run_fn('count_avc_lines "<no matches>"')
+    assert r_zero.returncode == 0 and r_zero.stdout.strip() == "0"
+
+    sample_avc = (
+        "----\n"
+        "type=PROCTITLE msg=audit(1:1): proctitle=foo\n"
+        "type=AVC msg=audit(1:1): avc:  denied  { execute } for  pid=1 comm=\"gs-watch-pull\"\n"
+        "----\n"
+        "type=USER_AVC msg=audit(1:2): pid=1 uid=0 auid=4294967295\n"
+    )
+    r_two = run_fn(f"count_avc_lines {shlex.quote(sample_avc)}")
+    assert r_two.returncode == 0 and r_two.stdout.strip() == "2"
 

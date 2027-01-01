@@ -15,9 +15,18 @@ import sys
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
+INSTALLED_SBIN_DIR = Path("/usr/local/sbin")
+FIXED_LIB_DIR = Path("/usr/local/lib/gs-watch")
+
+
+def _resolve_schema_dir(script_dir: Path) -> Path:
+    return FIXED_LIB_DIR if script_dir == INSTALLED_SBIN_DIR else script_dir
+
+
 _SCRIPT_DIR = Path(__file__).resolve().parent
-if str(_SCRIPT_DIR) not in sys.path:
-    sys.path.insert(0, str(_SCRIPT_DIR))
+_SCHEMA_DIR = _resolve_schema_dir(_SCRIPT_DIR)
+if str(_SCHEMA_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCHEMA_DIR))
 
 
 def _load_pull_module():

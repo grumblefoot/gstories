@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# gstories Watcher Increment W2 installer (aiserver, root route).
-# Implements SPEC.md v0.11 W-R1, W-R3, W-R5, W-R8 (gs-watch account, root:gs-watch 0750 parent,
-# touchless ed25519 key made inside gs-watch, 15-min pull + 10-min liveness timers, 16 KB cap,
-# strict schema & freshness checks, 30-day history, logged pull_missed until W3).
+# gstories Watcher Increment W2.1 installer (aiserver, root route).
+# Implements SPEC.md v0.16 W-R1, W-R3, W-R5, W-R8 (gs-watch account, root:gs-watch 0750 parent,
+# touchless ed25519 key made inside gs-watch, executables in /usr/local/sbin [bin_t], schema.py in
+# /usr/local/lib/gs-watch, 15-min pull + 10-min liveness timers, 16 KB cap, strict schema &
+# freshness checks, 30-day history, logged pull_missed until W3).
 #
 # Usage (run as root via /root/run/):
 #   sudo AMDSERVER_IP=<lan_ip> [AMDSERVER_HOSTKEY_FILE=<path>] [RESET_CONFIG=1] bash w2_install.sh apply
@@ -17,6 +18,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # When executed directly as root, all system paths are strictly hardcoded.
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
   BACKUP_ROOT="${W2_BACKUP_ROOT:-/root/w2-backup}"
+  SBIN_DIR="${W2_SBIN_DIR:-/usr/local/sbin}"
   LIB_DIR="${W2_LIB_DIR:-/usr/local/lib/gs-watch}"
   ETC_DIR="${W2_ETC_DIR:-/etc/gs-watch}"
   STATE_ROOT="${W2_STATE_ROOT:-/var/lib/gs-watch}"
@@ -24,6 +26,7 @@ if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
   SYSTEMCTL_BIN="${W2_SYSTEMCTL_BIN:-/usr/bin/systemctl}"
 else
   BACKUP_ROOT="/root/w2-backup"
+  SBIN_DIR="/usr/local/sbin"
   LIB_DIR="/usr/local/lib/gs-watch"
   ETC_DIR="/etc/gs-watch"
   STATE_ROOT="/var/lib/gs-watch"
@@ -43,10 +46,18 @@ WATCH_USER="gs-watch"
 WATCH_GROUP="gs-watch"
 DESKTOP_USER="osmon"
 
-CODE_FILES=(
+LIB_FILES=(
   "schema.py:0644"
+)
+
+SBIN_FILES=(
   "gs-watch-pull:0755"
   "gs-watch-liveness:0755"
+)
+
+LEGACY_LIB_PROGS=(
+  "gs-watch-pull"
+  "gs-watch-liveness"
 )
 
 UNIT_FILES=(
@@ -143,6 +154,7 @@ restore_from_dir() {
   if [[ -e "${bdir}/${tag}.absent" ]]; then
     rm -f "$dst"
   elif [[ -e "${bdir}/${tag}" ]]; then
+    mkdir -p "$(dirname -- "$dst")"
     cp -a "${bdir}/${tag}" "$dst"
   else
     echo "WARN: no backup record for ${dst} in ${bdir}" >&2
@@ -304,6 +316,93 @@ if not any(ok_re.search(ln) for ln in lines):
 PY
 }
 
+check_bin_label() {
+  # W2.1: verify executables have SELinux type bin_t (and pass matchpathcon -V when live).
+  local path="$1"
+  local ctx_override="${2:-}"
+  if [[ -L "$path" || ! -f "$path" ]]; then
+    echo "FAIL: ${path} is missing or not a regular file" >&2
+    return 1
+  fi
+  local ctx selinux_type
+  if [[ "${BASH_SOURCE[0]}" != "$0" && -n "$ctx_override" ]]; then
+    ctx="$ctx_override"
+  else
+    ctx="$(stat -c '%C' "$path" 2>/dev/null || true)"
+  fi
+  selinux_type="$(/usr/bin/python3 -IB - "$ctx" <<'PY'
+import sys
+parts = sys.argv[1].strip().split(":")
+print(parts[2] if len(parts) >= 3 else "")
+PY
+)"
+  if [[ "$selinux_type" != "bin_t" ]]; then
+    echo "FAIL: ${path} SELinux type is '${selinux_type}' (context='${ctx}'), expected bin_t" >&2
+    return 1
+  fi
+  if [[ -z "$ctx_override" ]] && command -v matchpathcon >/dev/null 2>&1; then
+    if ! matchpathcon -V "$path" >/dev/null 2>&1; then
+      echo "FAIL: matchpathcon -V failed for ${path}" >&2
+      return 1
+    fi
+  fi
+  echo "OK: ${path} SELinux label (${ctx})"
+}
+
+check_selinux_domain() {
+  # W2.1: prove the unit ran in unconfined_service_t (never init_t) using kernel-trusted
+  # journald _SELINUX_CONTEXT on records emitted by _SYSTEMD_UNIT=<unit>.
+  local unit="$1"
+  local journal_json="$2"
+  /usr/bin/python3 -IB - "$unit" "$journal_json" <<'PY'
+import json, sys
+unit, text = sys.argv[1], sys.argv[2]
+domains = set()
+matched = 0
+for raw in text.splitlines():
+    raw = raw.strip()
+    if not raw:
+        continue
+    try:
+        rec = json.loads(raw)
+    except json.JSONDecodeError:
+        sys.stderr.write(f"invalid journal json line for {unit}\n")
+        sys.exit(1)
+    if rec.get("_SYSTEMD_UNIT") != unit:
+        continue
+    matched += 1
+    ctx = rec.get("_SELINUX_CONTEXT")
+    if not isinstance(ctx, str) or not ctx:
+        sys.stderr.write(f"{unit}: missing _SELINUX_CONTEXT in journal record\n")
+        sys.exit(1)
+    parts = ctx.split(":")
+    if len(parts) < 3 or not parts[2]:
+        sys.stderr.write(f"{unit}: malformed _SELINUX_CONTEXT '{ctx}'\n")
+        sys.exit(1)
+    dom = parts[2]
+    if dom == "init_t":
+        sys.stderr.write(f"{unit}: ran in init_t (SELinux transition failed)\n")
+        sys.exit(1)
+    if dom != "unconfined_service_t":
+        sys.stderr.write(f"{unit}: unexpected SELinux domain '{dom}', expected unconfined_service_t\n")
+        sys.exit(1)
+    domains.add(dom)
+
+if matched == 0:
+    sys.stderr.write(f"{unit}: no journal records with _SYSTEMD_UNIT={unit} to verify SELinux domain\n")
+    sys.exit(1)
+print(f"OK: {unit} SELinux domain={sorted(domains)[0]}")
+PY
+}
+
+count_avc_lines() {
+  local text="$1"
+  /usr/bin/python3 -IB - "$text" <<'PY'
+import re, sys
+print(sum(1 for ln in sys.argv[1].splitlines() if re.match(r"^type=(AVC|USER_AVC)\b", ln)))
+PY
+}
+
 restore_snapshot() {
   local bdir="$1"
   local fail=0
@@ -314,9 +413,33 @@ restore_snapshot() {
   for u in "${UNIT_FILES[@]}"; do
     restore_from_dir "$bdir" "${UNIT_DIR}/${u}" "unit_${u}" || fail=1
   done
-  for spec in "${CODE_FILES[@]}"; do
+  for spec in "${LIB_FILES[@]}"; do
     local f="${spec%%:*}"
-    restore_from_dir "$bdir" "${LIB_DIR}/${f}" "code_${f}" || fail=1
+    if [[ -e "${bdir}/lib_${f}" || -e "${bdir}/lib_${f}.absent" ]]; then
+      restore_from_dir "$bdir" "${LIB_DIR}/${f}" "lib_${f}" || fail=1
+    else
+      restore_from_dir "$bdir" "${LIB_DIR}/${f}" "code_${f}" || fail=1
+    fi
+  done
+  for spec in "${SBIN_FILES[@]}"; do
+    local f="${spec%%:*}"
+    if [[ -e "${bdir}/sbin_${f}" || -e "${bdir}/sbin_${f}.absent" ]]; then
+      restore_from_dir "$bdir" "${SBIN_DIR}/${f}" "sbin_${f}" || fail=1
+    elif [[ "$bdir" == "$INITIAL_BACKUP_DIR" ]]; then
+      # Pre-W2.1 initial backup predates /usr/local/sbin installation; remove new binary.
+      rm -f "${SBIN_DIR}/${f}"
+    else
+      restore_from_dir "$bdir" "${SBIN_DIR}/${f}" "sbin_${f}" || fail=1
+    fi
+  done
+  for f in "${LEGACY_LIB_PROGS[@]}"; do
+    if [[ -e "${bdir}/legacy_${f}" || -e "${bdir}/legacy_${f}.absent" ]]; then
+      restore_from_dir "$bdir" "${LIB_DIR}/${f}" "legacy_${f}" || fail=1
+    elif [[ -e "${bdir}/code_${f}" || -e "${bdir}/code_${f}.absent" ]]; then
+      restore_from_dir "$bdir" "${LIB_DIR}/${f}" "code_${f}" || fail=1
+    else
+      rm -f "${LIB_DIR}/${f}"
+    fi
   done
   restore_from_dir "$bdir" "${ETC_DIR}/config.json" "etc_config.json" || fail=1
   restore_from_dir "$bdir" "${ETC_DIR}/known_hosts" "etc_known_hosts" || fail=1
@@ -388,7 +511,7 @@ do_apply() {
   fi
 
   # Verify all source files, host-key file (S2, N1), and symlink safety (B1) BEFORE any mutation.
-  for spec in "${CODE_FILES[@]}"; do
+  for spec in "${LIB_FILES[@]}" "${SBIN_FILES[@]}"; do
     local f="${spec%%:*}"
     [[ -f "${SCRIPT_DIR}/${f}" ]] || { echo "missing source: ${SCRIPT_DIR}/${f}" >&2; exit 2; }
   done
@@ -415,11 +538,21 @@ PY
   fi
 
   # S2: snapshot current state into both initial (once) and last-apply (every run) BEFORE mutating.
+  # W2.1: cover both /usr/local/lib/gs-watch (schema.py + legacy programs) and /usr/local/sbin.
   install -d -m 0700 "$BACKUP_ROOT" "$INITIAL_BACKUP_DIR" "$RUN_BACKUP_DIR"
-  for spec in "${CODE_FILES[@]}"; do
+  for spec in "${LIB_FILES[@]}"; do
     local f="${spec%%:*}"
-    backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "code_${f}" 0
-    backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "code_${f}" 1
+    backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "lib_${f}" 0
+    backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "lib_${f}" 1
+  done
+  for spec in "${SBIN_FILES[@]}"; do
+    local f="${spec%%:*}"
+    backup_into_dir "$INITIAL_BACKUP_DIR" "${SBIN_DIR}/${f}" "sbin_${f}" 0
+    backup_into_dir "$RUN_BACKUP_DIR" "${SBIN_DIR}/${f}" "sbin_${f}" 1
+  done
+  for f in "${LEGACY_LIB_PROGS[@]}"; do
+    backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "legacy_${f}" 0
+    backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "legacy_${f}" 1
   done
   for u in "${UNIT_FILES[@]}"; do
     backup_into_dir "$INITIAL_BACKUP_DIR" "${UNIT_DIR}/${u}" "unit_${u}" 0
@@ -442,6 +575,7 @@ PY
 
   # 2. Directory layout with exact W-R3 ownership and modes.
   #    B1: never let root chown/chmod inside gs-watch-owned ssh/ or data/ directories.
+  install -d -o root -g root -m 0755 "$SBIN_DIR"
   install -d -o root -g root -m 0755 "$LIB_DIR"
   install -d -o root -g "$WATCH_GROUP" -m 0750 "$ETC_DIR"
   install -d -o root -g "$WATCH_GROUP" -m 0750 "$STATE_ROOT"
@@ -463,11 +597,20 @@ PY
   /usr/sbin/runuser -u "$WATCH_USER" -- /usr/bin/chmod 0600 "${SSH_DIR}/id_ed25519"
   /usr/sbin/runuser -u "$WATCH_USER" -- /usr/bin/chmod 0644 "${SSH_DIR}/id_ed25519.pub"
 
-  # 4. Install root-owned Python code.
-  for spec in "${CODE_FILES[@]}"; do
+  # 4. Install root-owned Python library in LIB_DIR and executables in SBIN_DIR (bin_t);
+  #    remove legacy executables from LIB_DIR (W2.1 migration).
+  for spec in "${LIB_FILES[@]}"; do
     local f="${spec%%:*}"
     local mode="${spec##*:}"
     install -o root -g root -m "$mode" "${SCRIPT_DIR}/${f}" "${LIB_DIR}/${f}"
+  done
+  for spec in "${SBIN_FILES[@]}"; do
+    local f="${spec%%:*}"
+    local mode="${spec##*:}"
+    install -o root -g root -m "$mode" "${SCRIPT_DIR}/${f}" "${SBIN_DIR}/${f}"
+  done
+  for f in "${LEGACY_LIB_PROGS[@]}"; do
+    rm -f "${LIB_DIR}/${f}"
   done
 
   # 5. Write /etc/gs-watch/config.json (root:gs-watch 0640), preserving existing settings (S3).
@@ -533,8 +676,12 @@ PY
   done
 
   if command -v restorecon >/dev/null 2>&1; then
-    # S2: -R only on root-owned LIB_DIR and ETC_DIR; label STATE_ROOT and direct subfolders without -R.
+    # S2: -R only on root-owned LIB_DIR and ETC_DIR; label SBIN executables individually (bin_t);
+    # label STATE_ROOT and direct subfolders without -R.
     restorecon -R "$LIB_DIR" "$ETC_DIR"
+    for spec in "${SBIN_FILES[@]}"; do
+      restorecon "${SBIN_DIR}/${spec%%:*}"
+    done
     restorecon "$STATE_ROOT" "$SSH_DIR" "$BASELINES_DIR" "$CONTROL_DIR" "$DATA_DIR"
     for u in "${UNIT_FILES[@]}"; do
       restorecon "${UNIT_DIR}/${u}"
@@ -574,6 +721,9 @@ check_mode() {
 
 do_check() {
   local fail=0
+  local check_start_date check_start_time
+  check_start_date="$(LC_ALL=C date '+%m/%d/%y')"
+  check_start_time="$(LC_ALL=C date '+%H:%M:%S')"
 
   # 1. Account and group boundaries (W-R3).
   if ! id -u "$WATCH_USER" >/dev/null 2>&1; then
@@ -603,11 +753,21 @@ do_check() {
     fi
   fi
 
-  # 2. Directory and file ownership/modes.
+  # 2. Directory and file ownership/modes, legacy removal, and SELinux bin_t labels.
   check_mode "$LIB_DIR" "root:root" "755" || fail=1
   check_mode "${LIB_DIR}/schema.py" "root:root" "644" || fail=1
-  check_mode "${LIB_DIR}/gs-watch-pull" "root:root" "755" || fail=1
-  check_mode "${LIB_DIR}/gs-watch-liveness" "root:root" "755" || fail=1
+  check_mode "${SBIN_DIR}/gs-watch-pull" "root:root" "755" || fail=1
+  check_mode "${SBIN_DIR}/gs-watch-liveness" "root:root" "755" || fail=1
+  for f in "${LEGACY_LIB_PROGS[@]}"; do
+    if [[ -e "${LIB_DIR}/${f}" || -L "${LIB_DIR}/${f}" ]]; then
+      echo "FAIL: legacy program still present at ${LIB_DIR}/${f}" >&2
+      fail=1
+    else
+      echo "OK: legacy ${LIB_DIR}/${f} absent"
+    fi
+  done
+  check_bin_label "${SBIN_DIR}/gs-watch-pull" || fail=1
+  check_bin_label "${SBIN_DIR}/gs-watch-liveness" || fail=1
   check_mode "$ETC_DIR" "root:${WATCH_GROUP}" "750" || fail=1
   check_mode "${ETC_DIR}/config.json" "root:${WATCH_GROUP}" "640" || fail=1
   check_mode "${ETC_DIR}/known_hosts" "root:${WATCH_GROUP}" "640" || fail=1
@@ -633,7 +793,7 @@ do_check() {
   fi
 
   # 4. Isolation checks as gs-watch (W-C9: cannot write code/config/baselines/control or rename baselines).
-  for d in "$LIB_DIR" "$ETC_DIR" "$BASELINES_DIR" "$CONTROL_DIR" "$STATE_ROOT"; do
+  for d in "$SBIN_DIR" "$LIB_DIR" "$ETC_DIR" "$BASELINES_DIR" "$CONTROL_DIR" "$STATE_ROOT"; do
     if /usr/sbin/runuser -u "$WATCH_USER" -- test -w "$d" 2>/dev/null; then
       echo "FAIL: ${WATCH_USER} can write ${d}" >&2
       fail=1
@@ -652,7 +812,7 @@ do_check() {
     fi
   done
 
-  local check_ts jout
+  local check_ts jout jjson
   check_ts="$(date +%s)"
   "$SYSTEMCTL_BIN" start gs-watch-liveness.service >/dev/null 2>&1 || true
   /usr/bin/journalctl --sync >/dev/null 2>&1 || true
@@ -663,6 +823,8 @@ do_check() {
     echo "FAIL: gs-watch-liveness.service failed systemd journal check" >&2
     fail=1
   fi
+  jjson="$(/usr/bin/journalctl -u gs-watch-liveness.service --since "@${check_ts}" --no-pager -o json --output-fields=_SELINUX_CONTEXT,_SYSTEMD_UNIT || true)"
+  check_selinux_domain gs-watch-liveness.service "$jjson" || fail=1
 
   check_ts="$(date +%s)"
   "$SYSTEMCTL_BIN" start gs-watch-pull.service >/dev/null 2>&1 || true
@@ -677,6 +839,34 @@ do_check() {
     fi
   else
     echo "FAIL: gs-watch-pull.service failed systemd journal check" >&2
+    fail=1
+  fi
+  jjson="$(/usr/bin/journalctl -u gs-watch-pull.service --since "@${check_ts}" --no-pager -o json --output-fields=_SELINUX_CONTEXT,_SYSTEMD_UNIT || true)"
+  check_selinux_domain gs-watch-pull.service "$jjson" || fail=1
+
+  # 6. SELinux AVC denial check since check started (W2.1: any denial is FAIL).
+  if command -v ausearch >/dev/null 2>&1; then
+    local avc_out avc_rc avc_count
+    set +e
+    avc_out="$(LC_ALL=C ausearch --input-logs -m avc,user_avc -ts "$check_start_date" "$check_start_time" 2>&1)"
+    avc_rc=$?
+    set -e
+    if [[ "$avc_rc" -eq 1 && "$avc_out" == *"<no matches>"* ]]; then
+      echo "OK: 0 SELinux denials since check started (${check_start_date} ${check_start_time})"
+    elif [[ "$avc_rc" -eq 0 ]]; then
+      avc_count="$(count_avc_lines "$avc_out")"
+      if [[ "$avc_count" -gt 0 ]]; then
+        echo "FAIL: ${avc_count} SELinux AVC/USER_AVC denial(s) since check started (${check_start_date} ${check_start_time})" >&2
+        fail=1
+      else
+        echo "OK: 0 SELinux denials since check started (${check_start_date} ${check_start_time})"
+      fi
+    else
+      echo "FAIL: ausearch failed (rc=${avc_rc})" >&2
+      fail=1
+    fi
+  else
+    echo "FAIL: ausearch not installed; cannot verify 0 SELinux denials" >&2
     fail=1
   fi
 
