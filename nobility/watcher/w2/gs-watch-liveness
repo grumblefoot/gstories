@@ -19,8 +19,13 @@ INSTALLED_SBIN_DIR = Path("/usr/local/sbin")
 FIXED_LIB_DIR = Path("/usr/local/lib/gs-watch")
 
 
-def _resolve_schema_dir(script_dir: Path) -> Path:
-    return FIXED_LIB_DIR if script_dir == INSTALLED_SBIN_DIR else script_dir
+def _resolve_schema_dir(
+    script_dir: Path, installed_sbin_dir: Path = INSTALLED_SBIN_DIR
+) -> Path:
+    resolved = script_dir.resolve()
+    if resolved == installed_sbin_dir.resolve():
+        return FIXED_LIB_DIR
+    return resolved
 
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
@@ -79,6 +84,8 @@ def main() -> int:
     if len(sys.argv) > 1:
         sys.stderr.write("ALERT: invalid_args\n")
         return 64
+    pull = _load_pull_module()
+    pull.log_line(f"SELINUX_DOMAIN={pull.read_selinux_domain()}")
     return run_liveness_check()
 
 

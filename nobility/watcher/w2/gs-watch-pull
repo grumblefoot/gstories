@@ -30,10 +30,13 @@ INSTALLED_SBIN_DIR = Path("/usr/local/sbin")
 FIXED_LIB_DIR = Path("/usr/local/lib/gs-watch")
 
 
-def _resolve_schema_dir(script_dir: Path) -> Path:
-    if script_dir == INSTALLED_SBIN_DIR:
+def _resolve_schema_dir(
+    script_dir: Path, installed_sbin_dir: Path = INSTALLED_SBIN_DIR
+) -> Path:
+    resolved = script_dir.resolve()
+    if resolved == installed_sbin_dir.resolve():
         return FIXED_LIB_DIR
-    return script_dir
+    return resolved
 
 
 _SCHEMA_DIR = str(_resolve_schema_dir(Path(__file__).resolve().parent))
@@ -540,6 +543,22 @@ def run_pull_cycle(
     return 0
 
 
+SELINUX_TYPE_RE = re.compile(r"^[a-z0-9_]{1,64}\Z")
+
+
+def read_selinux_domain(attr_path: Path = Path("/proc/self/attr/current")) -> str:
+    """Return this process's post-exec SELinux domain type from /proc/self/attr/current."""
+    try:
+        raw = attr_path.read_bytes()[:256]
+    except OSError:
+        return "unknown"
+    text = raw.rstrip(b"\x00\r\n ").decode("ascii", errors="replace")
+    parts = text.split(":")
+    if len(parts) < 3 or not SELINUX_TYPE_RE.match(parts[2]):
+        return "unknown"
+    return parts[2]
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args == ["--self-test"]:
@@ -555,6 +574,7 @@ def main(argv: list[str] | None = None) -> int:
     if args:
         log_line("ALERT: invalid_args")
         return 64
+    log_line(f"SELINUX_DOMAIN={read_selinux_domain()}")
     return run_pull_cycle()
 
 

@@ -1241,7 +1241,8 @@ from this repo alone (including `p_egress_live` digest before/after an `nftables
   to `unconfined_service_t` (both ran in `init_t`); `/usr/local/sbin` and `/usr/local/bin` are `bin_t`.
   Rolled back cleanly (0 AMDServer changes, both timers inactive); fixed in W2.1 by moving both
   executables to `/usr/local/sbin/` (`bin_t`), keeping `schema.py` in `/usr/local/lib/gs-watch/`, and
-  adding `bin_t`, `unconfined_service_t` (not `init_t`), and `ausearch` 0-AVC checks to `w2_install.sh check`.
+  adding `bin_t`, post-exec `unconfined_service_t` (not `init_t` via `/proc/self/attr/current`),
+  and `auditd` + `ausearch` 0-AVC checks to `w2_install.sh check`.
 
 ## 10. Changelog
 

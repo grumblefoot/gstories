@@ -1,7 +1,8 @@
 # Watcher Increment W2 / W2.1 Notes
 
 Implements `nobility/watcher/SPEC.md` v0.16 (W-R1, W-R3, W-R5, W-R8) on **aiserver** through the
-owner's root route (`/root/run/`). **No aiserver or AMDServer system changes have been made.**
+owner's root route (`/root/run/`). (W2's first try on 2027-01-01 rolled back cleanly, leaving the
+`gs-watch` account, its key, and the empty data directory on aiserver; AMDServer was untouched.)
 
 ## 1. Files installed on aiserver by `w2_install.sh apply`
 
@@ -29,9 +30,10 @@ matching W1) transitions cleanly to `unconfined_service_t` with no custom `seman
 `schema.py` stays in `/usr/local/lib/gs-watch/` (`0644`) and is imported from that fixed path.
 `w2_install.sh apply` removes any legacy `/usr/local/lib/gs-watch/gs-watch-{pull,liveness}`,
 `rollback` removes the `/usr/local/sbin/` binaries and restores any backed-up legacy copies, and
-`check` verifies `bin_t` labels (`stat -c '%C'` + `matchpathcon -V`), proves both units run in
-`unconfined_service_t` (failing on `init_t`) via journald's kernel-trusted `_SELINUX_CONTEXT`, and
-requires 0 SELinux denials via `ausearch --input-logs -m avc,user_avc -ts <start>`.
+`check` verifies `bin_t` labels (`stat -c '%C'` + `matchpathcon -V`), proves both units run
+post-exec in `unconfined_service_t` (failing on `init_t`) via each root-owned executable's
+`/proc/self/attr/current` line (`SELINUX_DOMAIN=<type>`) under `_SYSTEMD_UNIT=<unit>`, and
+requires `auditd` active + 0 SELinux denials via `ausearch --input-logs -m avc,user_avc -ts <start>`.
 
 Directory layout created by `apply`:
 - `/var/lib/gs-watch` (`root:gs-watch 0750` — prevents `gs-watch` from renaming `baselines/` or `control/`)

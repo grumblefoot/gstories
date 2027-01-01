@@ -848,6 +848,21 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
         (init_dir / f"{tag}.absent").write_text("", encoding="ascii")
     (sbin_dir / "gs-watch-pull").write_text("# v2.1\n", encoding="ascii")
     (sbin_dir / "gs-watch-liveness").write_text("# v2.1\n", encoding="ascii")
+    # W2.1 (Note 3): mixed state — pre-W2.1 initial/ has code_*.absent while legacy files exist on disk;
+    # re-running initial backup guard must NOT override code_*.absent with legacy_* / lib_* copies.
+    (lib_dir / "gs-watch-pull").write_text("# leftover legacy\n", encoding="ascii")
+    (lib_dir / "schema.py").write_text("# leftover schema\n", encoding="ascii")
+    guard_snap = (
+        'for s in "${LIB_FILES[@]}"; do f="${s%%:*}"; '
+        'if [[ ! -e "${INITIAL_BACKUP_DIR}/code_${f}" && ! -e "${INITIAL_BACKUP_DIR}/code_${f}.absent" ]]; then '
+        'backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "lib_${f}" 0; fi; done; '
+        'for f in "${LEGACY_LIB_PROGS[@]}"; do '
+        'if [[ ! -e "${INITIAL_BACKUP_DIR}/code_${f}" && ! -e "${INITIAL_BACKUP_DIR}/code_${f}.absent" ]]; then '
+        'backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "legacy_${f}" 0; fi; done'
+    )
+    assert run_fn(guard_snap).returncode == 0
+    assert not (init_dir / "legacy_gs-watch-pull").exists()
+    assert not (init_dir / "lib_schema.py").exists()
     r_rb_init = run_fn('do_rollback "$INITIAL_BACKUP_DIR"', {"W2_SYSTEMCTL_BIN": str(fake_sc)})
     assert r_rb_init.returncode == 0, r_rb_init.stderr
     assert not (sbin_dir / "gs-watch-pull").exists()
@@ -860,12 +875,33 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
 # --- 3. W2.1 SELinux layout, fixed import path, and check helper tests ---------------------------
 
 
-def test_w2_1_fixed_schema_import_path_and_unit_paths() -> None:
-    """W2.1: executables in /usr/local/sbin import schema.py from /usr/local/lib/gs-watch; units match."""
+def test_w2_1_fixed_schema_import_path_and_unit_paths(tmp_path: Path) -> None:
+    """W2.1 (B1): executables in /usr/local/sbin (incl. Fedora sbin->bin symlink) import from /usr/local/lib/gs-watch."""
     assert pull_mod._resolve_schema_dir(Path("/usr/local/sbin")) == Path("/usr/local/lib/gs-watch")
     assert pull_mod._resolve_schema_dir(W2_DIR) == W2_DIR
     assert liveness_mod._resolve_schema_dir(Path("/usr/local/sbin")) == Path("/usr/local/lib/gs-watch")
     assert liveness_mod._resolve_schema_dir(W2_DIR) == W2_DIR
+
+    # B1: Fedora 42+ /usr/local/sbin -> bin symlink: Path(__file__).resolve().parent is .../bin
+    fake_bin = tmp_path / "local" / "bin"
+    fake_bin.mkdir(parents=True)
+    fake_sbin = tmp_path / "local" / "sbin"
+    fake_sbin.symlink_to("bin")
+    fake_prog = fake_sbin / "gs-watch-pull"
+    fake_prog.write_text("#!/usr/bin/python3 -IB\n", encoding="ascii")
+    resolved_parent = fake_prog.resolve().parent
+    assert resolved_parent == fake_bin.resolve()
+    assert pull_mod._resolve_schema_dir(resolved_parent, fake_sbin) == Path("/usr/local/lib/gs-watch")
+    assert liveness_mod._resolve_schema_dir(resolved_parent, fake_sbin) == Path("/usr/local/lib/gs-watch")
+
+    # S1: read_selinux_domain parses /proc/self/attr/current (with trailing NUL) and fails closed
+    attr_ok = tmp_path / "attr_ok"
+    attr_ok.write_bytes(b"system_u:system_r:unconfined_service_t:s0\x00")
+    assert pull_mod.read_selinux_domain(attr_ok) == "unconfined_service_t"
+    attr_init = tmp_path / "attr_init"
+    attr_init.write_bytes(b"system_u:system_r:init_t:s0\x00")
+    assert pull_mod.read_selinux_domain(attr_init) == "init_t"
+    assert pull_mod.read_selinux_domain(tmp_path / "missing_attr") == "unknown"
 
     pull_unit = (W2_DIR / "gs-watch-pull.service").read_text(encoding="ascii")
     assert "ExecStart=/usr/local/sbin/gs-watch-pull\n" in pull_unit
@@ -880,7 +916,7 @@ def test_w2_1_fixed_schema_import_path_and_unit_paths() -> None:
 
 
 def test_w2_1_selinux_label_domain_and_avc_check_helpers(tmp_path: Path) -> None:
-    """W2.1: check_bin_label, check_selinux_domain (init_t fails), and count_avc_lines."""
+    """W2.1: check_bin_label, check_selinux_domain (init_t fails), count_avc_lines, format_avc_summary."""
     prog = tmp_path / "gs-watch-pull"
     prog.write_text("#!/usr/bin/python3 -IB\n", encoding="ascii")
     sym = tmp_path / "gs-watch-sym"
@@ -909,56 +945,46 @@ def test_w2_1_selinux_label_domain_and_avc_check_helpers(tmp_path: Path) -> None
     r_sym = run_fn(f'check_bin_label "{sym}" "system_u:object_r:bin_t:s0"')
     assert r_sym.returncode != 0
 
-    # check_selinux_domain: mixed stream with init.scope (init_t) + unit in unconfined_service_t -> PASS
-    good_json = "\n".join(
-        [
-            json.dumps({"_SYSTEMD_UNIT": "init.scope", "_SELINUX_CONTEXT": "system_u:system_r:init_t:s0"}),
-            json.dumps(
-                {
-                    "_SYSTEMD_UNIT": "gs-watch-pull.service",
-                    "_SELINUX_CONTEXT": "system_u:system_r:unconfined_service_t:s0",
-                }
-            ),
-        ]
-    )
-    r_dom_ok = run_fn(f"check_selinux_domain gs-watch-pull.service {shlex.quote(good_json)}")
+    # check_selinux_domain (S1): post-exec SELINUX_DOMAIN=<type> line in unit journal
+    good_jout = "SELINUX_DOMAIN=unconfined_service_t\nEVENT=pull_ok bytes=100 status_age_s=5 history_pruned=0\n"
+    r_dom_ok = run_fn(f"check_selinux_domain gs-watch-pull.service {shlex.quote(good_jout)}")
     assert r_dom_ok.returncode == 0, r_dom_ok.stderr
     assert "domain=unconfined_service_t" in r_dom_ok.stdout
 
     # check_selinux_domain: unit ran in init_t -> MUST FAIL
-    init_t_json = json.dumps(
-        {"_SYSTEMD_UNIT": "gs-watch-pull.service", "_SELINUX_CONTEXT": "system_u:system_r:init_t:s0"}
-    )
-    r_dom_init = run_fn(f"check_selinux_domain gs-watch-pull.service {shlex.quote(init_t_json)}")
+    init_t_jout = "SELINUX_DOMAIN=init_t\nALERT: ssh_failed reason=spawn_error\n"
+    r_dom_init = run_fn(f"check_selinux_domain gs-watch-pull.service {shlex.quote(init_t_jout)}")
     assert r_dom_init.returncode != 0
     assert "init_t" in r_dom_init.stderr
 
-    # check_selinux_domain: unexpected domain -> FAIL
-    other_dom_json = json.dumps(
-        {"_SYSTEMD_UNIT": "gs-watch-liveness.service", "_SELINUX_CONTEXT": "unconfined_u:unconfined_r:unconfined_t:s0"}
-    )
-    r_dom_other = run_fn(f"check_selinux_domain gs-watch-liveness.service {shlex.quote(other_dom_json)}")
+    # check_selinux_domain: unexpected domain or unknown -> FAIL
+    other_dom_jout = "SELINUX_DOMAIN=unconfined_t\nEVENT=liveness_ok\n"
+    r_dom_other = run_fn(f"check_selinux_domain gs-watch-liveness.service {shlex.quote(other_dom_jout)}")
     assert r_dom_other.returncode != 0
     assert "expected unconfined_service_t" in r_dom_other.stderr
+    assert run_fn('check_selinux_domain gs-watch-liveness.service "SELINUX_DOMAIN=unknown"').returncode != 0
 
-    # check_selinux_domain: no matching unit record (only init.scope) -> FAIL
-    only_init_scope = json.dumps(
-        {"_SYSTEMD_UNIT": "init.scope", "_SELINUX_CONTEXT": "system_u:system_r:init_t:s0"}
-    )
-    assert run_fn(f"check_selinux_domain gs-watch-liveness.service {shlex.quote(only_init_scope)}").returncode != 0
+    # check_selinux_domain: missing SELINUX_DOMAIN line -> FAIL
+    assert run_fn('check_selinux_domain gs-watch-liveness.service "EVENT=liveness_ok"').returncode != 0
     assert run_fn('check_selinux_domain gs-watch-liveness.service ""').returncode != 0
 
-    # count_avc_lines
+    # count_avc_lines & format_avc_summary
     r_zero = run_fn('count_avc_lines "<no matches>"')
     assert r_zero.returncode == 0 and r_zero.stdout.strip() == "0"
 
     sample_avc = (
         "----\n"
         "type=PROCTITLE msg=audit(1:1): proctitle=foo\n"
-        "type=AVC msg=audit(1:1): avc:  denied  { execute } for  pid=1 comm=\"gs-watch-pull\"\n"
+        "type=AVC msg=audit(1:1): avc:  denied  { execute } for  pid=1 comm=\"gs-watch-pull\" "
+        "scontext=system_u:system_r:init_t:s0 tcontext=system_u:object_r:ssh_exec_t:s0\n"
         "----\n"
         "type=USER_AVC msg=audit(1:2): pid=1 uid=0 auid=4294967295\n"
     )
     r_two = run_fn(f"count_avc_lines {shlex.quote(sample_avc)}")
     assert r_two.returncode == 0 and r_two.stdout.strip() == "2"
+    r_sum = run_fn(f"format_avc_summary {shlex.quote(sample_avc)}")
+    assert r_sum.returncode == 0
+    assert 'comm="gs-watch-pull"' in r_sum.stdout
+    assert "scontext=system_u:system_r:init_t:s0" in r_sum.stdout
+    assert "tcontext=system_u:object_r:ssh_exec_t:s0" in r_sum.stdout
 

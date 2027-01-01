@@ -340,46 +340,39 @@ PY
     echo "FAIL: ${path} SELinux type is '${selinux_type}' (context='${ctx}'), expected bin_t" >&2
     return 1
   fi
-  if [[ -z "$ctx_override" ]] && command -v matchpathcon >/dev/null 2>&1; then
-    if ! matchpathcon -V "$path" >/dev/null 2>&1; then
-      echo "FAIL: matchpathcon -V failed for ${path}" >&2
-      return 1
+  if [[ -z "$ctx_override" ]]; then
+    if command -v matchpathcon >/dev/null 2>&1; then
+      if ! matchpathcon -V "$path" >/dev/null 2>&1; then
+        echo "FAIL: matchpathcon -V failed for ${path}" >&2
+        return 1
+      fi
+    else
+      echo "WARN: matchpathcon not installed; relying on stat -c '%C' bin_t check for ${path}" >&2
     fi
   fi
   echo "OK: ${path} SELinux label (${ctx})"
 }
 
 check_selinux_domain() {
-  # W2.1: prove the unit ran in unconfined_service_t (never init_t) using kernel-trusted
-  # journald _SELINUX_CONTEXT on records emitted by _SYSTEMD_UNIT=<unit>.
+  # W2.1 (S1): prove the unit ran post-exec in unconfined_service_t (never init_t) using the
+  # root-owned executable's own /proc/self/attr/current line (SELINUX_DOMAIN=<type>) emitted
+  # under _SYSTEMD_UNIT=<unit>. (journald's _SELINUX_CONTEXT on stdout/stderr streams reflects
+  # systemd's pre-exec socket peer context, not the post-exec process domain.)
   local unit="$1"
-  local journal_json="$2"
-  /usr/bin/python3 -IB - "$unit" "$journal_json" <<'PY'
-import json, sys
+  local journal_text="$2"
+  /usr/bin/python3 -IB - "$unit" "$journal_text" <<'PY'
+import re, sys
 unit, text = sys.argv[1], sys.argv[2]
+dom_re = re.compile(r"^SELINUX_DOMAIN=([a-z0-9_]{1,64})\Z")
 domains = set()
 matched = 0
 for raw in text.splitlines():
-    raw = raw.strip()
-    if not raw:
-        continue
-    try:
-        rec = json.loads(raw)
-    except json.JSONDecodeError:
-        sys.stderr.write(f"invalid journal json line for {unit}\n")
-        sys.exit(1)
-    if rec.get("_SYSTEMD_UNIT") != unit:
+    ln = raw.strip()
+    m = dom_re.match(ln)
+    if not m:
         continue
     matched += 1
-    ctx = rec.get("_SELINUX_CONTEXT")
-    if not isinstance(ctx, str) or not ctx:
-        sys.stderr.write(f"{unit}: missing _SELINUX_CONTEXT in journal record\n")
-        sys.exit(1)
-    parts = ctx.split(":")
-    if len(parts) < 3 or not parts[2]:
-        sys.stderr.write(f"{unit}: malformed _SELINUX_CONTEXT '{ctx}'\n")
-        sys.exit(1)
-    dom = parts[2]
+    dom = m.group(1)
     if dom == "init_t":
         sys.stderr.write(f"{unit}: ran in init_t (SELinux transition failed)\n")
         sys.exit(1)
@@ -389,7 +382,7 @@ for raw in text.splitlines():
     domains.add(dom)
 
 if matched == 0:
-    sys.stderr.write(f"{unit}: no journal records with _SYSTEMD_UNIT={unit} to verify SELinux domain\n")
+    sys.stderr.write(f"{unit}: no SELINUX_DOMAIN=<type> line found in unit journal\n")
     sys.exit(1)
 print(f"OK: {unit} SELinux domain={sorted(domains)[0]}")
 PY
@@ -400,6 +393,28 @@ count_avc_lines() {
   /usr/bin/python3 -IB - "$text" <<'PY'
 import re, sys
 print(sum(1 for ln in sys.argv[1].splitlines() if re.match(r"^type=(AVC|USER_AVC)\b", ln)))
+PY
+}
+
+format_avc_summary() {
+  # Print up to 5 compact, fixed-field lines (comm, scontext, tcontext) from AVC/USER_AVC records.
+  local text="$1"
+  /usr/bin/python3 -IB - "$text" <<'PY'
+import re, sys
+out = []
+for ln in sys.argv[1].splitlines():
+    if not re.match(r"^type=(AVC|USER_AVC)\b", ln):
+        continue
+    fields = []
+    for key in ("comm", "scontext", "tcontext"):
+        m = re.search(rf"\b{key}=([^\s]+)", ln)
+        if m:
+            fields.append(f"{key}={m.group(1)}")
+    out.append(" ".join(fields) if fields else "type=AVC")
+    if len(out) >= 5:
+        break
+for line in out:
+    print(f"  avc: {line}")
 PY
 }
 
@@ -539,10 +554,13 @@ PY
 
   # S2: snapshot current state into both initial (once) and last-apply (every run) BEFORE mutating.
   # W2.1: cover both /usr/local/lib/gs-watch (schema.py + legacy programs) and /usr/local/sbin.
+  # Preserve pre-W2.1 initial/ records: skip lib_*/legacy_* in initial/ when code_* already exists.
   install -d -m 0700 "$BACKUP_ROOT" "$INITIAL_BACKUP_DIR" "$RUN_BACKUP_DIR"
   for spec in "${LIB_FILES[@]}"; do
     local f="${spec%%:*}"
-    backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "lib_${f}" 0
+    if [[ ! -e "${INITIAL_BACKUP_DIR}/code_${f}" && ! -e "${INITIAL_BACKUP_DIR}/code_${f}.absent" ]]; then
+      backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "lib_${f}" 0
+    fi
     backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "lib_${f}" 1
   done
   for spec in "${SBIN_FILES[@]}"; do
@@ -551,7 +569,9 @@ PY
     backup_into_dir "$RUN_BACKUP_DIR" "${SBIN_DIR}/${f}" "sbin_${f}" 1
   done
   for f in "${LEGACY_LIB_PROGS[@]}"; do
-    backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "legacy_${f}" 0
+    if [[ ! -e "${INITIAL_BACKUP_DIR}/code_${f}" && ! -e "${INITIAL_BACKUP_DIR}/code_${f}.absent" ]]; then
+      backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "legacy_${f}" 0
+    fi
     backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "legacy_${f}" 1
   done
   for u in "${UNIT_FILES[@]}"; do
@@ -812,24 +832,23 @@ do_check() {
     fi
   done
 
-  local check_ts jout jjson
+  local check_ts jout
   check_ts="$(date +%s)"
   "$SYSTEMCTL_BIN" start gs-watch-liveness.service >/dev/null 2>&1 || true
   /usr/bin/journalctl --sync >/dev/null 2>&1 || true
-  jout="$(/usr/bin/journalctl -u gs-watch-liveness.service --since "@${check_ts}" --no-pager -o cat || true)"
+  jout="$(/usr/bin/journalctl _SYSTEMD_UNIT=gs-watch-liveness.service --since "@${check_ts}" --no-pager -o cat || true)"
   if check_journal_lines liveness "$jout"; then
     echo "OK: gs-watch-liveness.service executed cleanly under systemd"
   else
     echo "FAIL: gs-watch-liveness.service failed systemd journal check" >&2
     fail=1
   fi
-  jjson="$(/usr/bin/journalctl -u gs-watch-liveness.service --since "@${check_ts}" --no-pager -o json --output-fields=_SELINUX_CONTEXT,_SYSTEMD_UNIT || true)"
-  check_selinux_domain gs-watch-liveness.service "$jjson" || fail=1
+  check_selinux_domain gs-watch-liveness.service "$jout" || fail=1
 
   check_ts="$(date +%s)"
   "$SYSTEMCTL_BIN" start gs-watch-pull.service >/dev/null 2>&1 || true
   /usr/bin/journalctl --sync >/dev/null 2>&1 || true
-  jout="$(/usr/bin/journalctl -u gs-watch-pull.service --since "@${check_ts}" --no-pager -o cat || true)"
+  jout="$(/usr/bin/journalctl _SYSTEMD_UNIT=gs-watch-pull.service --since "@${check_ts}" --no-pager -o cat || true)"
   if check_journal_lines pull "$jout"; then
     local last_pull_line
     last_pull_line="$(printf '%s\n' "$jout" | grep -E '^(EVENT=|ALERT:)' | tail -n 1 || true)"
@@ -841,11 +860,13 @@ do_check() {
     echo "FAIL: gs-watch-pull.service failed systemd journal check" >&2
     fail=1
   fi
-  jjson="$(/usr/bin/journalctl -u gs-watch-pull.service --since "@${check_ts}" --no-pager -o json --output-fields=_SELINUX_CONTEXT,_SYSTEMD_UNIT || true)"
-  check_selinux_domain gs-watch-pull.service "$jjson" || fail=1
+  check_selinux_domain gs-watch-pull.service "$jout" || fail=1
 
-  # 6. SELinux AVC denial check since check started (W2.1: any denial is FAIL).
-  if command -v ausearch >/dev/null 2>&1; then
+  # 6. SELinux AVC denial check since check started (W2.1: require active auditd; any denial is FAIL).
+  if ! "$SYSTEMCTL_BIN" is-active --quiet auditd 2>/dev/null; then
+    echo "FAIL: auditd is not active; cannot verify 0 SELinux denials" >&2
+    fail=1
+  elif command -v ausearch >/dev/null 2>&1; then
     local avc_out avc_rc avc_count
     set +e
     avc_out="$(LC_ALL=C ausearch --input-logs -m avc,user_avc -ts "$check_start_date" "$check_start_time" 2>&1)"
@@ -857,6 +878,7 @@ do_check() {
       avc_count="$(count_avc_lines "$avc_out")"
       if [[ "$avc_count" -gt 0 ]]; then
         echo "FAIL: ${avc_count} SELinux AVC/USER_AVC denial(s) since check started (${check_start_date} ${check_start_time})" >&2
+        format_avc_summary "$avc_out" >&2
         fail=1
       else
         echo "OK: 0 SELinux denials since check started (${check_start_date} ${check_start_time})"
