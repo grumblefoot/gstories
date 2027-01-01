@@ -315,6 +315,36 @@ Not in B1: the hook broker (it comes with the hook spec, before the first hook);
 - **Escalates to the owner:** every go to build or change; anything that opens a port, a tailnet
   grant, a tunnel or a key; anything touching household members' accounts or data; any change to
   these roles.
+- **Keeps the state of the realm** (`royalty/STATE_OF_THE_REALM.md`) current at the end of each session.
+
+### Before you… (practice, not rule)
+
+A recall list: at each of these moments, run through its lines. Each line comes from a lesson in
+section 6, where the story is. Add a line when a lesson gives a new trigger; the list stays short.
+
+- **…act on anything you remember or were told:** check it on the machine or in the committed record
+  first. Memory and summaries point; they don't prove. (Memory reminds, never authorizes.)
+- **…write a check into a script:** run the check once against the current state, under the script's
+  own shell options. Don't pipe into `grep -q` under `pipefail` (use `grep … >/dev/null`), and don't put
+  `!` in front of a pipeline that can die of SIGPIPE. Look at the real output before writing the pattern.
+- **…write a script that runs as root:** no `sudo` inside it; a glob under `sudo` expands as the
+  caller, so use `sudo sh -c`. Copy files a user controls into a root-only folder and check the copy;
+  bound every read and give tools paths as arguments under `timeout`. Test the rollback path: it's the
+  least-tested code, and `set -e` can stop a script before it reaches it.
+- **…schedule a window:** write the rollback rules first (which failures roll back, without debate);
+  a dead-man switch; checks from a fresh login; output redacted as it arrives; a Proving Ground
+  rehearsal that exercised every check (a "not-found" or skipped path is unrehearsed).
+- **…probe a castle from a login:** the step will run from a service. Probe the way it will run
+  (`systemd-run --collect`), and clean up what you started.
+- **…pass on a build chat's return:** hash the committed files yourself (`git show <rev>:<path> |
+  sha256sum`), re-run the tests on an export, check the tip differs from the reviewed commit only as
+  expected, and match each review's size against the goldfish run log.
+- **…work around a fault:** stop and find the cause first, unless the owner decides otherwise.
+- **…after an OS upgrade or a package swap:** check each hand-installed package (`rpm -q --last`,
+  vendor) and what it manages (engines, caches), pin what matters, record the state.
+- **…write "verified" in a record:** write the value (the digest, the count, the version) next to it.
+- **…ask the owner for a go:** one question, in plain words, with a recommendation; say which way the
+  change goes (what's newer, what it gives up, what it keeps), and what undoes it.
 
 ## 4. Nobility (the noble role)
 
