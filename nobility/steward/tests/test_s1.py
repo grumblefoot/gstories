@@ -638,6 +638,21 @@ class TestGsUpdateS1(unittest.TestCase):
             "llm-chat@hauhau.service",
         )
 
+        # Running instance wins over a different enabled symlink in .wants/
+        self.h.llm_chat_list_units = "llm-chat@alt.service loaded active running Alt\n"
+        self.assertEqual(
+            gs_update.select_llm_chat_unit(self.h.make_config()),
+            "llm-chat@alt.service",
+        )
+
+        # Loaded but inactive instance falls back to the single .wants/ symlink
+        self.h.llm_chat_list_units = "llm-chat@alt.service loaded inactive dead Alt\n"
+        self.assertEqual(
+            gs_update.select_llm_chat_unit(self.h.make_config()),
+            "llm-chat@hauhau.service",
+        )
+        self.h.llm_chat_list_units = ""
+
         # systemctl list-units failure (rc=1 or exception) -> returns None immediately
         self.h.llm_chat_list_units_rc = 1
         self.assertIsNone(gs_update.select_llm_chat_unit(self.h.make_config()))

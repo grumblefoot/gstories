@@ -1,7 +1,8 @@
 # Steward cell build & verification plan (S1–S4)
 
 Version 0.10 (draft), 2027-01-01. Companion to [`nobility/steward/SPEC.md`](SPEC.md) (v0.10).
-**Nothing here is built.** Each increment is reviewed under `AGENTS.md` ("Build-chat flow",
+**Status:** S1 is live on AMDServer (2026-12-31; S1.1 staged for the network-checks window);
+S2–S4 are not built. Each increment is reviewed under `AGENTS.md` ("Build-chat flow",
 applying `docs/reviewers/security-architect.md`) and requires the owner's explicit go before any
 file is deployed.
 
@@ -89,10 +90,10 @@ refusing if locked (`flock -n`):
 
 ### Deployment route & prerequisites
 - **Route:** Royal chat, in an owner-opened Titan SSH window.
-- **Prerequisites:** `SPEC.md` v0.10 + `PLAN.md` v0.9 Hermes review LGTM (building on Claude D6
-  clean LGTM on v0.9/v0.8), E8 rev 0.14 signed off (done, `ANSWERS.md`), Owner Decision 4 + N1
-  approved (done, `ANSWERS.md`), `nobility/CONTRACT_state_file.md` frozen as v1.0 by the owner, and
-  owner's hash check + go for S1.
+- **Prerequisites:** `SPEC.md` v0.10 + `PLAN.md` v0.10 reviewed, E8 rev 0.14 signed off (done,
+  `ANSWERS.md`), Owner Decision 4 + N1 approved (done, `ANSWERS.md`),
+  `nobility/CONTRACT_state_file.md` frozen as v1.1 by the owner (done, `ANSWERS.md`), and
+  owner's hash check + go for S1/S1.1.
 
 ### Checks (`ST-C7`, `ST-C8` castle half)
 1. Confirm no real `/var/lib/gs-update/unreviewed` or `installing` exists before synthetic tests.
@@ -127,12 +128,16 @@ refusing if locked (`flock -n`):
     or a pre-existing `/var/lib/gs-update/installing`.
 
 ### Rollback
-`sudo bash /root/run/w1s1/s1_gs_update_deploy.sh rollback`:
-- **Refuses** if `/etc/sudoers.d/gsstew` exists (never expose unguarded `gs-update` to `gsstew`).
-- Preserves any real `/var/lib/gs-update/unreviewed` or `/var/lib/gs-update/installing` mark
-  (never `rm -rf /var/lib/gs-update/`).
-- Restores `/root/s1-backup/gs-update.pre-s1` → `/usr/local/sbin/gs-update` (`0755`, `restorecon`),
-  verifies pre-S1 SHA-256.
+- **From S1.1 back to S1 (preserving S1's guards):** Stage S1.1 in its own root-owned directory
+  (e.g., `/root/run/s1_1/` with `h1/gs-update`), leaving `/root/run/w1s1/h1/gs-update` at S1
+  (`72187d3e`). To revert S1.1 back to S1, run
+  `sudo bash /root/run/w1s1/s1_gs_update_deploy.sh apply`.
+- **Full rollback to pre-S1:** `sudo bash /root/run/w1s1/s1_gs_update_deploy.sh rollback`:
+  - **Refuses** if `/etc/sudoers.d/gsstew` exists (never expose unguarded `gs-update` to `gsstew`).
+  - Preserves any real `/var/lib/gs-update/unreviewed` or `/var/lib/gs-update/installing` mark
+    (never `rm -rf /var/lib/gs-update/`), warning that pre-S1 does not honor them.
+  - Restores `/root/s1-backup/gs-update.pre-s1` → `/usr/local/sbin/gs-update` (`0755`, `restorecon`),
+    verifies pre-S1 SHA-256.
 
 ---
 
@@ -397,10 +402,9 @@ rollback && sudo bash /root/s2_build.sh unprep`:
 
 ---
 
-## Contract coordination status (`nobility/CONTRACT_state_file.md` v0.9)
+## Contract coordination status (`nobility/CONTRACT_state_file.md` v1.1 frozen)
 
-Steward reviewed Watcher's `nobility/CONTRACT_state_file.md` v0.9 (`watcher_spec_and_contract@50014d7f`)
-and confirmed **`FITS`** (`HANDOFF.md`, 2026-12-30), including Owner N1 and all five "Pending before
-v1.0" item 3 confirmations (R2-2, N-f/N5, N7, N6, R3 Note 5). All four Steward-side alignment items
-are folded into `SPEC.md` v0.10 and `PLAN.md` v0.9. Pending: owner freeze of Contract v1.0 (with
-golden `state.json` examples) and go for S1.
+Contract v1.1 (`116a9dfa…e146`) and its 32 golden examples (`nobility/CONTRACT_state_file_examples.json`,
+`3fb46b52…0e00`) are **frozen** on `main` (owner, 2026-12-31, after Steward's 3/3 `FITS` check).
+S1.1 aligns `gs-update` with v1.1 (`forebuilding.service` in `STATIC_STACK_UNITS` and W1.2's
+`.wants/` fallback scan); S2–S4 build against v1.1.
