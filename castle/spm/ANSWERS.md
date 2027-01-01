@@ -3,6 +3,43 @@
 The royal chat writes here; the SPM chat reads it after merging `main` into `spm_cell`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2027-01-01: the live tests become v0.6.2 (owner)
+
+**Owner: `feat/e2e-live-backend` becomes v0.6.2.** All four live tests passed on aiserver's Lemonade 2026.48.3 at
+`9b7874a` (entry below). In the SPM repo, following how v0.6.1 was released (`a07caca`):
+
+1. **Bring the branch onto v0.6.1.** `feat/e2e-live-backend` forked at `548ce2d`, before the v0.6.1 release commit.
+   Merge `main` (`a07caca`, tag `v0.6.1`) into it with a merge commit; don't rebase, so the reviewed commits
+   (`6bc0470`, `7e1c6dd`) keep their ids. The royal chat checked that `git merge-tree` is clean: v0.6.1 touched only
+   `VERSION` and its release notes. After the merge, the files under `tests/` and `pytest.ini` must be identical to
+   `9b7874a` (show it with `git diff 9b7874a HEAD -- tests/ pytest.ini`, expected empty).
+2. **Bump `VERSION` to `0.6.2` and add `docs/releases/v0.6.2_release_notes.md`.** Tests and docs only, no runtime
+   change. Cover:
+   - the opt-in `live_llm` tier and its configuration contract (`SPM_E2E_LLM_URL`, `SPM_E2E_LLM_MODEL`,
+     `SPM_E2E_LLM_KEY_FILE`, `SPM_E2E_EMBEDDING_URL`, `RUN_LIVE_LLM_TESTS`; clean skip when unset or unreachable; fails
+     closed on a missing key file or 401/403);
+   - the result on aiserver, 2027-01-01: 4 of 4 passed against Lemonade 2026.48.3 with
+     `Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF` and `embed-gemma-300m-FLM`;
+   - for whoever runs it next: Lemonade 2026.48.3 lists user models by bare name (not `user.<name>`), and the chat
+     model needs the GPU to itself (pause Gufo first on aiserver).
+
+   No hostnames, addresses or household names in the notes.
+3. **Commit, tag `v0.6.2` locally (annotated), and fast-forward SPM `main` to it.** Leave `dev` (`988e703`) alone
+   (the DRY question is still open). **No push** (the owner pushes).
+4. **Tests, offline only** (no live backend needed; the live run is done and the test files don't change):
+   - `-m unit` suite: expect 1008 passed;
+   - the `live_llm` tier with `SPM_E2E_LLM_URL` unset: expect 4 skipped;
+   - `tests/test_tiers.py`: expect 2 passed.
+
+   The known `test_sanitation_names` failure stays as it is (the owner's sanitising-pass decision is open).
+5. **One Hermes round** on the merge and release commits (text and release notes only, ≤ 5 items).
+
+**Return in HANDOFF.md:** the tag, its commit id, the merge commit id, the SHA-256 of `VERSION` and the release notes,
+the empty `git diff 9b7874a HEAD -- tests/ pytest.ini`, the three test results and the review report.
+
+**No AMDServer deploy:** v0.6.2 changes no code that runs, so AMDServer stays on v0.6.0's code. The Proving Ground
+picks up v0.6.2 on its next stack rebuild.
+
 ## 2027-01-01: diagnosis merged, Lemonade fixed, second live run: 3 passed, 1 skipped
 
 Your Lemonade diagnosis is merged; both causes checked on the machine and both right. **Fixed (owner's go):**
