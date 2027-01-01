@@ -97,10 +97,12 @@ class FakeHarness:
         self.lock_path = tmpdir / "run" / "gs-update.lock"
         self.running_path = tmpdir / "run" / "gs-update.running"
         self.update_dir = tmpdir / "var" / "lib" / "gs-update"
+        self.wants_dir = tmpdir / "etc" / "systemd" / "system" / "multi-user.target.wants"
         self.cgroup_root = tmpdir / "sys" / "fs" / "cgroup"
         self.proc_root = tmpdir / "proc"
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
         self.update_dir.mkdir(parents=True, exist_ok=True)
+        self.wants_dir.mkdir(parents=True, exist_ok=True)
         self.cgroup_root.mkdir(parents=True, exist_ok=True)
         self.proc_root.mkdir(parents=True, exist_ok=True)
 
@@ -121,7 +123,8 @@ class FakeHarness:
         self.needs_svc_rc = 0
         self.needs_svc_stdout = ""
         self.llm_chat_list_units = ""
-        self.llm_chat_list_unit_files = ""
+        self.llm_chat_list_units_rc = 0
+        self.llm_chat_list_units_exc: Exception | None = None
         self.control_groups: dict[str, str] = {}
         self.gsmon_present: set[str] = set()
         self.gsmon_restart_rc: dict[str, int] = {}
@@ -168,9 +171,11 @@ class FakeHarness:
                 self.events.append("kill_dl")
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             if cmd[1] == "list-units":
-                return subprocess.CompletedProcess(cmd, 0, self.llm_chat_list_units, "")
-            if cmd[1] == "list-unit-files":
-                return subprocess.CompletedProcess(cmd, 0, self.llm_chat_list_unit_files, "")
+                if self.llm_chat_list_units_exc is not None:
+                    raise self.llm_chat_list_units_exc
+                return subprocess.CompletedProcess(
+                    cmd, self.llm_chat_list_units_rc, self.llm_chat_list_units, ""
+                )
             if cmd[1] == "show" and "-p" in cmd and "ControlGroup" in cmd:
                 unit = cmd[-1]
                 return subprocess.CompletedProcess(cmd, 0, self.control_groups.get(unit, "") + "\n", "")
@@ -234,6 +239,7 @@ class FakeHarness:
             lock_path=self.lock_path,
             running_path=self.running_path,
             update_dir=self.update_dir,
+            wants_dir=self.wants_dir,
             cgroup_root=self.cgroup_root,
             proc_root=self.proc_root,
             stdout_fd=self._pipe_w if stdout_fd is None else stdout_fd,
@@ -554,6 +560,7 @@ class TestGsUpdateS1(unittest.TestCase):
         self.h.control_groups = {
             "stfront.service": "/system.slice/stfront.service",
             "sillytavern.service": "/system.slice/sillytavern.service",
+            "forebuilding.service": "/system.slice/forebuilding.service",
             "llm-chat@zeta.service": "/system.slice/llm-chat@zeta.service",
         }
         # stfront has a deleted /usr/ mapping (counted)
@@ -589,26 +596,96 @@ class TestGsUpdateS1(unittest.TestCase):
             encoding="ascii",
         )
 
+        # forebuilding.service (Contract v1.1 §2.3) has a deleted /usr/ mapping (counted!)
+        cg4 = self.h.cgroup_root / "system.slice" / "forebuilding.service"
+        cg4.mkdir(parents=True)
+        (cg4 / "cgroup.procs").write_text("1004\n", encoding="ascii")
+        p4 = self.h.proc_root / "1004"
+        p4.mkdir()
+        (p4 / "maps").write_text(
+            "7f00-7f01 r-xp 0000 00:01 126 /usr/bin/python3.15 (deleted)\n",
+            encoding="ascii",
+        )
+
         # Also test non-zero -s rc with empty output -> counts as 1
         self.h.needs_svc_rc = 1
         self.h.needs_svc_stdout = ""
 
         needs_reboot, svc_waiting = gs_update.check_needs_restarting(self.h.make_config())
         self.assertFalse(needs_reboot)
-        self.assertEqual(svc_waiting, 3)  # 1 (empty -s rc!=0) + 2 (stfront + llm-chat@zeta)
+        self.assertEqual(
+            svc_waiting, 4
+        )  # 1 (empty -s rc!=0) + 3 (stfront + forebuilding + llm-chat@zeta)
 
-        # Verify fallback when 0 or 2 enabled llm-chat@* units -> returns None (never guesses hauhau)
+    def test_llm_chat_wants_fallback_matches_w1_2(self) -> None:
         self.h.llm_chat_list_units = ""
-        self.h.llm_chat_list_unit_files = (
-            "llm-chat@a.service enabled\nllm-chat@b.service enabled\n"
+
+        # 0 symlinks -> None
+        self.assertIsNone(gs_update.select_llm_chat_unit(self.h.make_config()))
+
+        # Non-symlink file and template symlink ignored -> None
+        (self.h.wants_dir / "llm-chat@regular.service").write_text("", encoding="utf-8")
+        os.symlink("/etc/systemd/system/llm-chat@.service", self.h.wants_dir / "llm-chat@.service")
+        self.assertIsNone(gs_update.select_llm_chat_unit(self.h.make_config()))
+
+        # Single concrete symlink (matching live AMDServer: llm-chat@hauhau.service) -> selected
+        os.symlink(
+            "/etc/systemd/system/llm-chat@.service",
+            self.h.wants_dir / "llm-chat@hauhau.service",
+        )
+        self.assertEqual(
+            gs_update.select_llm_chat_unit(self.h.make_config()),
+            "llm-chat@hauhau.service",
+        )
+
+        # Running instance wins over a different enabled symlink in .wants/
+        self.h.llm_chat_list_units = "llm-chat@alt.service loaded active running Alt\n"
+        self.assertEqual(
+            gs_update.select_llm_chat_unit(self.h.make_config()),
+            "llm-chat@alt.service",
+        )
+
+        # Loaded but inactive instance falls back to the single .wants/ symlink
+        self.h.llm_chat_list_units = "llm-chat@alt.service loaded inactive dead Alt\n"
+        self.assertEqual(
+            gs_update.select_llm_chat_unit(self.h.make_config()),
+            "llm-chat@hauhau.service",
+        )
+        self.h.llm_chat_list_units = ""
+
+        # systemctl list-units failure (rc=1 or exception) -> returns None immediately
+        self.h.llm_chat_list_units_rc = 1
+        self.assertIsNone(gs_update.select_llm_chat_unit(self.h.make_config()))
+        self.h.llm_chat_list_units_rc = 0
+
+        self.h.llm_chat_list_units_exc = subprocess.TimeoutExpired(["systemctl"], 15)
+        self.assertIsNone(gs_update.select_llm_chat_unit(self.h.make_config()))
+        self.h.llm_chat_list_units_exc = None
+
+        # 2 concrete symlinks -> returns None (refuse, never guess)
+        os.symlink(
+            "/etc/systemd/system/llm-chat@.service",
+            self.h.wants_dir / "llm-chat@other.service",
         )
         self.assertIsNone(gs_update.select_llm_chat_unit(self.h.make_config()))
 
-        self.h.llm_chat_list_unit_files = "llm-chat@custom.service enabled\n"
-        self.assertEqual(
-            gs_update.select_llm_chat_unit(self.h.make_config()),
-            "llm-chat@custom.service",
+        # Verify systemctl list-unit-files is never invoked
+        self.assertFalse(
+            any(
+                Path(c[0]).name == "systemctl" and len(c) > 1 and c[1] == "list-unit-files"
+                for c in self.h.commands
+            )
         )
+
+        # Missing wants_dir -> returns None cleanly
+        missing_cfg = gs_update.Config(
+            lock_path=self.h.lock_path,
+            running_path=self.h.running_path,
+            update_dir=self.h.update_dir,
+            wants_dir=self.h.root / "nonexistent-wants",
+            run_cmd=self.h.run_cmd,
+        )
+        self.assertIsNone(gs_update.select_llm_chat_unit(missing_cfg))
 
     def test_offline_dnf_and_download_security_flags_enforced(self) -> None:
         gs_update.run_gs_update(["gs-update"], self.h.make_config())

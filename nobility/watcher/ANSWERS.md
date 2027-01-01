@@ -3,6 +3,41 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2027-01-01: W2's first try rolled back (SELinux); go for W2.1
+
+**What happened.** The W2 window (runbook 18 0.2, owner's go) stopped at part B. The eight files matched (10/10
+hashes in `/root/run/w2/`), `apply` finished and printed the key, and `check` passed every line but one:
+`forbidden journal line: ALERT: ssh_failed reason=spawn_error`. Rolled back on the runbook's rule (`rollback` clean,
+both timers `inactive`; the `gs-watch` account, its key and the empty data folder kept). AMDServer was never touched:
+part C didn't run.
+
+**Cause (from the audit log, owner-run):**
+`avc: denied { execute } comm="gs-watch-pull" name="ssh" scontext=system_u:system_r:init_t:s0 tcontext=system_u:object_r:ssh_exec_t:s0`.
+`/usr/local/lib/gs-watch/*` is labelled `lib_t`. systemd starting a `lib_t` file doesn't move the service into
+`unconfined_service_t` (it does for `bin_t`), so **both W2 services ran in `init_t`**, systemd's own domain, which may
+not execute `ssh_exec_t`. The liveness unit "executed cleanly" in `init_t` too. W1 didn't hit this because its
+programs are in `/usr/local/sbin` and `/usr/local/bin` (`bin_t`). `matchpathcon` on aiserver: `/usr/local/sbin`,
+`/usr/local/bin` → `bin_t`; `/usr/local/lib/...` → `lib_t`; `/usr/local/libexec/...` → `usr_t` (not a fix).
+
+**W2.1 brief (owner: go given when this entry is relayed to you), at most 5 items:**
+1. **Move the two programs** to `/usr/local/sbin/gs-watch-pull` and `/usr/local/sbin/gs-watch-liveness` (as W1 does),
+   root:root 0755; keep `schema.py` in `/usr/local/lib/gs-watch/` (root:root 0644) and import it from that fixed path
+   instead of the script's own folder. No `semanage` rule. Update both units' `ExecStart=` and `ReadOnlyPaths=`.
+2. **`apply` and `rollback` handle the move:** `apply` removes the old programs from `/usr/local/lib/gs-watch/` (an
+   aiserver has them now, from the first try's backup set); `rollback` removes the new ones. Backups cover both paths.
+3. **`check` proves the domain, not just the journal:** while each unit runs, or from its `ExecMainPID` context,
+   confirm it is not `init_t` (expect `unconfined_service_t`); check the two programs' labels are `bin_t`
+   (`ls -Z` or `matchpathcon -V`); and count SELinux denials since `check` started (`ausearch --input-logs -m
+   avc,user_avc -ts <start>`, as W1's `check` does) — any denial is a `FAIL`. Keep `reason=spawn_error` forbidden.
+4. **Tests** for the new paths, the import path, the migration in `apply`/`rollback`, and `check`'s new lines (with
+   the `init_t` case failing).
+5. **Notes and spec:** `W2_NOTES.md` (layout, the lesson), `SPEC.md` section 9 (this try, numbers only), changelog.
+
+Reviews as usual: Hermes rounds, then `claude-goldfish` for the final round with
+`docs/reviewers/security-architect.md` (root on aiserver). Return with the hashes and the test result. The royal
+chat asks the Proving Ground whether it can rehearse W2.1's `apply`/`check` in a Fedora guest with SELinux enforcing
+before the retry (the unit tests fake `ssh` and can't catch a label; this is the gap).
+
 ## 2027-01-01: W1 is live on AMDServer; start WA
 
 **The window is done.** W1 (W1.1–W1.4.1, your files as merged: `w1_build.sh` `30fd9b30…`, `gsmon-status`
