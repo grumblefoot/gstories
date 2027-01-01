@@ -9,6 +9,27 @@ For each return, give:
 - the review reports (in the SPM repo, or under `docs/audits/` here, named `spm_<topic>_r<N>_<hermes|claude>.md`);
 - anything left uncommitted (there should be nothing).
 
+## 2027-01-01: `v0.6.2` tagged locally (opt-in `live_llm` tier, tests & docs only)
+
+- **SPM repo:** `~/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh`
+- **Tag:** `v0.6.2` (local annotated tag `93d1048ce92276dd1cc10d4a1e1fc9e130f34802`, message `"Sovereign Persona Mesh v0.6.2"`)
+- **Reviewed release commit / SPM `main`:** `235d58e7637bc7a1aac746e4a4d678e8b08437a9` (`release(v0.6.2): bump VERSION and add v0.6.2 release notes`)
+- **Merge commit (bringing `v0.6.1` into `feat/e2e-live-backend` without rebase):** `142997def6814f1c2054faa00c398f0dd6932412` (`Merge tag 'v0.6.1' (main) into feat/e2e-live-backend`; reviewed commits `6bc0470` and `7e1c6dd` keep their original ids)
+- **Branch `feat/e2e-live-backend` tip:** `5642defe5dc3c0573c635d02a241d6f470220e3e` — differs from `v0.6.2` / `main` by one commit adding only the Hermes release review report (`docs/audits/v0.6.2_release_r1_hermes.md`).
+- **Untouched / not done:** `dev` (`988e70381d2cbb18c7b8e6a136ea38ca6957f957`) untouched; **no push**; **no AMDServer deploy** (tests & docs only, no runtime change).
+- **Test-file invariance check:** `git diff 9b7874a v0.6.2 -- tests/ pytest.ini` → **empty** (0 bytes, exit 0).
+- **SHA-256 of release files:**
+  - `VERSION`: `a466ef209f5c3aee5ff0c702e2e9d5cced4783d2a655e8ab66330f21a5557b3f`
+  - `docs/releases/v0.6.2_release_notes.md`: `9ef41c66b189f9e84556604aff114be200e0a411269ef6dad9ae1004c68b917f`
+  - `docs/audits/v0.6.2_release_r1_hermes.md`: `97febe123a983a305a87a2a53b836f9cdebc6002c56ed32567e9c7cec710eef4`
+- **Offline tests (at `235d58e`):**
+  1. `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy .venv/bin/python -m pytest tests/ -m unit -q` → **1008 passed** (6.67s).
+  2. `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u SPM_E2E_LLM_URL -u RUN_LIVE_LLM_TESTS SPM_TEST_DB=spm_test_agy .venv/bin/python -m pytest tests/ -m live_llm -rs -q` → **4 skipped** (0.76s; `spm-postgres` started for the check, stopped after).
+  3. `env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy SPM_TEST_DB=spm_test_agy .venv/bin/python -m pytest tests/test_tiers.py -q` → **2 passed** (7.73s).
+  - Also verified `.venv/bin/python -c 'from proxy.main import app; assert app.version == "0.6.2"'` → `app.version = 0.6.2`.
+- **Review report:** `SovereignPersistanceMesh/docs/audits/v0.6.2_release_r1_hermes.md` (committed on `feat/e2e-live-backend` at `5642def`) — `hermes-goldfish` round 1, **Verdict: LGTM** (4/4 items PASS).
+- **Uncommitted state:** nothing uncommitted in `SovereignPersistanceMesh` (`main` at `v0.6.2` / `235d58e`) or in `gstories-worktrees/spm_cell`.
+
 ## 2026-12-31: aiserver Lemonade 11.5.2 diagnosis (read-only; no changes made)
 
 Read-only investigation only: nothing modified in `~/.config/lemonade/`, `~/.cache/lemonade/`, RPMs, or playbooks; `lemond.service` remained `inactive` throughout; no chat model loaded while `gufo-flash` ran; `~/.config/lemonade/lemond.conf` was not opened (confirmed: **does not exist**).
