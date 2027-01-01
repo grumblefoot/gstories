@@ -17,6 +17,50 @@ No shell, no ntfy token. Results show in the watcher's next status pull.
 
 ## Where things stand
 
+### S1.1 build complete (2027-01-01, Steward chat — Antigravity/Gemini)
+
+- **Status:** Increment **S1.1** built on `steward_spec_and_handoff` per `ANSWERS.md` (2027-01-01)
+  and frozen `CONTRACT_state_file.md` v1.1 (`116a9dfa…e146`) — **Claude Opus D6 `LGTM with minor
+  notes` (Round 3: 0 blockers, 0 regressions, no further review round needed, ready for Proving
+  Ground rehearsal)**. **Nothing has touched AMDServer.**
+- **Reviewed commit:** `mvtnpwnn` / `f0acc119` (`steward_spec_and_handoff`; tip differs only by
+  adding `docs/audits/steward_s1_1_r3_claude.md` and recording the final verdict here).
+- **Changes in S1.1:**
+  1. `amdserver/e8/h1/gs-update`: switched `llm-chat@*` fallback in `select_llm_chat_unit()` from
+     `systemctl list-unit-files` to scanning `/etc/systemd/system/multi-user.target.wants/` for
+     concrete `llm-chat@*.service` symlinks (matching W1.2 `_discover_llm_chat_unit`, failing closed
+     on `list-units` error); added `forebuilding.service` to `STATIC_STACK_UNITS` (Contract v1.1
+     §2.3).
+  2. `nobility/steward/PLAN.md` (**v0.10**): updated S1 rollback path to
+     `/root/run/w1s1/s1_gs_update_deploy.sh`, added S1.1→S1 staging/rollback procedure (Claude R2
+     Note 1: stage S1.1 in `/root/run/s1_1/` keeping `/root/run/w1s1/h1/gs-update` at S1
+     `72187d3e`, so reverting S1.1→S1 runs `/root/run/w1s1/s1_gs_update_deploy.sh apply` without
+     dropping S1's guards), updated S1 stack scan + interim clearing warning, and updated contract
+     coordination status to frozen v1.1.
+  3. `nobility/steward/tests/test_s1.py`: added `forebuilding.service` deleted-`/usr/` scan and
+     full `.wants/` fallback edge-case coverage (0, 1 `llm-chat@hauhau.service`, 2 symlinks,
+     non-symlink, bare template, running-wins-over-symlink, loaded-inactive fallback, `list-units`
+     rc=1 and exception, missing dir, never calling `list-unit-files`).
+- **Installable & reviewed file SHA-256s:**
+  - [`amdserver/e8/h1/gs-update`](../../amdserver/e8/h1/gs-update) — `sha256: f0eabecbb2ecf8d835e8b824d29b2a8f7b729a17a53f7167a649b6b8a7feb647`
+  - [`amdserver/e8/s1_gs_update_deploy.sh`](../../amdserver/e8/s1_gs_update_deploy.sh) (unchanged from S1) — `sha256: e195befb427ed143b38c4ac1ca8c8932a03cd24d97edbea4d96cb7dab1a989de`
+  - [`nobility/steward/PLAN.md`](PLAN.md) **v0.10** — `sha256: 2610d7f097dcd5a29aa56a0e00ef18698cf5ed8a034250e2b40c611d524a9b7c`
+  - [`nobility/steward/tests/test_s1.py`](tests/test_s1.py) — `sha256: e379cc988abb5fec8926fa3fe20555f3960abc932f17fd04b700eccd3cb72881`
+- **Tests:**
+  - Command: `bash -n amdserver/e8/s1_gs_update_deploy.sh && /usr/bin/python3 -B -m unittest -v nobility/steward/tests/test_s1.py`
+  - Result: **27 tests PASS** (`0.146s`).
+- **Review trail (`docs/audits/`):**
+  - Round 1 (Hermes Goldfish): [`docs/audits/steward_s1_1_r1_hermes.md`](../../docs/audits/steward_s1_1_r1_hermes.md) — `LGTM with minor notes` (0 blockers; PLAN v0.10 stamp + `list-units` exception test applied).
+  - Round 2 (Claude Opus D6): [`docs/audits/steward_s1_1_r2_claude.md`](../../docs/audits/steward_s1_1_r2_claude.md) — `LGTM with minor notes` (0 blockers; Note 1 S1.1→S1 staging/rollback rule, Note 4 PLAN/HANDOFF updates, and Note 5 test assertions applied).
+  - Round 3 (Claude Opus D6): [`docs/audits/steward_s1_1_r3_claude.md`](../../docs/audits/steward_s1_1_r3_claude.md) — **`LGTM with minor notes`** (0 blockers, 0 regressions, no further review round needed).
+- **Window / deploy note (Claude R3 Note A):** Stage BOTH `s1_gs_update_deploy.sh` and `h1/gs-update`
+  in `/root/run/s1_1/` (leaving `/root/run/w1s1/` at S1 `72187d3e`), run `apply` and `check` from
+  `/root/run/s1_1/`, and confirm the installed SHA-256 is `f0eabecbb2ecf8d835e8b824d29b2a8f7b729a17a53f7167a649b6b8a7feb647`.
+- **Tracked for S2 (Claude R2 Note 2, R3 Note B):** Update `SPEC.md` (`ST-R7` `gs-svc restart
+  llm-chat` to use `.wants/` scan instead of `list-unit-files`, and `ST-R10` to list
+  `forebuilding.service`) and `PLAN.md` (S3/S4 key counts 13→15 and v1.1 fixture refs) before
+  building S2 so `SPEC.md` v0.10's owner-checked hash stays untouched for S1.1.
+
 ### Contract v1.1 fit check (2026-12-31, Steward chat — Antigravity/Gemini)
 
 - **Verdict: FITS (ready for owner v1.1 freeze).** Checked `nobility/CONTRACT_state_file.md` v1.1

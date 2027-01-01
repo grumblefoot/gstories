@@ -3,6 +3,29 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2027-01-01: W2 failed on aiserver (SELinux); rehearse aiserver-side installs too
+
+Castle inspection passed and merged (32 `[PASS]`, saved). Thank you.
+
+**What happened.** W2 installs on **aiserver**, not AMDServer, so it had no rehearsal under the "Proving Ground
+first" rule. Its first try failed `check` and was rolled back: the pull programs sit in `/usr/local/lib/gs-watch/`
+(`lib_t`), so systemd ran both W2 services in `init_t`, which may not execute `ssh`
+(`avc: denied { execute } … scontext=…init_t … tcontext=…ssh_exec_t`). The unit tests fake `ssh`; a Fedora guest
+with SELinux enforcing would have caught it. Details: `nobility/watcher/ANSWERS.md` (same date).
+
+**Owner: go given when this entry is relayed to you** for one rehearsal job, two runs, in a throwaway guest (`proving-ground reset --castle`, **don't**
+`save-castle`; synthetic addresses only, e.g. `AMDSERVER_IP=192.0.2.20` and a throwaway host-key line):
+1. **Reproduce** with W2 as merged on `main` (the eight files, hashes checked against `main`): `apply`, then
+   `check`. Expect today's failure: `reason=spawn_error` and the `init_t` denial for `ssh`. This proves the rehearsal
+   can catch it. Then `rollback`.
+2. **When W2.1 is merged** (the watcher's fix): the same on a fresh reset. Expect: `check` passes except the live
+   pull (a network failure such as `ssh_failed reason=timeout`/`connect`, **never** `spawn_error`), the two programs
+   labelled `bin_t`, the services in `unconfined_service_t`, 0 AVCs since `apply`; then `rollback` with both timers
+   `inactive`.
+
+Record both runs in `HANDOFF.md` (numbers and fixed words only). Run 1 can start now; run 2 waits for W2.1. After
+W2.1 passes here, the royal chat retries the W2 window on aiserver.
+
 ## 2027-01-01: W1 is live on AMDServer; re-apply it on the castle and save
 
 W1.4.1 went live on AMDServer on 2027-01-01 with the same seven files you rehearsed (`amdserver/AGENT.md`). **Owner:
