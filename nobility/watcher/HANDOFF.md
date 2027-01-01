@@ -15,7 +15,31 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 
 ## Where things stand
 
-- **Increment W1.4.1 (Claude R2 notes cleanup: spec/notes cgroup2 catch-up, limits, explicit `[SKIP]` linger gate, tests, leftovers) — Hermes R1 LGTM + Claude D6 R2 LGTM at reviewed commit `a37f09ac` (2026-12-31 — ready for Royalty inspection, merge, and Proving Ground W1.4.1 stack rehearsal):**
+- **Increment WA Spec (`SPEC.md` v0.15 — `W-R20` / `W-C16`, `WA.1`–`WA.3`, spec only / no build) + `w1_build.sh check` 32 `[PASS]` count reconciliation — Hermes R1 + Claude D6 R2–R4 LGTM at reviewed commit `f9f6aaa3` (2027-01-01 — ready for Royalty inspection & owner decisions before WA.1 build):**
+  - **WA Spec (`nobility/watcher/SPEC.md` v0.15):**
+    - Two-tier design: agent-safe numbers tier (`status.json` `access` added to `W-R5`, optional during rollout) + owner-only E-D4 detail tier (`/var/lib/gsmon/wa-detail/` → aiserver `/var/lib/gs-watch/data/wa-detail/` via dedicated `W-R6` `wa-tail <after_seq>` leaving `W-R11` untouched).
+    - Tamper-evident per-record SHA-256 hash chain with out-of-band sibling `pii` envelope (`{"source_ip", "nonce"}` 32-byte random nonce) + `pii_commit` (defeating `/24` IPv4 preimage recovery on day 31–90 anonymized records while preserving uninterrupted day 1–90 full hash-link verification).
+    - Single chain writer (AMDServer only appends `retention_cut` under `/run/gsmon-wa.lock` `flock`), both-host 30-day `pii`-strip & 90-day purge (CIS Controls v8 Control 8) shipping in `WA.1` before record 1 turns 30 days old, first-receipt cut evaluation + pre-purge `(seq, record_hash, ts)` anchors in aiserver `checkpoints.json`, monthly-rotating root-only HMAC key (`key_id = YYYY-MM`), and re-HMAC of Gatehouse's installation-static `source` field (`GH-R21`).
+    - OWASP Logging Cheat Sheet & NIST SP 800-53 AU-3 record format (strict S11/GH-R21 exclusions), offline DB-IP Country Lite MMDB sidecar (`country.jsonl`) on aiserver (zero AMDServer network calls), W3 alerts (`wa_refused_burst`, `wa_new_country`, `wa_zero_session_activity`, optional `wa_odd_hour_tester`, `wa_chain_tampered`, `wa_detail_stalled`, `wa_logger_silent`, `wa_retention_stale`), and tester privacy notice.
+    - Staged `WA.1` (SSH + chain + `wa-tail` + 30d/90d retention + key rotation), `WA.2` (Gatehouse + zero-session alerts + tester notice), and `WA.3` (firewall/forebuilding + MMDB country + pre-internet flood controls).
+  - **`w1_build.sh check` `[PASS]` count reconciliation (`W1_NOTES.md`, `SPEC.md` §9):**
+    - **32** is the exact `[PASS]` count on AMDServer: `12` (`verify_sshd_t_outputs`) + `5` (`gsmon` account/egress) + `8` (modes/SELinux/files) + `3` (`gsmon-dump` + conditional `check_spm_linger_gate`) + `4` (journald/logrotate/timer + conditional `ausearch`) = **32**. Two lines are conditional (`check_spm_linger_gate` and `ausearch`), explaining `31` when either is absent and `30` when both are absent.
+  - **Reviewed commit:** `f9f6aaa3` (branch tip adds only `docs/audits/watcher_wa_spec_r4_claude.md` and this `HANDOFF.md` update).
+  - **SHA-256 of reviewed files (at `f9f6aaa3`):**
+    - `nobility/watcher/SPEC.md`: `55c9ced53924310e42317ba0b1631dcb41211a2365fb79352d4a57d4ee2d5ac8`
+    - `nobility/watcher/W1_NOTES.md`: `79ef1c00f7e9ca2ff5240c872c66fc276b889efeeda261cd5fa46ef1f1980328`
+  - **Test suite (regression sanity check):** `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -q nobility/watcher/tests/test_w1.py nobility/watcher/tests/test_w2.py nobility/watcher/tests/test_w8a.py` → **78 passed** in 3.77 s.
+  - **Review reports (applying `docs/reviewers/security-architect.md`):**
+    - `docs/audits/watcher_wa_spec_r1_hermes.md` (Round 1 at `4978bcc2` — B1, B2, N1–N4 fixed)
+    - `docs/audits/watcher_wa_spec_r2_claude.md` (Round 2 at `409d70d8` — B1–B5, NB1–NB8 fixed)
+    - `docs/audits/watcher_wa_spec_r3_claude.md` (Round 3 at `8b2b5b8a` — R3-B1, NB1–NB10 fixed)
+    - `docs/audits/watcher_wa_spec_r4_claude.md` (Round 4 final at `f9f6aaa3` — **LGTM with minor notes**, 0 blocking; notes 1–4 recommended to fold when WA.1 code is built: cut clock tolerance, release anchors only on accepted cuts + skip empty cuts, atomic temp+rename on `pii`-strip, published-vs-published `seq` rewind definition; note 5 for WA.3 flood controls in §7/W-C16).
+  - **Open owner decisions before WA.1 build (`SPEC.md` §8):** proposed W3 alert thresholds (`wa_refused_burst >= 10/15m`, `wa_new_country` default allowlist `["LOCAL", "US"]`, `wa_zero_session_activity > 15m`, `wa_logger_silent > 60m`, optional `wa_odd_hour_tester`), offline DB-IP Country Lite MMDB choice, and tester privacy notice wording (plus optional early HMAC key destruction at ~31 days post-month per R4 note 7).
+
+- **Increment W1 (W1.1–W1.4.1) — LIVE on AMDServer (2027-01-01 window, runbook 17 0.2):**
+  - Deployed with `w1_build.sh` (`30fd9b30…`), `gsmon-status` (`e383b5d6…`), and the other five W1 files unchanged. `check` ALL PASS (**32** `[PASS]` lines, 0 `[SKIP]`/`[FAIL]`), 0 SELinux AVCs after `gsmon-status` and `logrotate`, `pg_isready` accepting twice, `status.json` `2746` B with all stack units & `spm-postgres` active and GPUs/CPU `sensors_ok: true`, dead-man switch cancelled after 68 s (`nobility/watcher/w1/expression_record_amdserver.md`, `SPEC.md` §9). W2 deploys next from Royalty.
+
+- **Increment W1.4.1 (Claude R2 notes cleanup: spec/notes cgroup2 catch-up, limits, explicit `[SKIP]` linger gate, tests, leftovers) — Merged & LIVE as part of W1 (2027-01-01):**
   - **All 5 items from `ANSWERS.md` implemented:**
     1. **Spec & notes catch-up:** Replaced legacy user-bus wording in `SPEC.md` (attacker table line 67, W-R4, W-C4, Changelog `0.14`) and `W1_NOTES.md` (discovery bullet + post-deploy `pg_isready` check) with the cgroup2 `cgroup.events` rule and mapping.
     2. **Meaning & trust limits:** Documented in `SPEC.md` W-R4 that `populated 1` means process presence (not DB readiness), crash loops can read `active`, `restarts` is always `0` (no watcher alert may be built on `spm-postgres.restarts`), and `spm`'s delegated `user@<uid>.service` subtree makes the field availability-only (never proof `spm` is intact). Added `pg_isready` by hand to `W1_NOTES.md` post-deploy checks.
