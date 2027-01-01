@@ -952,6 +952,16 @@ from this repo alone (including `p_egress_live` digest before/after an `nftables
   `/sys/fs/cgroup/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/spm-postgres.service/cgroup.events`
   (`restarts` reported as `0` since cgroup2 does not expose `NRestarts`). GPU and CPU sensor labels were
   not recorded before rollback and will be captured in the next W1 window.
+- **2027-01-01 (W1 window on AMDServer, W1 live):** `status.json` `2746` bytes (schema 1); `check` ALL
+  PASS with 32 `[PASS]` lines (runbook and rehearsal said 31: reconcile the count); 0 AVCs after
+  `gsmon-status` and after `logrotate`. **Sensor labels** (hwmon): `amdgpu` x2 `edge,junction,mem`
+  (slots `0c`, `0f`); `k10temp` `Tctl,Tccd1,Tccd2`; `nvme` `Composite,Sensor 2`; `asus_wmi_sensors` (8 board
+  labels incl. CPU, VRM, chipset, water in/out); `ucsi_source_psy_*` and `asus` without temp labels.
+  `llm-chat@` discovery: one instance, `llm-chat@hauhau`. `nft -j list sets inet`: `tailscaled_cg` and
+  `update_cg` typed `cgroupsv2`, `nonpublic4` `ipv4_addr`, `nonpublic6` `ipv6_addr`. Kernel: 2 lines at
+  priority err this boot (uptime ~64 h), 159 `amdgpu` lines; `kernel_errors` categories (aer, gpu_reset,
+  gpu_ring_timeout, mce) all 0. Drops since boot: `st` 4 (its DNS attempts at start, as since H1a), all
+  others 0. `time_sync` 2 ms (chrony tracking 0.7 ms at step A).
 
 ## 10. Changelog
 
