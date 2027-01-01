@@ -3,6 +3,12 @@
 The royal chat writes here; the forebuilding chat reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2026-12-31: contract v1.1 FROZEN
+
+**Owner:** contract v1.1, with the forebuilding in `unit_actions`, `services_waiting_count` and the two
+non-blocking `fb_*` alerts, is frozen (`nobility/CONTRACT_state_file.md` `116a9dfa…e146`). F1 still waits for
+the owner's build go.
+
 ## 2026-12-30: inspection passed; owner decisions; merged
 
 Hashes at `e0646a29` match (SPEC `a0cad2de…5bec`, PLAN `6e31fb7a…87c1`); the three Hermes runs are in the

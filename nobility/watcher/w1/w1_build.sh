@@ -114,19 +114,56 @@ verify_sshd_t_outputs() {
 }
 
 validate_status_json() {
-  # Pure verification helper (unit-tested offline via W1_BUILD_LIB_ONLY=1; R2-B1).
+  # Pure verification helper (unit-tested offline via W1_BUILD_LIB_ONLY=1; R2-B1, W1.4).
   # Reads status.json from stdin, checks schema_version == 1, generated_at within 600s,
-  # and drops.egress_rules_active is True, and prints a one-line summary.
+  # and drops.egress_rules_active is True (and spm-postgres == active when --require-spm-active
+  # is passed), and prints a one-line summary.
+  local req_spm=0
+  if [[ "${1:-}" == "--require-spm-active" ]]; then
+    req_spm=1
+  fi
   /usr/bin/python3 -IB -c '
 import datetime, json, sys
+req_spm = sys.argv[1] == "1"
 d = json.load(sys.stdin)
 assert d["schema_version"] == 1, "bad schema_version"
 gen = datetime.datetime.strptime(d["generated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.UTC)
 age = (datetime.datetime.now(datetime.UTC) - gen).total_seconds()
 assert -60 <= age <= 600, "stale generated_at (age=%ds)" % age
 assert d["drops"]["egress_rules_active"] is True, "egress_rules_active is not true"
+if req_spm:
+    assert d["units"].get("spm-postgres", {}).get("active") == "active", "spm-postgres is not active"
 print("age=%ds" % age, "spm-postgres=%s" % d["units"].get("spm-postgres"), "time_sync=%s" % d.get("time_sync"))
-'
+' "$req_spm"
+}
+
+check_spm_linger_gate() {
+  # Verify spm-postgres == active when spm exists and lingers; print explicit [SKIP] otherwise
+  # (never silent). Test overrides are honored ONLY when sourced with W1_BUILD_LIB_ONLY=1 (W1.4.1).
+  local raw_status="$1"
+  local spm_exists linger_file
+  if [[ "${W1_BUILD_LIB_ONLY:-0}" == "1" && -n "${2:-}" ]]; then
+    spm_exists="$2"
+    linger_file="${3:-/var/lib/systemd/linger/spm}"
+  else
+    if getent passwd spm >/dev/null 2>&1; then spm_exists=1; else spm_exists=0; fi
+    linger_file="/var/lib/systemd/linger/spm"
+  fi
+  if [[ "$spm_exists" != "1" ]]; then
+    echo "[SKIP] spm account absent; skipping spm-postgres active check"
+    return 0
+  fi
+  if [[ ! -f "$linger_file" ]]; then
+    echo "[SKIP] spm exists without linger (${linger_file} missing; lost linger is a fault on AMDServer)"
+    return 0
+  fi
+  if validate_status_json --require-spm-active <<<"$raw_status" >/dev/null; then
+    echo "[PASS] spm-postgres is active while spm exists and lingers"
+    return 0
+  else
+    echo "[FAIL] spm-postgres is not active while spm exists and lingers" >&2
+    return 1
+  fi
 }
 
 save_if_exists() {
@@ -384,9 +421,11 @@ do_check() {
   fi
 
   # 4. Functional gsmon-dump checks as gsmon (valid v1 JSON, fresh generated_at, egress active)
-  local dump_summary
-  if dump_summary="$(sudo -u gsmon SSH_ORIGINAL_COMMAND="status" "${DUMP_BIN}" -c "${DUMP_BIN}" | validate_status_json)"; then
+  local raw_status dump_summary
+  if raw_status="$(sudo -u gsmon SSH_ORIGINAL_COMMAND="status" "${DUMP_BIN}" -c "${DUMP_BIN}")" \
+    && dump_summary="$(validate_status_json <<<"$raw_status")"; then
     pass "gsmon-dump status valid/fresh/egress-ok (${dump_summary})"
+    check_spm_linger_gate "$raw_status" || fail=1
   else
     err "gsmon-dump status failed freshness/egress validation"
   fi

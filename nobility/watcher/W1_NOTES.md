@@ -50,6 +50,7 @@ shell backed up to `/root/w1-backup/gsmon.shell`).
    - Open a **new** Titan SSH session (`ssh -S none amdserver true`).
    - Run `sudo systemctl start logrotate.service` once and check `ausearch --input-logs -m avc -ts recent`
      for 0 AVCs (`var_lib_t`, S3).
+   - Run `pg_isready` once by hand against `spm-postgres` (e.g. `sudo -u spm podman exec spm-postgres pg_isready -U spm_user -d spm`) to confirm Postgres is actually healthy, since the cgroup2 `populated 1` check reports process presence rather than DB readiness (W1.4.1).
 4. `sudo AISERVER_IP=<aiserver_lan_ip> bash /root/w1_build.sh cancel` — runs `check` first,
    verifies `w1-deadman.timer` is still active and `w1-deadman.service` has not fired, and cancels
    the timer only if all checks pass.
@@ -83,7 +84,8 @@ keys in the expected `units` key set unconditionally, while `required_units` in
 - Exact `hwmon` sensor labels and readings on both RX 6800 XTs (`0c`, `0f`) and `k10temp` (`Tdie`
   vs `Tctl`), confirming `sensors_ok: true` on all three.
 - Exact `llm-chat@*.service` discovery (`systemctl show -p Id -p ActiveState`) and `spm-postgres`
-  user-bus query under `NoNewPrivileges=yes`.
+  cgroup2 `app.slice/spm-postgres.service/cgroup.events` (`populated 1` → `active`/`running`,
+  `restarts: 0`, availability-only; no user D-Bus or SELinux change).
 - Exact JSON representation of `cgroupsv2` set elements (`tailscaled_cg`) in
   `nft -j list table inet egress` (N10), plus `p_egress_live.txt` line count and size.
 - Fresh-boot kernel error counts under the anchored NS1/NS2/NS3 regexes (confirm 0 false positives

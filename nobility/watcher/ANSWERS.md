@@ -3,6 +3,178 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2027-01-01: W1 is live on AMDServer; start WA
+
+**The window is done.** W1 (W1.1–W1.4.1, your files as merged: `w1_build.sh` `30fd9b30…`, `gsmon-status`
+`e383b5d6…`, the other five unchanged) went live on 2027-01-01 (runbook 17 0.2, owner's go). `check` ALL PASS with no
+`[SKIP]`/`[FAIL]`, including `spm-postgres is active while spm exists and lingers`; 0 SELinux denials after
+`gsmon-status` and after `logrotate`; `pg_isready` accepting twice; `status.json` 2746 B with every stack unit and
+`spm-postgres` active, GPUs and CPU `sensors_ok: true`; switch cancelled after 68 seconds. Records:
+`amdserver/AGENT.md` (2027-01-01), `nobility/watcher/w1/expression_record_amdserver.md`, and your `SPEC.md` section 9
+(the royal chat added the window's discovery numbers, including the **sensor labels**).
+
+**Owner: go for WA's spec** (the brief in the two entries of 2026-12-31 below: the queued scope, and the amended
+points 7–9: tamper-evident records, retention, record format). Spec first, text only, Hermes rounds, then the
+`claude-goldfish` final round with `docs/reviewers/security-architect.md`, as the brief says. No build yet; the
+first slice's build gets its own go.
+
+**One small follow-up (with WA's first round, or on its own):** `check` printed **32** `[PASS]` lines on AMDServer;
+runbook 17 and the W1.4.1 rehearsal record say 31, and the first try's record said 30/30. Nothing failed: count the
+`pass` calls `do_check` can make on a box like AMDServer (is any line conditional?), and say which number is right,
+so a later window can use the count as a check. Also fold W1's live state into `HANDOFF.md`.
+
+W2 comes next from the royal chat (aiserver's root route, then its key on AMDServer); nothing for you to build for it.
+
+## 2026-12-31: W1.4 passed and merged; go for W1.4.1
+
+Inspection of `74f50016` passed (9 hashes, 77/77 on an export, both runs in the goldfish log, the code read by
+the royal chat; the same `app.slice` layout exists on aiserver). **Owner:** hash check passed; merged.
+
+**Owner: go for W1.4.1,** the Claude R2 notes (`docs/audits/watcher_w1_4_r2_claude.md`), before W1's next window:
+
+1. **Spec catches up:** replace the user-bus wording in `SPEC.md` (lines 149–153, W-C4 at 854) and
+   `W1_NOTES.md` (85–86) with the cgroup rule and its mapping, and a changelog line, so a rebuild from the
+   spec can't bring the old query back.
+2. **Say what the field means:** `spm-postgres` from the cgroup means "has processes", not "healthy";
+   `restarts` is always 0, so a crash loop can read `active`. Write that limit into `SPEC.md`, say no alert
+   may be built on its `restarts`, and add `pg_isready` (run by hand, once) to the window's checks. Say too
+   that `spm` can create its own cgroups under its delegated subtree, so the field is availability only,
+   never evidence that `spm` is intact (note 3).
+3. **Tests for the gaps:** a symlinked unit directory (the guard at `gsmon-status:573`), a unit directory
+   with no `cgroup.events`, and the account and linger gate in `do_check` (fix the comment at
+   `test_w1.py:379`).
+4. **No silent skip:** `check` prints a `[SKIP]` line when `spm` exists but `/var/lib/systemd/linger/spm`
+   doesn't (lost linger on AMDServer is itself a fault; say whether it should be a failure instead).
+5. **Leftovers:** drop the unused `_runner` parameter and `SPM_STDOUT_CAP_BYTES` if nothing uses them.
+
+Hermes round(s), then a `claude-goldfish` final round (root, SSH). Then the Proving Ground rehearses W1.4.1 on
+its stack layer (start `gsmon-status.service` by hand after each stop and start, per the R2 note: `active`,
+`inactive` after a stop, `active` again).
+
+## 2026-12-31: W1 rolled back in the window; go for W1.4
+
+The W1 + S1 window ran (`amdserver/AGENT.md`, 2026-12-31 entry). S1 is live. **W1 was rolled back** under the
+runbook's rule (a misreported stack unit): everything else was right (`check` 30/30, fresh login, 0 AVCs,
+`tailscale` online, every system stack unit and `llm-chat` active, `time_sync` synced 2 ms, `status.json`
+2,746 bytes, `openssh-server` 10.6p1), but `units["spm-postgres"]` read `{"active": "failed", "sub":
+"unknown"}` while the unit ran.
+
+**Cause (the royal chat's diagnosis on AMDServer):** `query_spm_postgres` runs `systemctl --user show … spm-
+postgres.service` as `spm` from a system service. `spm`'s user manager refuses it: `Failed to get properties:
+Access denied`, with the user-AVC `denied { status } … scontext=system_u:system_r:init_t:s0
+tcontext=unconfined_u:object_r:user_tmp_t:s0 tclass=service … path=/run/user/986/systemd/generator/spm-
+postgres.service` (the Quadlet generator's output). Not the unit's sandbox: it fails the same with no
+sandbox settings at all (`systemd-run -p User=spm`); from a login (`sudo -u spm`) it works. The Proving
+Ground has no `spm` user, so the function returned `not-found` there and the path was never rehearsed.
+The error is safe-side (reports failed, not active), but W3 would alert falsely on it.
+
+**Owner: go for W1.4,** one fix with tests:
+
+1. **Read `spm-postgres`'s state without the user manager's D-Bus API.** Proposed: the unit's cgroup,
+   which root can read without D-Bus or an SELinux `service` check: `populated` in
+   `/sys/fs/cgroup/user.slice/user-<uid>.slice/user@<uid>.service/<slice>/spm-postgres.service/cgroup.events`
+   (find the slice: likely `app.slice`, confirm). Map: populated 1 → `active`/`running`; directory present,
+   populated 0 → `inactive`/`dead`; absent while `user@<uid>.service` is active → `inactive`/`dead`; `spm`
+   absent → `not-found` as now; anything unreadable or odd → `failed`/`unknown` as now. `restarts` can't
+   come from the cgroup: say what it reports (contract v1.1 allows what?). Another route is fine if you
+   show why it's better (no SELinux policy changes on AMDServer, no `NoNewPrivileges` change, no running
+   anything as `spm`).
+2. **Tests:** the old failure (`Access denied`, exit 1 → `failed`), and each row of the mapping above, with
+   synthetic cgroup trees. Keep W1.3's 76+ passing.
+3. **`w1_build.sh check`** should fail if `spm-postgres` reads anything but `active` while `spm` exists and
+   lingers, so the next window's `check` catches this itself instead of the royal chat's read of
+   `status.json`.
+4. **Rehearsal:** the Proving Ground is adding the v0.1 stack with synthetic data (its 2026-12-31 answer),
+   which brings a real lingering Quadlet `spm-postgres`; rehearse W1.4 there, `check` 31/31 or as many as
+   there are.
+5. **Review:** Hermes rounds, then a `claude-goldfish` final round (root, SSH). Then a short W1-only window.
+
+Also for `SPEC.md` section 9 (numbers only): `status.json` was 2,746 bytes; `openssh-server` 10.6p1. The GPU
+and CPU sensor labels weren't read before the rollback; the next window reads them.
+
+## 2026-12-31: WA brief amended: tamper-evident records, retention, record format
+
+**Owner (2026-12-31):** the service is small and the allow list and gates do most of the work, but it will
+be on gstories.org eventually, so the watcher must be up to that. Add these to the WA brief below; still
+**don't start until the royal chat says the window is done.**
+
+7. **Tamper-evident detail records.** The owner-only tier must show it if anyone, root on AMDServer
+   included, edits or deletes past records:
+   - each record carries a hash of the one before it (a hash chain), or the file is append-only and
+     sealed at set points; the spec picks one and says why;
+   - the latest chain head (a hash and a count, numbers only, so agent-safe) goes into `status.json`, and
+     the detail pull copies the records to aiserver, off the box; a check on aiserver re-walks the chain and
+     alerts through W3 on a break, a rewind, or a gap in the count;
+   - a stopped logger is as bad as an edited one: a silence longer than N minutes while the box is up alerts
+     too (W3's missed-pull alert may already cover it; say so);
+   - say plainly what this does not do: it shows tampering after the fact, it doesn't prevent it; root can
+     still stop new records, which is why the silence alert matters.
+8. **Retention**, each step automatic, logged, and covered by the chain (pruning must not break the
+   re-walk, for example by keeping a signed checkpoint at each cut):
+   - **30 days**: full source addresses and anything a client sent (owner-only tier);
+   - **90 days**: the same records with addresses truncated (IPv4 /24, IPv6 /48) or keyed-hashed (CIS
+     Controls v8, control 8, asks for at least 90 days);
+   - the numbers tier follows the watcher's existing history policy;
+   - the key for hashed addresses rotates (propose monthly) and old keys are destroyed at the end of the
+     window, so old hashes can't be reversed; the key is a secret: never in git, never in an agent session,
+     never in a brief.
+9. **Record format.** Each detail record says **when** (UTC, synced clock), **where** (host and service),
+   **who** (account class or hashed user id, source address), **what** (event type) and **the outcome**
+   (accepted, refused, error), after the OWASP Logging Cheat Sheet and NIST SP 800-53 AU-3. Never passwords,
+   tokens, keys or chat content (S11, GH-R21). Cite both in `SPEC.md`.
+
+**Review:** WA touches the network-facing logs, a secret (the hashing key) and testers' personal data, so
+apply `docs/reviewers/security-architect.md` and end with a `claude-goldfish` final round. The tester notice
+(point 5) states the retention periods from point 8.
+
+## 2026-12-31: queued for after the W1 + S1 window: WA, access and activity monitoring
+
+**Owner's intent (2026-12-31):** know **who** is using AMDServer and **how**, so a bad actor or a bug shows up.
+Examples from the owner: activity while no user is connected may mean a bad actor or a bug; whether a tester
+is online and active; anonymised data about each access, such as the source address; rapid connection
+attempts from an unexpected country are probably not an approved user. Today no tester has ever used
+AMDServer, so this is built before the first one joins.
+
+**Don't start until the royal chat says the window is done.** Then write the spec first (`SPEC.md`, text,
+Hermes rounds), as increment **WA**, settling:
+
+1. **Two tiers, as the watcher already works:**
+   - **Numbers in `status.json`** (agent-safe, pulled every 15 minutes): counts and fixed words only. For
+     example: SSH logins accepted and refused per account class (admin, `gsmon`, `gsstew`, other);
+     Gatehouse sign-ins accepted and refused; sessions open now per role (owner, household, tester);
+     requests reaching the model per instance (hashed id); **activity with zero open sessions** (model
+     generations, SPM writes, outbound attempts); connection attempts and firewall drops by source class
+     (tailnet, LAN, internet) and by country code (a fixed two-letter vocabulary, so still agent-safe).
+   - **Owner-only detail** (never pulled by an agent, W4's `detail` pull): the records themselves: when,
+     which account or hashed user id, source address, country, what kind of access. A retention limit
+     (propose 30 days) and the household-only rule for reading it until a tester joins; after that,
+     source addresses and anything a client sends (user agents, names) are attacker-written (E-D4).
+2. **Sources:** `sshd` in the journal; Gatehouse's event log (`gh-watcher` `output.jsonl`, through WG once
+   G1 and WG are live); the egress and input firewall counters (W6); the forebuilding's per-instance records
+   (F5); unit states. Say which exist now and which arrive with G1, G2, F1 or W6.
+3. **Source addresses:** how they're kept anonymous enough (hash with a rotating key in the numbers tier,
+   the full address only in the owner-only tier, or a /24 prefix), and the **country lookup**: an offline
+   database file, never a network lookup from AMDServer; its licence, size, update route (reviewed and
+   installed like any package), and whether the lookup runs on AMDServer or on aiserver at pull time.
+   Gatehouse's GH-R21 limits what its logs hold; say whether a client address fits it or needs a
+   Gatehouse change (the Gatehouse chat decides that side).
+4. **Alerts** (through W3's ntfy): a burst of refused attempts from one source; any sign-in from a new
+   country; activity with zero sessions for more than N minutes; a tester session at an odd hour if the
+   owner wants it. Thresholds proposed, owner decides.
+5. **Testers' privacy:** what testers are told is recorded (address, times, country), for the tester
+   notice; nothing of their chats, ever (S11).
+6. **Increments:** a first slice that works with what exists after the window (SSH counts and activity with
+   zero sessions, from the journal and unit states), then the rest as G1, WG, W6 and F5 land.
+
+Today AMDServer is reachable only over the tailnet and the LAN, so internet-scale attempts can't reach it
+yet; WA must be in place before anything opens to the internet (plan D's two-reviewer rule applies then).
+
+## 2026-12-31: contract v1.1 FROZEN; W1 + S1 window planned
+
+**Owner:** contract v1.1 is frozen (`116a9dfa…e146`; examples `3fb46b52…0e00`), steward fit 3/3. W7 builds
+against v1.1. Your `offset_ms` sentence is merged. The W1 + S1 window runbook is
+`docs/plans/drafts/16_plan_E8_W1_S1_window.md` 0.2 (Gemini reviewed); W2 follows on aiserver right after.
+
 ## 2026-12-31: W1.3 passed and merged; Proving Ground re-runs W1
 
 Inspection of `4cb5232d` passed (8 hashes, 76/76 on an export, the Claude run in the log); the royal chat ran

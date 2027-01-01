@@ -315,6 +315,36 @@ Not in B1: the hook broker (it comes with the hook spec, before the first hook);
 - **Escalates to the owner:** every go to build or change; anything that opens a port, a tailnet
   grant, a tunnel or a key; anything touching household members' accounts or data; any change to
   these roles.
+- **Keeps the state of the realm** (`royalty/STATE_OF_THE_REALM.md`) current at the end of each session.
+
+### Before you… (practice, not rule)
+
+A recall list: at each of these moments, run through its lines. Each line comes from a lesson in
+section 6, where the story is. Add a line when a lesson gives a new trigger; the list stays short.
+
+- **…act on anything you remember or were told:** check it on the machine or in the committed record
+  first. Memory and summaries point; they don't prove. (Memory reminds, never authorizes.)
+- **…write a check into a script:** run the check once against the current state, under the script's
+  own shell options. Don't pipe into `grep -q` under `pipefail` (use `grep … >/dev/null`), and don't put
+  `!` in front of a pipeline that can die of SIGPIPE. Look at the real output before writing the pattern.
+- **…write a script that runs as root:** no `sudo` inside it; a glob under `sudo` expands as the
+  caller, so use `sudo sh -c`. Copy files a user controls into a root-only folder and check the copy;
+  bound every read and give tools paths as arguments under `timeout`. Test the rollback path: it's the
+  least-tested code, and `set -e` can stop a script before it reaches it.
+- **…schedule a window:** write the rollback rules first (which failures roll back, without debate);
+  a dead-man switch; checks from a fresh login; output redacted as it arrives; a Proving Ground
+  rehearsal that exercised every check (a "not-found" or skipped path is unrehearsed).
+- **…probe a castle from a login:** the step will run from a service. Probe the way it will run
+  (`systemd-run --collect`), and clean up what you started.
+- **…pass on a build chat's return:** hash the committed files yourself (`git show <rev>:<path> |
+  sha256sum`), re-run the tests on an export, check the tip differs from the reviewed commit only as
+  expected, and match each review's size against the goldfish run log.
+- **…work around a fault:** stop and find the cause first, unless the owner decides otherwise.
+- **…after an OS upgrade or a package swap:** check each hand-installed package (`rpm -q --last`,
+  vendor) and what it manages (engines, caches), pin what matters, record the state.
+- **…write "verified" in a record:** write the value (the digest, the count, the version) next to it.
+- **…ask the owner for a go:** one question, in plain words, with a recommendation; say which way the
+  change goes (what's newer, what it gives up, what it keeps), and what undoes it.
 
 ## 4. Nobility (the noble role)
 
@@ -569,6 +599,48 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
     the last reviewer says so: the owner's hash check of the installed files still holds.
   - **Look at the audit log, not only the unit's journal.** The SELinux denials came from a `passt`
     run outside the unit, which nothing else would have shown.
+- **Fourth batch (12-31, the W1 + S1 window):**
+  - **A rehearsal tests only what the guest holds.** W1's `spm-postgres` query returned
+    "not-found" in the Proving Ground (no `spm` user) and failed on AMDServer. For each check, ask
+    what it reads in the guest; a "not-found" or skipped path is unrehearsed. Give the guest the
+    accounts and units the step touches (the stack cell, owner 12-31).
+  - **Check from the caller's context.** A query that works from a login (`sudo -u`) can be refused
+    from a system service (SELinux on `spm`'s user manager). Probe with `systemd-run`, as the step
+    will run, and use `--collect` so failed probes leave no units behind.
+  - **Write the rollback rules before the window.** The runbook named which failures roll back; W1
+    was rolled back in 90 seconds with no debate, and the dead-man switch stood behind it.
+  - **`sudo cmd /root/dir/*` expands the glob as the caller.** In a root-only folder it matches
+    nothing. Use `sudo sh -c '…'`, and count the lines of output.
+  - **Check every source is reachable without credentials before the brief.** The owner's SPM repos
+    on GitHub are private; their origin is aiserver's own repos. Read them by commit id with
+    `git archive`: the id pins the content wherever it's read. Set `GIT_ASKPASS=/bin/false` so a
+    failed fetch can't open a login prompt.
+  - **Redact as output arrives.** Pipe window output through `sed` to replace the LAN address before
+    it reaches the transcript or a record.
+- **Fifth batch (12-31 to 01-01, aiserver's Lemonade fix and SPM's live tests):**
+  - **Diagnose before working around.** A temporary llama-server got the first live run going; the
+    owner stopped a script to make it permanent and asked why Lemonade failed. The answer was three
+    faults a workaround would have hidden: the OS upgrade swapped our package for an older one, OpenSSL
+    moved to 4, and the old package replaced an engine.
+  - **An OS upgrade can replace what was installed by hand.** Fedora 45 shipped its own, older
+    `lemonade-server` under the same name, and dnf took it. The old version then rewrote user state
+    (a config in the wrong folder, the FLM engine). After an OS upgrade, check `rpm -q --last` and the
+    vendor of each hand-installed package, pin the ones that matter, and check what they manage
+    (`lemonade backends`), not only the package.
+  - **`set -o pipefail` and `grep -q` don't mix.** `grep -q` exits at the first match; the writer
+    dies of SIGPIPE (141); pipefail fails the pipeline. A check reported `[FAIL]` on a good state,
+    and under `!` the same pattern passes a bad one. Use `grep … >/dev/null`. Three review rounds
+    and the royal chat missed it: run a script's checks once against the current state, under the
+    script's own shell options, before it goes to the owner.
+  - **Look at the real output before writing a check on it.** The user step expected `user.<name>`
+    model ids; 2026.48.3 lists bare names. One probe of the API would have shown it.
+  - **Root reading a user's file: copy it into a root-only folder, then check the copy.** Bound the
+    read, and pass the path to the tool as an argument (`timeout 60 head -c N -- "$f"`), not as a
+    redirect, so the timeout also covers the `open`.
+  - **Record the digest, not just "verified".** The playbook said the RPM was "sha256-verified" on
+    12-01 but kept no digest, so the check had to be redone from GitHub. Write the value down.
+  - **A skip is a finding until explained.** The embeddings test skipped instead of failing; tracing
+    it found the replaced FLM engine.
 
 #### Working with the owner
 - Plain language first; one question where the answer changes what happens, with a recommendation.
@@ -583,6 +655,11 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
 - *(12-30)* Visibility before progress: agents can't read aiserver's journal or audit log, so the
   owner made a numbers-only log status (W8a) a gate before any rehearsal, and chose to expand an existing
   cell (the watcher) rather than start a new one.
+- *(12-31)* Build for where the service is going: it will be on gstories.org, so the watcher is held
+  to the logging standards now (OWASP, NIST AU, CIS 8), while the box is still household-only.
+- *(01-01)* Say which way a change goes before running it. The fix was "restore upstream", but
+  version numbers made Fedora's older 11.5.2 look like an update; the owner paused to ask "roll back, or
+  is the update useful?". Say what is newer, what the change gives up, and what it keeps.
 
 ## 7. Open questions for the owner
 
