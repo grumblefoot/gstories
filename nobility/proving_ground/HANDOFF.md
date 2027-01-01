@@ -162,6 +162,28 @@ Updated whenever a passed step is added to the `castle` snapshot (synthetic data
 
 ## Builder's status
 
+### 2027-01-01 — W2 Run 1 (reproduce SELinux failure in throwaway guest): REPRODUCED as expected
+
+- **Guest & snapshot:** throwaway guest from `castle` (`proving-ground reset --castle` before and after; **did not** `save-castle`), synthetic `AMDSERVER_IP=192.0.2.20`, throwaway ed25519 host key, stand-in `osmon` account, SELinux `Enforcing`.
+- **W2 files copied from `main` and hash-verified inside guest (8/8 `OK`):**
+  - `gs-watch-liveness`: `3559a1c7953a714eb0f84f8919122843c2b7c23a3ca8aac44d0cfe790d436718`
+  - `gs-watch-liveness.service`: `05eb300127b2589d047bd74ca4cb72ed2fc668b5e958d9e51c9626a6779d35f1`
+  - `gs-watch-liveness.timer`: `22d0088f409bb718a81199c6c9894d0c059b8053e74ce06c8982a0d181643a7e`
+  - `gs-watch-pull`: `971a3d421c4408677cfbffa0e08ab7ec66a79f9c0b837904df7ee7f316ee50be`
+  - `gs-watch-pull.service`: `02e04195cbb98556f8f5f1af689ae87484abceb77f1cd8f280d69e1215de92ba`
+  - `gs-watch-pull.timer`: `e41f929c285f41e23f83ea11e19d8d17826f88c583cd9d7311aae4469f7c453a`
+  - `schema.py`: `014a65107ade799489789f4324ee5fece2227d9962e6901e725b258a15262135`
+  - `w2_install.sh`: `8bb8eeb3059ac6f3775e53407ba49b38f177fd7a13315637119eccf37ed25195`
+- **Results:**
+  - `apply`: exit 0; `/usr/local/lib/gs-watch/{gs-watch-pull,gs-watch-liveness,schema.py}` labelled `lib_t`.
+  - `check`: exit 1 — reproduced exact aiserver failure: `ALERT: ssh_failed reason=spawn_error`, `FAIL: gs-watch-pull.service failed systemd journal check`.
+  - Guest AVC (`ausearch --input-logs -m avc -ts 21:15:07`): 1 AVC (`avc: denied { execute } comm="gs-watch-pull" name="ssh" scontext=system_u:system_r:init_t:s0 tcontext=system_u:object_r:ssh_exec_t:s0 tclass=file permissive=0`).
+  - `rollback`: exit 0; `gs-watch-pull.timer=inactive`, `gs-watch-liveness.timer=inactive`.
+- **W8a host status (before / after):**
+  - Before (`2027-01-01T21:14:14Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+  - After (`2027-01-01T21:15:14Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+- **Standing by for W2.1 (Run 2).**
+
 ### 2027-01-01 — Castle updated with W1.4.1: PASS (32 `[PASS]`, 0 `[FAIL]`, 0 `[SKIP]`, 0 AVCs, saved)
 
 - **Starting snapshot:** `castle` (`proving-ground reset --castle`, stack v0.1 + S1, no W1).
