@@ -150,9 +150,34 @@ Updated whenever a passed step is added to the `castle` snapshot (synthetic data
 - **Steward S1 (installed & checked PASS — 2026-12-31; matches AMDServer live):**
   - `amdserver/e8/s1_gs_update_deploy.sh`: `e195befb427ed143b38c4ac1ca8c8932a03cd24d97edbea4d96cb7dab1a989de`
   - `amdserver/e8/h1/gs-update`: `72187d3e1571259bf205c5f63b9c9b34db6f8d252e9e81d0f4e0397b209df7f2`
-- **Watcher W1:** not installed in `castle` (rolled back on AMDServer; `castle` is ready for W1.4 rehearsal against the live `spm-postgres` Quadlet user unit).
+- **Watcher W1.4.1 (installed & checked 32/32 PASS, `cancel` OK, 0 AVCs — 2027-01-01; matches AMDServer live):**
+  - `nobility/watcher/w1/w1_build.sh`: `30fd9b30e9b0a85ccddcef38ac2a63aa13941b5b8b53517f3f9ccc81e1b0f7b9`
+  - `nobility/watcher/w1/gsmon-status`: `e383b5d630e34732cf0eb9375647214b0559b03664cfa26186ce4ee73c456338`
+  - `nobility/watcher/w1/gsmon-dump`: `1336fc699bb4ef4a715f71255fc5a7c04b33e020487b622d7a0419510a1b0978`
+  - `nobility/watcher/w1/gsmon-status.service`: `32d31455bea6e5fe3e0b0b7b3d727795125cc22a6af04e968e13173d72c32339`
+  - `nobility/watcher/w1/gsmon-status.timer`: `bdde469d4d7be8a4ce97a8d4abe65235defe08db3630b7861f709636f2889e79`
+  - `nobility/watcher/w1/50-gs-caps.conf`: `99390e7f5666862e897845f789e2b95b85d87ec6a32b4b26430297a494790e82`
+  - `nobility/watcher/w1/gs-app-logs.logrotate`: `11676f5d0790f1c9acb49c0e722db85e15fa6e84f28bbecf254c58bfca1779a2`
+- **Summary:** `castle` now holds **stack v0.1 (synthetic) + S1 + W1.4.1**.
 
 ## Builder's status
+
+### 2027-01-01 — Castle updated with W1.4.1: PASS (32 `[PASS]`, 0 `[FAIL]`, 0 `[SKIP]`, 0 AVCs, saved)
+
+- **Starting snapshot:** `castle` (`proving-ground reset --castle`, stack v0.1 + S1, no W1).
+- **W1.4.1 files copied from `main` and hash-verified inside guest:** 7/7 `OK` (`w1_build.sh` `30fd9b30…`, `gsmon-status` `e383b5d6…`, plus the 5 unchanged W1 files).
+- **Fence proof on start:** `100.100.100.100/53: blocked (host reachable)` and `lan-gateway/80: blocked (host reachable)` → `internet ok`.
+- **`apply`, `check`, `gsmon-status`, `pg_isready`, `cancel` (`AISERVER_IP=192.0.2.10`, SELinux `Enforcing`):**
+  - `apply`: exit 0 (`sshd -t passed`, dead-man switch armed).
+  - `check`: exit 0 (`CHECK: ALL PASS`), machine-counted **`PASS=32 FAIL=0 SKIP=0`** (matches AMDServer's 32; the 2026-12-31 record's "31" was an off-by-one manual count on the same 32 lines). `status.json` 2527 B, `[PASS] spm-postgres is active while spm exists and lingers`.
+  - `systemctl start gsmon-status.service`: `spm-postgres: {'active': 'active', 'sub': 'running', 'restarts': 0}`, `time_sync: {'synced': True, 'offset_ms': 464}`.
+  - `pg_isready` (as `spm` from `/var/lib/spm`): `/var/run/postgresql:5432 - accepting connections` (exit 0).
+  - `cancel`: exit 0 (`CHECK: ALL PASS`, `dead-man's switch cancelled; W1.1 kept`); `w1-deadman.timer=inactive`, `w1-deadman.service=inactive`, `ExecMainStartTimestampMonotonic=0` (never ran).
+  - Guest SELinux AVCs (`ausearch --input-logs -m avc -ts 19:47:50`): `<no matches>` (**0 AVCs**).
+- **`castle` saved & W8a host status (before / after):**
+  - `proving-ground save-castle` succeeded (`clean` untouched; `status`: `ready: yes`, `castle: yes`, `state: inactive`, `fence: unverified`). **Castle contents** updated to **stack v0.1 (synthetic) + S1 + W1.4.1**.
+  - W8a Before (`2027-01-01T19:47:00Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+  - W8a After (`2027-01-01T19:48:01Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
 
 ### 2026-12-31 — W1.4.1 rehearsal on `castle` (Stack v0.1 + S1): PASS (31/31 check, 3 `spm-postgres` states, `pg_isready` x2, `cancel` + `rollback`, 0 AVCs)
 
