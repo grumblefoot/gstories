@@ -9,6 +9,59 @@ For each return, give:
 - the review reports (in the SPM repo, or under `docs/audits/` here, named `spm_<topic>_r<N>_<hermes|claude>.md`);
 - anything left uncommitted (there should be nothing).
 
+## 2026-12-31: aiserver Lemonade 11.5.2 diagnosis (read-only; no changes made)
+
+Read-only investigation only: nothing modified in `~/.config/lemonade/`, `~/.cache/lemonade/`, RPMs, or playbooks; `lemond.service` remained `inactive` throughout; no chat model loaded while `gufo-flash` ran; `~/.config/lemonade/lemond.conf` was not opened (confirmed: **does not exist**).
+
+### Symptom 1: Lemonade 11.5.2 does not see registered user models
+
+- **Root cause:** On **2026-12-29 18:39:42 PST** (during the Fedora 45 transition), Fedora's official repository package `lemonade-server-11.5.2-1.fc45.x86_64` (built 2026-08-10 by Fedora Project) replaced the upstream GitHub RPM `v2026.48.3` (installed 2026-12-01 from `~/Downloads/lemonade-2026.48.3/lemonade-server-2026.48.3-fc44.x86_64.rpm`).
+  - Lemonade 11.5.2 predates the 11.9+ XDG config migration (`~/.cache/lemonade/` → `~/.config/lemonade/`), so it reads `config.json`, `user_models.json`, and `recipe_options.json` from **`~/.cache/lemonade/`**, completely ignoring `~/.config/lemonade/`.
+  - All 5 registered user models (`user_models.json`), `recipe_options.json`, and the hardened `config.json` (`host: 127.0.0.1`, `global_timeout: 900`, `llamacpp.prefer_system: false`) still live intact in `~/.config/lemonade/`.
+  - When 11.5.2 started on 2026-12-31 11:04:55, it wrote a fresh default `~/.cache/lemonade/config.json` (`host: localhost`, `global_timeout: 600`, `llamacpp.prefer_system: true`, `no_broadcast: false`) and saw no `~/.cache/lemonade/user_models.json`.
+- **Evidence:**
+  - `rpm -qi lemonade-server`: `Version: 11.5.2`, `Release: 1.fc45`, `Install Date: Tue 29 Dec 2026 06:39:42 PM PST`, `Vendor: Fedora Project`, `Build Date: Mon 10 Aug 2026`.
+  - `lemond --help`: `cache_dir DIR [/home/osmon/.cache/lemonade] Lemonade cache directory containing config.json and model data`.
+  - `journalctl --user -u lemond` (`2026-12-31 11:04:55`):
+    - `Version: 11.5.2` / `Cache dir: /home/osmon/.cache/lemonade` / `Host: localhost`
+    - `Web app directory not found at: /usr/bin/resources/web-app` (Fedora RPM installs `/usr/bin/lemond` without the WebUI)
+    - `[Server] [Net Broadcast] Broadcasting on 2 RFC1918 interface(s)` (ignoring `~/.config/lemonade/config.json`)
+    - `Cache built: 191 total, 18 downloaded` (zero `user.*` models)
+  - `~/.config/lemonade/user_models.json` (2,237 bytes, 5 entries including `Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF`) exists; `~/.cache/lemonade/user_models.json` does not exist.
+  - Upstream RPM `~/Downloads/lemonade-2026.48.3/lemonade-server-2026.48.3-fc44.x86_64.rpm` is still present locally, and its RPM `Requires:` (`libwebsockets.so.21`, `libcurl.so.4`, `openssl or libopenssl3`) are all satisfied on Fedora 45 (`libwebsockets-4.5.8-1.fc45.x86_64` provides `libwebsockets.so.21`).
+- **Proposed fix (recommended — restore upstream v2026.48.3 & pin against Fedora repo):**
+  1. Ensure `lemond` is stopped (`systemctl --user stop lemond`).
+  2. Back up and remove the 11.5.2-generated `~/.cache/lemonade/config.json` (keeping `~/.config/lemonade/*` untouched).
+  3. As root (via `/root/run/` flow): install `~/Downloads/lemonade-2026.48.3/lemonade-server-2026.48.3-fc44.x86_64.rpm` (`dnf install` upgrades `11.5.2` → `2026.48.3`), and exclude `lemonade-server` from Fedora's repos (`excludepkgs=lemonade-server` in `/etc/dnf/dnf.conf` or `dnf versionlock add lemonade-server`) so future `dnf distro-sync` / upgrades never downgrade it back to Fedora's 11.5.2.
+  4. `systemctl --user daemon-reload && systemctl --user start lemond` (with no chat model loaded while `gufo-flash` runs); verify `GET /api/v1/health` reports `2026.48.3` and `GET /api/v1/models` lists all 5 `user.*` models.
+- **Undo:** `sudo dnf remove lemonade-server && sudo dnf install --disableexcludes=all lemonade-server` (restores Fedora `11.5.2-1.fc45`), remove `excludepkgs`/versionlock, and restore `~/.cache/lemonade/config.json` if needed.
+
+### Symptom 2: Cached `llama-server` fails (`libssl.so.3: cannot open shared object file`)
+
+- **Root cause:** Fedora 45 upgraded OpenSSL to **4.0.4** (`openssl-libs-4.0.4-1.fc45.x86_64`), which provides `libssl.so.4` / `libcrypto.so.4` only. Cached Lemonade backends built for Fedora 44 / OpenSSL 3 link dynamically against `libssl.so.3` and `libcrypto.so.3`.
+- **Evidence:**
+  - `rpm -qa 'openssl*'`: `openssl-libs-4.0.4-1.fc45.x86_64` (no OpenSSL 3 compat package installed).
+  - `ldd ~/.cache/lemonade/bin/llamacpp/vulkan/llama-server` (`version.txt`: `b12233`, built Nov 9 2026): `libssl.so.3 => not found`, `libcrypto.so.3 => not found`.
+  - **Bonus finding (same cause):** `ldd ~/.cache/lemonade/bin/kokoro/cpu/koko` (`version.txt`: `b21`): `libssl.so.3 => not found`, `libcrypto.so.3 => not found`.
+  - `dnf list --cacheonly 'openssl3*'`: Fedora 45's official `updates` repo ships **`openssl3-libs-1:3.5.9-1.fc45.x86_64`** (installs side-by-side with `openssl-libs-4.0.4`).
+  - System `/usr/bin/llama-server` (`llama-cpp-b9840-2.fc45.x86_64`) is ROCm-only and older than cached Vulkan `b12233` (and does not fix `kokoro:cpu`), so `prefer_system: true` is not recommended as the primary fix.
+- **Proposed fix (recommended):**
+  - As root (`/root/run/` flow): `dnf install openssl3-libs.x86_64`.
+  - Verify `ldd ~/.cache/lemonade/bin/llamacpp/vulkan/llama-server | grep "not found"` and `ldd ~/.cache/lemonade/bin/kokoro/cpu/koko | grep "not found"` both return empty. Fixes both `llamacpp:vulkan` (b12233) and `kokoro:cpu` (b21) without touching cached binaries.
+- **Undo:** `sudo dnf remove openssl3-libs.x86_64`.
+
+### Playbook notes (`~/Desktop/Playbooks/lemonade_playbook.md`) that no longer hold
+
+1. **Fedora 45 OpenSSL 4 prerequisite (§1/§3):** needs `openssl3-libs` installed on Fedora 45 for Lemonade's cached OpenSSL-3 backends (`llamacpp:vulkan`, `kokoro:cpu`).
+2. **Fedora repo `lemonade-server` collision (§8):** Fedora 45 ships its own `lemonade-server` (`11.5.2-1.fc45`), which can silently replace the upstream GitHub RPM (`v2026.48.3`) during OS upgrades / `dnf distro-sync` unless excluded/versionlocked.
+3. **FLM version drift (§1):** playbook lists `FLM v1.0.13`, while `~/.cache/lemonade/bin/flm/npu/version.txt` currently reads `v0.9.46` (still works for `embed-gemma-300m-FLM`, with a harmless `libcurl.so.4: no version information available` warning).
+4. **Hermes/Gufo versions (§9):** still lists Hermes `v0.23.5` and Gufo `0.38.1` (top-level `PLAYBOOK.md` already has Hermes `v1.1.2` and Gufo `0.45.0`).
+5. **`lemond.conf` (§3):** confirmed absent (`~/.config/lemonade/lemond.conf` does not exist; consistent with "No key is set"). Note that Fedora's 11.5.2 unit reads `conf.d/*.conf` rather than `lemond.conf`, which restores automatically once v2026.48.3 is reinstalled.
+
+### Uncommitted state
+
+- Nothing uncommitted in `SovereignPersistanceMesh` or `gstories-worktrees/spm_cell`. Ready for owner's go on the two fixes (and playbook update by the royal chat) before the second live run.
+
 ## 2026-12-31: `_live_stack` harness fix on `feat/e2e-live-backend` (ready for second pause)
 
 - **SPM repo & branch:** `~/Desktop/Experiments/SillyTavern/SovereignPersistanceMesh`, branch `feat/e2e-live-backend`
