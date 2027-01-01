@@ -333,7 +333,12 @@ section 6, where the story is. Add a line when a lesson gives a new trigger; the
   least-tested code, and `set -e` can stop a script before it reaches it.
 - **…schedule a window:** write the rollback rules first (which failures roll back, without debate);
   a dead-man switch; checks from a fresh login; output redacted as it arrives; a Proving Ground
-  rehearsal that exercised every check (a "not-found" or skipped path is unrehearsed).
+  rehearsal that exercised every check (a "not-found" or skipped path is unrehearsed), for every root
+  install on any machine; the expected check count, counted by machine.
+- **…install something a unit runs:** put it in a `bin_t` folder (`/usr/local/sbin`, `/usr/local/bin`;
+  `matchpathcon` says), and have the check confirm the running unit isn't in `init_t`.
+- **…write an answers entry:** it carries the owner's go only in the owner's words, or says that
+  relaying it is the go.
 - **…probe a castle from a login:** the step will run from a service. Probe the way it will run
   (`systemd-run --collect`), and clean up what you started.
 - **…pass on a build chat's return:** hash the committed files yourself (`git show <rev>:<path> |
@@ -449,7 +454,7 @@ review, not only the latest diff, to catch drift that piles up across small chan
 Each later generation adds a row, and lists its adaptations below its own heading, each marked
 proposed, accepted (with the owner's date) or rejected (with the reason).
 
-### Generation 1's adaptations (2026-12-20 to 2026-12-29)
+### Generation 1's adaptations (2026-12-20 to 2027-01-01)
 
 Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; marked *(12-29)*.
 
@@ -641,6 +646,28 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
     12-01 but kept no digest, so the check had to be redone from GitHub. Write the value down.
   - **A skip is a finding until explained.** The embeddings test skipped instead of failing; tracing
     it found the replaced FLM engine.
+- **Sixth batch (01-01, the W1 window and W2's first try):**
+  - **Rehearse every root install, on any machine.** The owner's decision of 12-30 listed W2 among the
+    steps to rehearse first; the rule as written in `AGENTS.md` said "installs on AMDServer", and W2
+    installs on aiserver, so it went unrehearsed and failed its first `check`. Write a rule as wide as
+    the decision, and when a step falls just outside a rule's words, ask whether it falls outside the
+    rule's reason. (Rule widened, owner 2027-01-01.)
+  - **A program's folder sets its SELinux domain.** W2's programs sat in `/usr/local/lib/` (`lib_t`),
+    so systemd ran both services in `init_t`, its own domain, which may not execute `ssh`. W1's in
+    `/usr/local/sbin` (`bin_t`) ran as `unconfined_service_t`. Put what a unit runs in a `bin_t` folder
+    (`matchpathcon <path>`), and check the running domain, not only that the unit ran: W2's liveness
+    unit "executed cleanly" in `init_t`.
+  - **Tests that fake the outside can't see the host.** All 78 watcher tests passed, with `ssh` faked;
+    only a real Fedora with SELinux enforcing shows a label. Say what the tests fake, and let the
+    rehearsal cover exactly that.
+  - **Roll back, then diagnose, in one paste.** The `check` failed; the owner ran one root command that
+    read the unit journal, the audit log and the labels, then ran the rollback. The cause was in the
+    audit log (`denied { execute } … init_t … ssh_exec_t`); no second trip to the console.
+  - **Count by machine, not by hand.** W1's `check` printed 32 `[PASS]` lines; records said 31 and 30,
+    from counting by eye. Count with `grep -c '^\[PASS\]'` and write the number into the runbook.
+  - **Write only the go that was given.** The royal chat wrote "Owner: go" into two answers entries
+    before the owner had said it, and corrected them. An entry carries the owner's go only in the owner's
+    words, or says plainly that relaying it is the go.
 
 #### Working with the owner
 - Plain language first; one question where the answer changes what happens, with a recommendation.

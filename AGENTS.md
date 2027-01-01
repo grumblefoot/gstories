@@ -90,10 +90,11 @@
   5. **Owner.** The owner checks the hashes against the reviewer's or Royalty's own output, never the
      build chat's summary. The owner then gives the go to merge or deploy. Royalty merges into `main`
      and deploys AMDServer steps in the owner's window.
-  6. **Proving Ground first (owner, 2026-12-30):** any step that installs on AMDServer (or rebuilds
-     it) is first rehearsed in the Proving Ground VM (`nobility/proving_ground/`), and the rehearsal
-     must pass before Royalty schedules the Titan window. A failed rehearsal goes back to the build
-     chat as a finding.
+  6. **Proving Ground first (owner, 2026-12-30; widened 2027-01-01):** any step that installs on
+     AMDServer (or rebuilds it), and any step that installs as root on aiserver, is first rehearsed in
+     the Proving Ground VM (`nobility/proving_ground/`), and the rehearsal must pass before Royalty
+     schedules the window (the Titan window, or the root route on aiserver). A failed rehearsal goes
+     back to the build chat as a finding.
 
   A goldfish's LGTM never authorizes a build, merge or deploy; only the owner does. Briefs never carry
   secrets or attacker-written text (E-D4). Before anything opens to the internet, plan D's second
