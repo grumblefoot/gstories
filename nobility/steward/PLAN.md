@@ -59,11 +59,12 @@ ready to arm (`SPEC.md` ST-R3):
     (`root:root 0644`, Contract §2.2 JSON schema) BEFORE `needs-restarting`.
   - Run offline `dnf -C --repo=fedora --repo=updates needs-restarting` and `... -s` (logging raw
     `rc` to journal), PLUS scan `/proc/<pid>/maps` across active stack unit cgroups (`stfront`,
-    `sillytavern`, `spm-proxy`, `spm-engine`, the `llm-chat@*` instance in
-    `{"active", "activating", "reloading", "deactivating"}` — ranking `active` first, then
-    lexicographically — or else the single enabled `llm-chat@*` instance per Contract §1.3/§2.3,
-    and `llm-embed`) for `(deleted)` files under `/usr/` (taking PIDs strictly from `cgroup.procs`,
-    enforcing per-file byte and total wall-clock caps per N3, adding affected stack unit count to
+    `sillytavern`, `spm-proxy`, `spm-engine`, `llm-embed`, `forebuilding`, and the `llm-chat@*`
+    instance in `{"active", "activating", "reloading", "deactivating"}` — ranking `active` first,
+    then lexicographically — or else the single enabled `llm-chat@*` symlink in
+    `/etc/systemd/system/multi-user.target.wants/` per Contract v1.1 §1.3/§2.3 and W1.2) for
+    `(deleted)` files under `/usr/` (taking PIDs strictly from `cgroup.procs`, enforcing per-file
+    byte and total wall-clock caps per N3, adding affected stack unit count to
     `services_waiting_count`, and computing `reboot_or_restart_waiting`).
   - Atomically write `/var/lib/gs-update/last-run.json` (`root:root 0644`, Contract §2.3 schema,
     skipping `REFUSED_ARGS`, `REFUSED_LOCKED`, `REFUSED_UNREVIEWED`, and `download` mode), THEN
@@ -78,10 +79,11 @@ ready to arm (`SPEC.md` ST-R3):
 
 ### Interim owner-only mark clearing (until Watcher W4's baseline refresh lands)
 When a real update creates `/var/lib/gs-update/unreviewed` (or leaves `installing`) before W4
-exists, the owner inspects `/var/lib/gs-update/unreviewed` in a Titan window (or, if only
-`installing` exists from an interrupted install, inspects `dnf history info last` and
-`journalctl -t gs-update`), records the reviewed package update in `amdserver/AGENT.md` (and live
-`~/AGENT.md`), and clears by opening `/run/gs-update.lock` **in place** (never replacing it) and
+exists, first confirm no `dnf` or `rpm` process is running. If `/var/lib/gs-update/installing`
+exists (with or without `unreviewed`), inspect `dnf history info last` and `journalctl -t gs-update`
+and finish or undo any interrupted transaction first. Then inspect `/var/lib/gs-update/unreviewed`
+in a Titan window, record the reviewed package update in `amdserver/AGENT.md` (and live
+`~/AGENT.md`), and clear by opening `/run/gs-update.lock` **in place** (never replacing it) and
 refusing if locked (`flock -n`):
 `sudo bash -c 'umask 077; exec 9>>/run/gs-update.lock; chmod 0600 /run/gs-update.lock; flock -n 9 || { echo "update running; nothing cleared"; exit 75; }; rm -f /var/lib/gs-update/unreviewed /var/lib/gs-update/installing /run/gs-update.running'`.
 
@@ -125,7 +127,7 @@ refusing if locked (`flock -n`):
     or a pre-existing `/var/lib/gs-update/installing`.
 
 ### Rollback
-`sudo bash /root/s1_gs_update_deploy.sh rollback`:
+`sudo bash /root/run/w1s1/s1_gs_update_deploy.sh rollback`:
 - **Refuses** if `/etc/sudoers.d/gsstew` exists (never expose unguarded `gs-update` to `gsstew`).
 - Preserves any real `/var/lib/gs-update/unreviewed` or `/var/lib/gs-update/installing` mark
   (never `rm -rf /var/lib/gs-update/`).
