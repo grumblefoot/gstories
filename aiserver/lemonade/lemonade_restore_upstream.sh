@@ -118,18 +118,18 @@ if [ "$MODE" = apply ]; then
     chk() { if eval "$2"; then ok "$1"; else echo "[FAIL] $1"; FAIL=1; fi; }
     chk "lemonade-server is $UP_EVR" '[ "$(installed_evr)" = "$UP_EVR" ]'
     chk "rpm -V lemonade-server is clean (config files may differ)" \
-        '! rpm -V lemonade-server | grep -vE "^.{9}  c " | grep -q .'
+        '! rpm -V lemonade-server | grep -vE "^.{9}  c " | grep . >/dev/null'
     chk "/opt/bin/lemond present" '[ -x /opt/bin/lemond ]'
     chk "user unit points at the upstream unit" \
         '[ "$(readlink -f /usr/lib/systemd/user/lemond.service)" = /opt/lib/systemd/user/lemond.service ]'
     chk "openssl3-libs installed" 'rpm -q openssl3-libs.x86_64 >/dev/null'
     chk "libssl.so.3 and libcrypto.so.3 in the loader cache" \
-        'ldconfig -p | grep -q "libssl.so.3 (libc6,x86-64)" && ldconfig -p | grep -q "libcrypto.so.3 (libc6,x86-64)"'
-    chk "OpenSSL 4 still installed" 'rpm -q openssl-libs.x86_64 | grep -q "^openssl-libs-4\."'
+        'ldconfig -p | grep -F "libssl.so.3 (libc6,x86-64)" >/dev/null && ldconfig -p | grep -F "libcrypto.so.3 (libc6,x86-64)" >/dev/null'
+    chk "OpenSSL 4 still installed" 'rpm -q openssl-libs.x86_64 | grep "^openssl-libs-4\." >/dev/null'
     chk "Fedora's lemonade-server hidden by the pin" \
         '[ -z "$(dnf -q repoquery --available lemonade-server 2>/dev/null)" ]'
     chk "without the pin dnf would see Fedora's $FEDORA_EVR (the pin is what holds it)" \
-        'dnf -q repoquery --available --setopt=disable_excludes="*" lemonade-server 2>/dev/null | grep -q "11\.5\.2"'
+        'dnf -q repoquery --available --setopt=disable_excludes="*" lemonade-server 2>/dev/null | grep "11\.5\.2" >/dev/null'
     rpm -q lemonade-server openssl3-libs openssl-libs
     [ "$FAIL" -eq 0 ] || die "some checks failed; undo with: sudo bash /root/run/lemonade_restore_upstream.sh undo"
     ok "apply done; next, as osmon: bash aiserver/lemonade/lemonade_after_restore.sh"
