@@ -13,7 +13,7 @@ first" rule. Its first try failed `check` and was rolled back: the pull programs
 (`avc: denied { execute } … scontext=…init_t … tcontext=…ssh_exec_t`). The unit tests fake `ssh`; a Fedora guest
 with SELinux enforcing would have caught it. Details: `nobility/watcher/ANSWERS.md` (same date).
 
-**Owner: go** for one rehearsal job, two runs, in a throwaway guest (`proving-ground reset --castle`, **don't**
+**Owner: go given when this entry is relayed to you** for one rehearsal job, two runs, in a throwaway guest (`proving-ground reset --castle`, **don't**
 `save-castle`; synthetic addresses only, e.g. `AMDSERVER_IP=192.0.2.20` and a throwaway host-key line):
 1. **Reproduce** with W2 as merged on `main` (the eight files, hashes checked against `main`): `apply`, then
    `check`. Expect today's failure: `reason=spawn_error` and the `init_t` denial for `ssh`. This proves the rehearsal
