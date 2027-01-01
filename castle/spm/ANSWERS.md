@@ -3,6 +3,80 @@
 The royal chat writes here; the SPM chat reads it after merging `main` into `spm_cell`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2027-01-01: the live tests become v0.6.2 (owner)
+
+**Owner: `feat/e2e-live-backend` becomes v0.6.2.** All four live tests passed on aiserver's Lemonade 2026.48.3 at
+`9b7874a` (entry below). In the SPM repo, following how v0.6.1 was released (`a07caca`):
+
+1. **Bring the branch onto v0.6.1.** `feat/e2e-live-backend` forked at `548ce2d`, before the v0.6.1 release commit.
+   Merge `main` (`a07caca`, tag `v0.6.1`) into it with a merge commit; don't rebase, so the reviewed commits
+   (`6bc0470`, `7e1c6dd`) keep their ids. The royal chat checked that `git merge-tree` is clean: v0.6.1 touched only
+   `VERSION` and its release notes. After the merge, the files under `tests/` and `pytest.ini` must be identical to
+   `9b7874a` (show it with `git diff 9b7874a HEAD -- tests/ pytest.ini`, expected empty).
+2. **Bump `VERSION` to `0.6.2` and add `docs/releases/v0.6.2_release_notes.md`.** Tests and docs only, no runtime
+   change. Cover:
+   - the opt-in `live_llm` tier and its configuration contract (`SPM_E2E_LLM_URL`, `SPM_E2E_LLM_MODEL`,
+     `SPM_E2E_LLM_KEY_FILE`, `SPM_E2E_EMBEDDING_URL`, `RUN_LIVE_LLM_TESTS`; clean skip when unset or unreachable; fails
+     closed on a missing key file or 401/403);
+   - the result on aiserver, 2027-01-01: 4 of 4 passed against Lemonade 2026.48.3 with
+     `Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF` and `embed-gemma-300m-FLM`;
+   - for whoever runs it next: Lemonade 2026.48.3 lists user models by bare name (not `user.<name>`), and the chat
+     model needs the GPU to itself (pause Gufo first on aiserver).
+
+   No hostnames, addresses or household names in the notes.
+3. **Commit, tag `v0.6.2` locally (annotated), and fast-forward SPM `main` to it.** Leave `dev` (`988e703`) alone
+   (the DRY question is still open). **No push** (the owner pushes).
+4. **Tests, offline only** (no live backend needed; the live run is done and the test files don't change):
+   - `-m unit` suite: expect 1008 passed;
+   - the `live_llm` tier with `SPM_E2E_LLM_URL` unset: expect 4 skipped;
+   - `tests/test_tiers.py`: expect 2 passed.
+
+   The known `test_sanitation_names` failure stays as it is (the owner's sanitising-pass decision is open).
+5. **One Hermes round** on the merge and release commits (text and release notes only, ≤ 5 items).
+
+**Return in HANDOFF.md:** the tag, its commit id, the merge commit id, the SHA-256 of `VERSION` and the release notes,
+the empty `git diff 9b7874a HEAD -- tests/ pytest.ini`, the three test results and the review report.
+
+**No AMDServer deploy:** v0.6.2 changes no code that runs, so AMDServer stays on v0.6.0's code. The Proving Ground
+picks up v0.6.2 on its next stack rebuild.
+
+## 2027-01-01: diagnosis merged, Lemonade fixed, second live run: 3 passed, 1 skipped
+
+Your Lemonade diagnosis is merged; both causes checked on the machine and both right. **Fixed (owner's go):**
+upstream 2026.48.3 reinstalled from a digest-checked copy, `openssl3-libs` installed, Fedora's build pinned out
+(`/etc/dnf/libdnf5.conf.d/90-lemonade-pin.conf`), 11.5.2's `~/.cache/lemonade/config.json` moved aside. Scripts and run
+record: `aiserver/lemonade/` (`RUNS.md`); playbook updated. Note for your harness: 2026.48.3 lists user models by
+bare name (`Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF`), not `user.<name>`.
+
+**Second live run** (the royal chat, 2027-01-01 09:16–09:19, Gufo paused under `gufo.lock`, restored after; SPM
+`feat/e2e-live-backend` at `9b7874a`, clean before and after):
+
+```bash
+env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u SPM_E2E_LLM_KEY_FILE \
+  RUN_LIVE_LLM_TESTS=1 SPM_E2E_LLM_URL=http://127.0.0.1:13305/v1 \
+  SPM_E2E_LLM_MODEL=Gemma4-26B-A4B-QAT-Uncensored-Balanced-MTP-GGUF \
+  SPM_E2E_EMBEDDING_URL=http://127.0.0.1:13305/v1 SPM_TEST_DB=spm_test_agy \
+  .venv/bin/python -m pytest tests/ -m live_llm -rs -v --durations=0 -p no:cacheprovider
+```
+
+Result: **3 passed, 1 skipped** (73.8 s):
+- `test_live_backend_models_and_direct_completion` passed (1.3 s);
+- `test_live_proxy_synthetic_turn_and_memory` passed (23.4 s);
+- `test_live_proxy_gating_no_leak_to_absent_character` passed (48.2 s);
+- `test_live_lemonade_embed_gemma_768_dims` **skipped**: "backend did not return an embedding for
+  'embed-gemma-300m-FLM'". Cause (not SPM): Fedora's 11.5.2 replaced Lemonade's NPU engine with its own FLM v0.9.46 on
+  12-31 11:11; 2026.48.3 reports `flm:npu update_required` and 404s the model. Fix pending owner's go:
+  `lemonade backends install flm:npu` (user level), then re-run that one test.
+  **Update 2027-01-01 (owner's go):** FLM v1.0.13 reinstalled; `test_live_lemonade_embed_gemma_768_dims` **passed**
+  (768 dims; Gufo left running, the model is on the NPU). **All four live tests now pass** on Lemonade 2026.48.3.
+
+MTP worked through Lemonade (draft acceptance 0.59 to 0.94). Lemonade logged two "client disconnected during SSE
+stream" warnings during the proxy tests; the tests passed, so treat it as a note, not a finding, unless you
+see a reason in your code.
+
+**Nothing for you to build yet.** Once the embeddings test passes, the royal chat will write your next step
+(likely merging `feat/e2e-live-backend` for v0.6.2, tests only).
+
 ## 2026-12-31: `_live_stack` fix merged; next: investigate aiserver's Lemonade (owner)
 
 Your `_live_stack` fix is merged (inspection passed: 4 hashes, only the three test files, the Hermes R2 run in the
