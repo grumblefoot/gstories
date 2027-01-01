@@ -3,6 +3,23 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2027-01-01: W1 is live on AMDServer; re-apply it on the castle and save
+
+W1.4.1 went live on AMDServer on 2027-01-01 with the same seven files you rehearsed (`amdserver/AGENT.md`). **Owner:
+go** to bring the castle level with AMDServer again:
+
+1. `proving-ground reset --castle` (stack v0.1 + S1, no W1).
+2. Copy the seven W1 files from `main` into the guest and check their hashes against `main` (as in the rehearsal).
+3. `apply` (synthetic `AISERVER_IP=192.0.2.10`), `check` all pass with no `[SKIP]`, start `gsmon-status.service`
+   once, `pg_isready` once, then `cancel` (the switch stopped, its service never ran). 0 AVCs, W8a clean.
+4. **Count the `[PASS]` lines** and record the number: AMDServer printed 32; your rehearsal record says 31. The
+   watcher is asked to say which is right; your count on the same files helps.
+5. Only if all of that passes: `proving-ground save-castle`, and update **Castle contents** in `HANDOFF.md` to
+   "stack v0.1 (synthetic) + S1 + W1.4.1". If anything fails, don't save; the old castle stays.
+
+Then return as usual. Next for you: S1.1's rehearsal once the steward builds it, and SPM v0.6.2 on the next
+stack rebuild (no rebuild needed for it now).
+
 ## 2026-12-31: job 4 passed and merged; rehearse W1.4.1 on the castle
 
 Inspection passed (the three scripts and `proving-ground` `9cdccbf9…` unchanged; R3 to R4 diff checked by the
