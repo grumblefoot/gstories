@@ -124,6 +124,7 @@ class FakeHarness:
         self.needs_svc_stdout = ""
         self.llm_chat_list_units = ""
         self.llm_chat_list_units_rc = 0
+        self.llm_chat_list_units_exc: Exception | None = None
         self.control_groups: dict[str, str] = {}
         self.gsmon_present: set[str] = set()
         self.gsmon_restart_rc: dict[str, int] = {}
@@ -170,6 +171,8 @@ class FakeHarness:
                 self.events.append("kill_dl")
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             if cmd[1] == "list-units":
+                if self.llm_chat_list_units_exc is not None:
+                    raise self.llm_chat_list_units_exc
                 return subprocess.CompletedProcess(
                     cmd, self.llm_chat_list_units_rc, self.llm_chat_list_units, ""
                 )
@@ -635,10 +638,14 @@ class TestGsUpdateS1(unittest.TestCase):
             "llm-chat@hauhau.service",
         )
 
-        # systemctl list-units failure -> returns None immediately (never falls through)
+        # systemctl list-units failure (rc=1 or exception) -> returns None immediately
         self.h.llm_chat_list_units_rc = 1
         self.assertIsNone(gs_update.select_llm_chat_unit(self.h.make_config()))
         self.h.llm_chat_list_units_rc = 0
+
+        self.h.llm_chat_list_units_exc = subprocess.TimeoutExpired(["systemctl"], 15)
+        self.assertIsNone(gs_update.select_llm_chat_unit(self.h.make_config()))
+        self.h.llm_chat_list_units_exc = None
 
         # 2 concrete symlinks -> returns None (refuse, never guess)
         os.symlink(

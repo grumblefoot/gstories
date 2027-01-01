@@ -1,6 +1,6 @@
 # Steward cell build & verification plan (S1–S4)
 
-Version 0.9 (draft), 2026-12-30. Companion to [`nobility/steward/SPEC.md`](SPEC.md) (v0.10).
+Version 0.10 (draft), 2027-01-01. Companion to [`nobility/steward/SPEC.md`](SPEC.md) (v0.10).
 **Nothing here is built.** Each increment is reviewed under `AGENTS.md` ("Build-chat flow",
 applying `docs/reviewers/security-architect.md`) and requires the owner's explicit go before any
 file is deployed.
