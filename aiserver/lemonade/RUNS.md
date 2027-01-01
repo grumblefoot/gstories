@@ -46,3 +46,7 @@
   replacing v1.0.13. The other backends are unchanged (llama.cpp b12233 12-01, kokoro b21, sd-cpp
   master-957, whisper v1.8.4, openmoss v0.3.0). `lemonade backends` shows
   `flm npu update_required`. Fix (user level, owner's go): `lemonade backends install flm:npu`.
+- Fixed 2027-01-01 (owner's go): `lemonade backends install flm:npu` downloaded
+  `fastflowlm_1.0.13_linux.tar.gz`; `lemonade backends` shows `flm npu installed v1.0.13`. Probe
+  embedding 768 dims; SPM `test_live_lemonade_embed_gemma_768_dims` passed (Gufo stayed up).
+  Lemonade and spm-postgres stopped after.

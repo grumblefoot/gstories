@@ -30,6 +30,8 @@ Result: **3 passed, 1 skipped** (73.8 s):
   'embed-gemma-300m-FLM'". Cause (not SPM): Fedora's 11.5.2 replaced Lemonade's NPU engine with its own FLM v0.9.46 on
   12-31 11:11; 2026.48.3 reports `flm:npu update_required` and 404s the model. Fix pending owner's go:
   `lemonade backends install flm:npu` (user level), then re-run that one test.
+  **Update 2027-01-01 (owner's go):** FLM v1.0.13 reinstalled; `test_live_lemonade_embed_gemma_768_dims` **passed**
+  (768 dims; Gufo left running, the model is on the NPU). **All four live tests now pass** on Lemonade 2026.48.3.
 
 MTP worked through Lemonade (draft acceptance 0.59 to 0.94). Lemonade logged two "client disconnected during SSE
 stream" warnings during the proxy tests; the tests passed, so treat it as a note, not a finding, unless you
