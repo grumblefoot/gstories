@@ -587,6 +587,30 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
     failed fetch can't open a login prompt.
   - **Redact as output arrives.** Pipe window output through `sed` to replace the LAN address before
     it reaches the transcript or a record.
+- **Fifth batch (12-31 to 01-01, aiserver's Lemonade fix and SPM's live tests):**
+  - **Diagnose before working around.** A temporary llama-server got the first live run going; the
+    owner stopped a script to make it permanent and asked why Lemonade failed. The answer was three
+    faults a workaround would have hidden: the OS upgrade swapped our package for an older one, OpenSSL
+    moved to 4, and the old package replaced an engine.
+  - **An OS upgrade can replace what was installed by hand.** Fedora 45 shipped its own, older
+    `lemonade-server` under the same name, and dnf took it. The old version then rewrote user state
+    (a config in the wrong folder, the FLM engine). After an OS upgrade, check `rpm -q --last` and the
+    vendor of each hand-installed package, pin the ones that matter, and check what they manage
+    (`lemonade backends`), not only the package.
+  - **`set -o pipefail` and `grep -q` don't mix.** `grep -q` exits at the first match; the writer
+    dies of SIGPIPE (141); pipefail fails the pipeline. A check reported `[FAIL]` on a good state,
+    and under `!` the same pattern passes a bad one. Use `grep … >/dev/null`. Three review rounds
+    and the royal chat missed it: run a script's checks once against the current state, under the
+    script's own shell options, before it goes to the owner.
+  - **Look at the real output before writing a check on it.** The user step expected `user.<name>`
+    model ids; 2026.48.3 lists bare names. One probe of the API would have shown it.
+  - **Root reading a user's file: copy it into a root-only folder, then check the copy.** Bound the
+    read, and pass the path to the tool as an argument (`timeout 60 head -c N -- "$f"`), not as a
+    redirect, so the timeout also covers the `open`.
+  - **Record the digest, not just "verified".** The playbook said the RPM was "sha256-verified" on
+    12-01 but kept no digest, so the check had to be redone from GitHub. Write the value down.
+  - **A skip is a finding until explained.** The embeddings test skipped instead of failing; tracing
+    it found the replaced FLM engine.
 
 #### Working with the owner
 - Plain language first; one question where the answer changes what happens, with a recommendation.
@@ -603,6 +627,9 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
   cell (the watcher) rather than start a new one.
 - *(12-31)* Build for where the service is going: it will be on gstories.org, so the watcher is held
   to the logging standards now (OWASP, NIST AU, CIS 8), while the box is still household-only.
+- *(01-01)* Say which way a change goes before running it. The fix was "restore upstream", but
+  version numbers made Fedora's older 11.5.2 look like an update; the owner paused to ask "roll back, or
+  is the update useful?". Say what is newer, what the change gives up, and what it keeps.
 
 ## 7. Open questions for the owner
 
