@@ -35,3 +35,14 @@
   bind-to-device).
 - Lemonade on aiserver is back to its 12-01 state. Next: the playbook update, then SPM's second
   live run through Lemonade under a Gufo pause.
+
+## 2027-01-01 09:16: SPM second live run through Lemonade (Gufo pause), and an FLM finding
+
+- 3 passed, 1 skipped (record in `castle/spm/ANSWERS.md`). HauhauCS Gemma 4 loaded by bare name, MTP
+  draft acceptance 0.59–0.94; Gufo back at 09:19:30.
+- Skipped embeddings: `embed-gemma-300m-FLM` returns 404, "The FLM backend is not ready: Backend
+  update is required before use". Cause: on 2026-12-31 11:11 Fedora's 11.5.2 installed its own FLM
+  into `~/.cache/lemonade/bin/flm/npu/` (`version.txt` v0.9.46, binaries dated 2026-07-28),
+  replacing v1.0.13. The other backends are unchanged (llama.cpp b12233 12-01, kokoro b21, sd-cpp
+  master-957, whisper v1.8.4, openmoss v0.3.0). `lemonade backends` shows
+  `flm npu update_required`. Fix (user level, owner's go): `lemonade backends install flm:npu`.
