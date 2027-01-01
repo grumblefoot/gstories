@@ -42,6 +42,8 @@
   needs a Titan touch (deploy key, owner 2026-12-30). Agents never push.
 - **Layout (owner, 2026-12-30):** user-facing services go in `castle/<service>/` (code, hand-off and
   deploy pieces together); management cells go in `nobility/<cell>/`. See `README.md`, "Layout".
+  The royal chat's record of where things stand is `royalty/STATE_OF_THE_REALM.md` (owner, 2027-01-01);
+  a new royal chat reads it first, then checks the machines.
 - **Branches (owner, 2026-12-30):** the royal chat (Royalty, the elephant) works on `main` in the main
   repo folder and tracks all work there. Each build chat works on its own branch in its own **jj workspace**
   (`~/Desktop/Experiments/gstories-worktrees/<branch>`, created by the royal chat with

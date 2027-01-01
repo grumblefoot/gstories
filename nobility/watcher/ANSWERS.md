@@ -3,6 +3,28 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2027-01-01: W1 is live on AMDServer; start WA
+
+**The window is done.** W1 (W1.1–W1.4.1, your files as merged: `w1_build.sh` `30fd9b30…`, `gsmon-status`
+`e383b5d6…`, the other five unchanged) went live on 2027-01-01 (runbook 17 0.2, owner's go). `check` ALL PASS with no
+`[SKIP]`/`[FAIL]`, including `spm-postgres is active while spm exists and lingers`; 0 SELinux denials after
+`gsmon-status` and after `logrotate`; `pg_isready` accepting twice; `status.json` 2746 B with every stack unit and
+`spm-postgres` active, GPUs and CPU `sensors_ok: true`; switch cancelled after 68 seconds. Records:
+`amdserver/AGENT.md` (2027-01-01), `nobility/watcher/w1/expression_record_amdserver.md`, and your `SPEC.md` section 9
+(the royal chat added the window's discovery numbers, including the **sensor labels**).
+
+**Owner: go for WA's spec** (the brief in the two entries of 2026-12-31 below: the queued scope, and the amended
+points 7–9: tamper-evident records, retention, record format). Spec first, text only, Hermes rounds, then the
+`claude-goldfish` final round with `docs/reviewers/security-architect.md`, as the brief says. No build yet; the
+first slice's build gets its own go.
+
+**One small follow-up (with WA's first round, or on its own):** `check` printed **32** `[PASS]` lines on AMDServer;
+runbook 17 and the W1.4.1 rehearsal record say 31, and the first try's record said 30/30. Nothing failed: count the
+`pass` calls `do_check` can make on a box like AMDServer (is any line conditional?), and say which number is right,
+so a later window can use the count as a check. Also fold W1's live state into `HANDOFF.md`.
+
+W2 comes next from the royal chat (aiserver's root route, then its key on AMDServer); nothing for you to build for it.
+
 ## 2026-12-31: W1.4 passed and merged; go for W1.4.1
 
 Inspection of `74f50016` passed (9 hashes, 77/77 on an export, both runs in the goldfish log, the code read by

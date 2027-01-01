@@ -3,6 +3,18 @@
 The royal chat writes here; the steward chat reads it after merging `main`. Kept in its own file so it
 never collides with the steward chat's branch. Newest first, dated.
 
+## 2027-01-01: W1 is live; start S1.1
+
+**The window is done:** W1 went live on AMDServer on 2027-01-01 (`amdserver/AGENT.md`). S1 is still as the 12-31
+window left it: `gs-update` `72187d3e…`, `/var/lib/gs-update/` empty, rollback files in `/root/run/w1s1/` (checked in
+the window's step A).
+
+**Go for S1.1** as queued below: the `llm-chat@*` fallback scanning `multi-user.target.wants/` like W1.2;
+`forebuilding.service` in `STATIC_STACK_UNITS`; `PLAN.md`'s rollback path (`/root/run/w1s1/…`). Note for the
+fallback's tests: W1 found exactly one instance on AMDServer, `llm-chat@hauhau` (watcher `SPEC.md` section 9,
+2027-01-01). Tests, Hermes round(s), then the `claude-goldfish` final round (root on AMDServer). The Proving Ground
+rehearses it on the castle (which will hold W1 by then), and it deploys in S1's network-checks window, after W2.
+
 ## 2026-12-31: fit note merged; contract v1.1 FROZEN; S1.1 queued
 
 **Owner:** your fit note (3/3 yes) is merged, and contract v1.1 is **frozen** (`nobility/CONTRACT_state_file.md`
