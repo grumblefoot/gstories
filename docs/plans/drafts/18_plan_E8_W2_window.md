@@ -191,3 +191,13 @@ Gemini round. Then the owner's go and a time.
 | 7 | Should-fix | B1 loop could fail silently; globs | B1 names all ten files; A1 creates `/tmp/w2` `0700` |
 | 8 | Should-fix | `ausearch` without `sudo`; C's start not recorded | C0 records it; D uses `sudo` |
 | 9 | Should-fix | No `ssh -O exit`; temp key file left on AMDServer | E4; C2 `mktemp` and `rm -f` |
+
+## 10. First try, 2027-01-01: rolled back at B2
+
+Part B: 10/10 hashes matched in `/root/run/w2/`; `apply` finished and printed the key; `check` failed one line,
+`forbidden journal line: ALERT: ssh_failed reason=spawn_error`. Rolled back on B3's rule (`rollback` clean, both
+timers `inactive`; account, key and empty data folder kept). Parts C to E did not run; AMDServer untouched.
+Cause: SELinux denied `init_t` execute on `ssh_exec_t`. The programs were in `/usr/local/lib/gs-watch/`
+(`lib_t`), so systemd ran the W2 services in `init_t`. Fix: W2.1 (`nobility/watcher/ANSWERS.md`, 2027-01-01),
+rehearsed in the Proving Ground first (`nobility/proving_ground/ANSWERS.md`, 2027-01-01). The retry needs a
+0.3 of this runbook: new hashes, and the key from the first try is reused (the rollback kept it).
