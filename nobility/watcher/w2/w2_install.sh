@@ -575,7 +575,7 @@ PY
 
   # 2. Directory layout with exact W-R3 ownership and modes.
   #    B1: never let root chown/chmod inside gs-watch-owned ssh/ or data/ directories.
-  install -d -o root -g root -m 0755 "$SBIN_DIR"
+  [[ -d "$SBIN_DIR" ]] || install -d -o root -g root -m 0755 "$SBIN_DIR"
   install -d -o root -g root -m 0755 "$LIB_DIR"
   install -d -o root -g "$WATCH_GROUP" -m 0750 "$ETC_DIR"
   install -d -o root -g "$WATCH_GROUP" -m 0750 "$STATE_ROOT"
