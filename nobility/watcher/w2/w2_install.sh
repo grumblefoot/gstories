@@ -518,6 +518,39 @@ do_rollback() {
   return 0
 }
 
+snapshot_w2_files() {
+  # S2 & W2.1: snapshot current state into both initial (once, preserving pre-W2.1 code_* tags)
+  # and last-apply (every run) BEFORE mutating.
+  install -d -m 0700 "$BACKUP_ROOT" "$INITIAL_BACKUP_DIR" "$RUN_BACKUP_DIR"
+  local spec f u
+  for spec in "${LIB_FILES[@]}"; do
+    f="${spec%%:*}"
+    if [[ ! -e "${INITIAL_BACKUP_DIR}/code_${f}" && ! -e "${INITIAL_BACKUP_DIR}/code_${f}.absent" ]]; then
+      backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "lib_${f}" 0
+    fi
+    backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "lib_${f}" 1
+  done
+  for spec in "${SBIN_FILES[@]}"; do
+    f="${spec%%:*}"
+    backup_into_dir "$INITIAL_BACKUP_DIR" "${SBIN_DIR}/${f}" "sbin_${f}" 0
+    backup_into_dir "$RUN_BACKUP_DIR" "${SBIN_DIR}/${f}" "sbin_${f}" 1
+  done
+  for f in "${LEGACY_LIB_PROGS[@]}"; do
+    if [[ ! -e "${INITIAL_BACKUP_DIR}/code_${f}" && ! -e "${INITIAL_BACKUP_DIR}/code_${f}.absent" ]]; then
+      backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "legacy_${f}" 0
+    fi
+    backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "legacy_${f}" 1
+  done
+  for u in "${UNIT_FILES[@]}"; do
+    backup_into_dir "$INITIAL_BACKUP_DIR" "${UNIT_DIR}/${u}" "unit_${u}" 0
+    backup_into_dir "$RUN_BACKUP_DIR" "${UNIT_DIR}/${u}" "unit_${u}" 1
+  done
+  backup_into_dir "$INITIAL_BACKUP_DIR" "${ETC_DIR}/config.json" "etc_config.json" 0
+  backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/config.json" "etc_config.json" 1
+  backup_into_dir "$INITIAL_BACKUP_DIR" "${ETC_DIR}/known_hosts" "etc_known_hosts" 0
+  backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/known_hosts" "etc_known_hosts" 1
+}
+
 do_apply() {
   local amd_ip="${AMDSERVER_IP:-}"
   if [[ -z "$amd_ip" ]] || ! validate_ip "$amd_ip"; then
@@ -552,36 +585,8 @@ PY
     fi
   fi
 
-  # S2: snapshot current state into both initial (once) and last-apply (every run) BEFORE mutating.
-  # W2.1: cover both /usr/local/lib/gs-watch (schema.py + legacy programs) and /usr/local/sbin.
-  # Preserve pre-W2.1 initial/ records: skip lib_*/legacy_* in initial/ when code_* already exists.
-  install -d -m 0700 "$BACKUP_ROOT" "$INITIAL_BACKUP_DIR" "$RUN_BACKUP_DIR"
-  for spec in "${LIB_FILES[@]}"; do
-    local f="${spec%%:*}"
-    if [[ ! -e "${INITIAL_BACKUP_DIR}/code_${f}" && ! -e "${INITIAL_BACKUP_DIR}/code_${f}.absent" ]]; then
-      backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "lib_${f}" 0
-    fi
-    backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "lib_${f}" 1
-  done
-  for spec in "${SBIN_FILES[@]}"; do
-    local f="${spec%%:*}"
-    backup_into_dir "$INITIAL_BACKUP_DIR" "${SBIN_DIR}/${f}" "sbin_${f}" 0
-    backup_into_dir "$RUN_BACKUP_DIR" "${SBIN_DIR}/${f}" "sbin_${f}" 1
-  done
-  for f in "${LEGACY_LIB_PROGS[@]}"; do
-    if [[ ! -e "${INITIAL_BACKUP_DIR}/code_${f}" && ! -e "${INITIAL_BACKUP_DIR}/code_${f}.absent" ]]; then
-      backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "legacy_${f}" 0
-    fi
-    backup_into_dir "$RUN_BACKUP_DIR" "${LIB_DIR}/${f}" "legacy_${f}" 1
-  done
-  for u in "${UNIT_FILES[@]}"; do
-    backup_into_dir "$INITIAL_BACKUP_DIR" "${UNIT_DIR}/${u}" "unit_${u}" 0
-    backup_into_dir "$RUN_BACKUP_DIR" "${UNIT_DIR}/${u}" "unit_${u}" 1
-  done
-  backup_into_dir "$INITIAL_BACKUP_DIR" "${ETC_DIR}/config.json" "etc_config.json" 0
-  backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/config.json" "etc_config.json" 1
-  backup_into_dir "$INITIAL_BACKUP_DIR" "${ETC_DIR}/known_hosts" "etc_known_hosts" 0
-  backup_into_dir "$RUN_BACKUP_DIR" "${ETC_DIR}/known_hosts" "etc_known_hosts" 1
+  # S2 & W2.1: snapshot current state into initial/ and last-apply/ BEFORE mutating.
+  snapshot_w2_files
 
   # S1, S2, N1 (R4): ignore signals/SIGPIPE before echo; restore RUN_BACKUP_DIR on mid-apply error.
   trap 'trap "" INT TERM HUP PIPE; set +e; echo "w2_install: error during apply, rolling back to pre-apply state" >&2; do_rollback "$RUN_BACKUP_DIR"; exit 1' ERR INT TERM HUP
@@ -833,6 +838,9 @@ do_check() {
   done
 
   local check_ts jout
+  # R3 Note 1: drain any in-flight timer-triggered run before recording check_ts so the
+  # measured start always emits a fresh SELINUX_DOMAIN= line after check_ts.
+  "$SYSTEMCTL_BIN" start gs-watch-liveness.service >/dev/null 2>&1 || true
   check_ts="$(date +%s)"
   "$SYSTEMCTL_BIN" start gs-watch-liveness.service >/dev/null 2>&1 || true
   /usr/bin/journalctl --sync >/dev/null 2>&1 || true
@@ -845,6 +853,7 @@ do_check() {
   fi
   check_selinux_domain gs-watch-liveness.service "$jout" || fail=1
 
+  "$SYSTEMCTL_BIN" start gs-watch-pull.service >/dev/null 2>&1 || true
   check_ts="$(date +%s)"
   "$SYSTEMCTL_BIN" start gs-watch-pull.service >/dev/null 2>&1 || true
   /usr/bin/journalctl --sync >/dev/null 2>&1 || true

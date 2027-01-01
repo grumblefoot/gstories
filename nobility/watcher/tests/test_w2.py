@@ -846,23 +846,16 @@ def test_w2_installer_symlink_guard_hostkey_config_preserve_and_rollback(tmp_pat
         "etc_known_hosts",
     ):
         (init_dir / f"{tag}.absent").write_text("", encoding="ascii")
-    (sbin_dir / "gs-watch-pull").write_text("# v2.1\n", encoding="ascii")
-    (sbin_dir / "gs-watch-liveness").write_text("# v2.1\n", encoding="ascii")
-    # W2.1 (Note 3): mixed state — pre-W2.1 initial/ has code_*.absent while legacy files exist on disk;
-    # re-running initial backup guard must NOT override code_*.absent with legacy_* / lib_* copies.
+    # W2.1 (R2/R3 Note 3): mixed state — pre-W2.1 initial/ has code_*.absent while legacy files exist on disk;
+    # snapshot_w2_files runs BEFORE installing to sbin_dir and must NOT override code_*.absent with legacy_*/lib_*.
     (lib_dir / "gs-watch-pull").write_text("# leftover legacy\n", encoding="ascii")
     (lib_dir / "schema.py").write_text("# leftover schema\n", encoding="ascii")
-    guard_snap = (
-        'for s in "${LIB_FILES[@]}"; do f="${s%%:*}"; '
-        'if [[ ! -e "${INITIAL_BACKUP_DIR}/code_${f}" && ! -e "${INITIAL_BACKUP_DIR}/code_${f}.absent" ]]; then '
-        'backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "lib_${f}" 0; fi; done; '
-        'for f in "${LEGACY_LIB_PROGS[@]}"; do '
-        'if [[ ! -e "${INITIAL_BACKUP_DIR}/code_${f}" && ! -e "${INITIAL_BACKUP_DIR}/code_${f}.absent" ]]; then '
-        'backup_into_dir "$INITIAL_BACKUP_DIR" "${LIB_DIR}/${f}" "legacy_${f}" 0; fi; done'
-    )
-    assert run_fn(guard_snap).returncode == 0
+    assert run_fn("snapshot_w2_files").returncode == 0
     assert not (init_dir / "legacy_gs-watch-pull").exists()
     assert not (init_dir / "lib_schema.py").exists()
+    assert (init_dir / "sbin_gs-watch-pull.absent").exists()
+    (sbin_dir / "gs-watch-pull").write_text("# v2.1\n", encoding="ascii")
+    (sbin_dir / "gs-watch-liveness").write_text("# v2.1\n", encoding="ascii")
     r_rb_init = run_fn('do_rollback "$INITIAL_BACKUP_DIR"', {"W2_SYSTEMCTL_BIN": str(fake_sc)})
     assert r_rb_init.returncode == 0, r_rb_init.stderr
     assert not (sbin_dir / "gs-watch-pull").exists()
@@ -902,6 +895,26 @@ def test_w2_1_fixed_schema_import_path_and_unit_paths(tmp_path: Path) -> None:
     attr_init.write_bytes(b"system_u:system_r:init_t:s0\x00")
     assert pull_mod.read_selinux_domain(attr_init) == "init_t"
     assert pull_mod.read_selinux_domain(tmp_path / "missing_attr") == "unknown"
+
+
+def test_w2_1_main_emits_selinux_domain(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R3 Note 3: both gs-watch-pull.main() and gs-watch-liveness.main() emit SELINUX_DOMAIN=."""
+    monkeypatch.setattr(pull_mod, "read_selinux_domain", lambda: "unconfined_service_t")
+    monkeypatch.setattr(pull_mod, "run_pull_cycle", lambda: 0)
+    assert pull_mod.main([]) == 0
+    assert "SELINUX_DOMAIN=unconfined_service_t" in capsys.readouterr().err
+
+    monkeypatch.setattr(liveness_mod, "_load_pull_module", lambda: pull_mod)
+    monkeypatch.setattr(liveness_mod, "run_liveness_check", lambda: 0)
+    monkeypatch.setattr(sys, "argv", ["gs-watch-liveness"])
+    assert liveness_mod.main() == 0
+    assert "SELINUX_DOMAIN=unconfined_service_t" in capsys.readouterr().err
+
+
+def test_w2_1_unit_paths() -> None:
+    """W2.1: systemd unit files point ExecStart and ReadOnlyPaths to /usr/local/sbin and /usr/local/lib/gs-watch."""
 
     pull_unit = (W2_DIR / "gs-watch-pull.service").read_text(encoding="ascii")
     assert "ExecStart=/usr/local/sbin/gs-watch-pull\n" in pull_unit

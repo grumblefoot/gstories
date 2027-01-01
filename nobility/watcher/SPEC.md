@@ -1238,7 +1238,10 @@ from this repo alone (including `p_egress_live` digest before/after an `nftables
   `apply` completed and generated the `gs-watch` key; `check` failed on 1 line (`reason=spawn_error`,
   SELinux AVC denying `init_t` `{ execute }` on `ssh_exec_t`). Root cause: `/usr/local/lib/gs-watch/*`
   is labelled `lib_t` (`/usr/local/libexec/` is `usr_t`), so systemd did not transition either W2 unit
-  to `unconfined_service_t` (both ran in `init_t`); `/usr/local/sbin` and `/usr/local/bin` are `bin_t`.
+  to `unconfined_service_t` (both ran in `init_t`); `/usr/local/sbin` and `/usr/local/bin` are `bin_t`,
+  and on Fedora 45 aiserver `/usr/local/sbin` is a symlink to `bin` (`readlink -f /usr/local/sbin` →
+  `/usr/local/bin`), so both executables physically live in `/usr/local/bin` (`bin_t`) and resolve
+  both sides before mapping to `/usr/local/lib/gs-watch`.
   Rolled back cleanly (0 AMDServer changes, both timers inactive); fixed in W2.1 by moving both
   executables to `/usr/local/sbin/` (`bin_t`), keeping `schema.py` in `/usr/local/lib/gs-watch/`, and
   adding `bin_t`, post-exec `unconfined_service_t` (not `init_t` via `/proc/self/attr/current`),

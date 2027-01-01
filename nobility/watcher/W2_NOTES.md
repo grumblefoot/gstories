@@ -28,6 +28,8 @@ services ran in `init_t` and `gs-watch-pull` was denied `{ execute }` on `ssh_ex
 (`ALERT: ssh_failed reason=spawn_error`). Placing executables in `/usr/local/sbin/` (`bin_t`,
 matching W1) transitions cleanly to `unconfined_service_t` with no custom `semanage` rule, while
 `schema.py` stays in `/usr/local/lib/gs-watch/` (`0644`) and is imported from that fixed path.
+(Note: on Fedora 45 aiserver, `/usr/local/sbin` is a symlink to `bin`, so the programs physically
+live in `/usr/local/bin` (`bin_t`) and both scripts resolve `INSTALLED_SBIN_DIR` before matching.)
 `w2_install.sh apply` removes any legacy `/usr/local/lib/gs-watch/gs-watch-{pull,liveness}`,
 `rollback` removes the `/usr/local/sbin/` binaries and restores any backed-up legacy copies, and
 `check` verifies `bin_t` labels (`stat -c '%C'` + `matchpathcon -V`), proves both units run
