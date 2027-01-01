@@ -817,10 +817,14 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
          open interactive/tester/owner sessions `== 0` (in WA.1 before G1/F5, active interactive
          SSH/logind sessions + `llm-chat`/`spm-engine` activity proxy and egress drops; once G1/F5
          land, exact Gatehouse open-session count + forebuilding/SPM counters).
-       - `sources`: `{ "by_class": { "tailnet": <int>, "lan": <int>, "internet": <int> },
-         "by_country": { "<ISO-3166-1-alpha-2|LOCAL|ZZ>": <int>, ... } }` (bounded to at most `16`
-         country keys + `"_other"`; `"LOCAL"` for loopback/RFC1918/Tailscale CGNAT `100.64.0.0/10`;
-         `"ZZ"` for unmapped).
+       - `sources` *(firewall class splits arrive with W6; MMDB `by_country` arrives with WA.3 —
+         until then `by_class` holds SSH/local counts and `by_country` is `{}` or `{"LOCAL": N}`)*:
+         `{ "by_class": { "tailnet": <int>, "lan": <int>, "internet": <int> }, "by_country": {
+         "<ISO-3166-1-alpha-2|LOCAL|ZZ>": <int>, ... } }` (bounded to at most `16` country keys +
+         `"_other"`; `"LOCAL"` for loopback/RFC1918/Tailscale CGNAT `100.64.0.0/10`; `"ZZ"` for
+         unmapped). AMDServer emits `by_country` as `{}` (or `{"LOCAL": N}`), accepted by
+         aiserver's strict `status.json` validator; aiserver augments `by_country` via its offline
+         MMDB at pull time when writing `/var/lib/gs-cells/export/latest_status.json`.
        - `chain`: `{ "seq": <int>, "head_sha256": <64-hex>, "last_record_at": <UTC|null> }` —
          numbers-only head of the owner-only detail hash chain (agent-safe).
     2. **Owner-only detail tier (NEVER exported to `/var/lib/gs-cells/export/`, NEVER read by any
@@ -857,7 +861,12 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       - Execution location: **runs on aiserver at pull time** inside `gs-watch` when processing
         pulled WA detail records and populating `by_country` for `latest_status.json` (keeps
         AMDServer's root collector minimal and avoids deploying/updating the MMDB on AMDServer;
-        RFC1918/Tailscale/loopback classify locally as `"LOCAL"` with no database).
+        RFC1918/Tailscale/loopback classify locally as `"LOCAL"` with no database). To preserve
+        hash-chain immutability, aiserver NEVER mutates pulled chained JSONL records in place:
+        AMDServer writes `country: "LOCAL"` (for local/tailnet/LAN) or `country: null` (for public
+        IPs) inside the chained record, and aiserver writes MMDB-resolved country codes into a
+        separate enrichment sidecar (`/var/lib/gs-watch/wa-detail/country.jsonl`, keyed by
+        `(seq, record_hash)`).
     - **Gatehouse `GH-R21` boundary:** `gatehouse/SPEC.md` `GH-R21` restricts Gatehouse logs to
       fixed event names, internal/stand-in IDs (`source_hash`, a 64-hex HMAC), times, and outcomes
       — raw client IP addresses do **not** fit `GH-R21`. WA consumes `source_hash` from
@@ -874,39 +883,57 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       `seq` with O(1) append cost and pure stdlib `hashlib`.
     - **Off-box verification:** `status.json` publishes `access.chain` (`seq`, `head_sha256`,
       `last_record_at`), and each 15-minute detail pull copies new records to aiserver. Aiserver
-      re-walks the chain from its last verified `(seq, head_sha256)` to the new head and alerts
-      via W3 (`ALERT: wa_chain_tampered`) on any hash mismatch, `seq` rewind, or sequence gap.
+      re-walks the chain from its last verified `(seq, head_sha256)` to the newly pulled records
+      and alerts via W3 (`ALERT: wa_chain_tampered`) on any hash mismatch, `seq` rewind, or
+      sequence gap. *Backlog vs. gap:* if a pull hits its per-pull byte/line cap so
+      `access.chain.seq > delivered_through_seq`, that is a **backlog** (drained on subsequent
+      pulls), NOT a gap; `wa_chain_tampered` fires only when a pull advances its cursor while
+      skipping a `seq`, rewinds `seq`, or fails hash verification.
     - **Silence detection:** The WA writer appends a `heartbeat` record every 15 minutes even when
       0 access events occurred so `last_record_at` advances continuously. If `now - last_record_at
-      > 60` minutes while AMDServer `uptime_s` advances, aiserver raises `ALERT: wa_logger_silent`.
-      (W3's `pull_missed` detects a stopped pull on aiserver, NOT a stopped WA writer on AMDServer
-      while `gsmon-status` keeps running — both alerts are required.)
+      > 60` minutes across **two consecutive evaluations** while AMDServer `uptime_s` advances,
+      aiserver raises `ALERT: wa_logger_silent` (the two-evaluation gate avoids transient flakes on
+      a backward chrony step). (W3's `pull_missed` detects a stopped pull on aiserver, NOT a
+      stopped WA writer on AMDServer while `gsmon-status` keeps running — both alerts are
+      required.)
     - **Explicit threat-model limit:** Hash chaining + off-box pulls are **tamper-evident
       (detective), not tamper-preventive**. A compromised root on AMDServer can still stop writing
-      new records or alter unpulled local files; off-box copying every 15 minutes prevents silent
-      rewriting of already-pulled history, and `wa_logger_silent` surfaces a stopped writer within
-      60 minutes.
+      new records, alter unpulled local files, or append brand-new, consistently-chained forged
+      records (post-foothold fabrication is not detectable by the chain). Off-box copying every 15
+      minutes prevents silent rewriting of already-pulled history, and `wa_logger_silent` surfaces
+      a stopped writer within ~60–75 minutes.
   - **Automated retention, chained checkpoints, and key rotation (CIS Controls v8 Control 8):**
+    - **Both-host enforcement:** The automated daily retention job runs on **both** AMDServer
+      (`/var/lib/gsmon/wa-detail/`) and aiserver (`/var/lib/gs-watch/wa-detail/` and its
+      `country.jsonl` sidecar) on the same 30-day / 90-day schedule so neither box retains raw
+      `source_ip` past 30 days (matching the tester privacy notice).
     - **Days 1–30 (full owner-only detail):** Full `source_ip` and any allowed client-derived
       metadata.
     - **Days 31–90 (anonymized owner-only detail, meeting CIS Controls v8 Control 8 ≥90-day audit
-      log retention):** Automated daily retention job rewrites records aged `> 30` days by
-      replacing `source_ip` with truncated prefix (`source_prefix`: IPv4 `/24` or IPv6 `/48`) +
-      monthly-keyed `source_hash` and stripping any client-sent fields.
-    - **> 90 days:** Purged automatically.
-    - **Chain-preserving checkpoints:** Every 30-day anonymization cut and 90-day purge cut is
-      automatic, logged as a `retention_cut` record (`pruned_through_seq`, `retained_head_hash`,
-      `cut_type: "anonymize_30d" | "purge_90d"`), chained into the live log, and anchored in
-      aiserver's own verified checkpoint ledger (`root:gs-watch 0640` with an HMAC/Ed25519
-      checkpoint seal on aiserver) so re-walking the retained log never breaks across a retention
-      cut.
+      log retention):** Automated daily retention job rewrites records aged `> 30` days on both
+      hosts by replacing `source_ip` with truncated prefix (`source_prefix`: IPv4 `/24` or IPv6
+      `/48`) + monthly-keyed `source_hash` and stripping any client-sent fields.
+    - **> 90 days:** Purged automatically on both hosts (including corresponding `country.jsonl`
+      sidecar rows on aiserver).
+    - **Chain-preserving checkpoints & re-walk rule:** Every 30-day anonymization cut and 90-day
+      purge cut is automatic, logged as a `retention_cut` record (`pruned_through_seq`,
+      `retained_head_hash`, `cut_type: "anonymize_30d" | "purge_90d"`), chained into the live log,
+      and anchored in aiserver's own verified checkpoint ledger (`root:gs-watch 0640` with an
+      HMAC/Ed25519 checkpoint seal on aiserver). Re-walk verifies full per-record SHA-256 hash
+      links for all records with `seq > pruned_through_seq` (the unrewritten active tail), verifies
+      anonymized records `<= pruned_through_seq` only for monotonic `seq` and count against the
+      anchored `anonymize_30d` checkpoint, and treats `seq <= pruned_through_seq` from an anchored
+      `purge_90d` checkpoint as legitimately absent so `wa_chain_tampered` never fires on legal
+      retention cuts.
     - **Numbers tier retention:** Follows the watcher's existing 30-day `status.json` history
       policy (W-R5 / W2).
     - **Monthly HMAC key rotation (secret handling):** The HMAC-SHA256 key (`key_id = YYYY-MM`) is
       stored root-only (`0600` in `/etc/gsmon/wa-hmac.key.d/YYYY-MM.key`, generated from
-      `os.urandom(32)`), rotated on the 1st of each month, and securely unlinked/overwritten once
-      its 90-day record window purges so old `source_hash` values cannot be reversed. The key is a
-      secret: NEVER in git, NEVER in an agent session, NEVER in a review brief.
+      `os.urandom(32)`), rotated on the 1st of each month, and unlinked (best-effort overwrite;
+      CoW filesystems/SSDs do not guarantee physical erasure, so security relies on destroying the
+      key only after its 90-day record window is purged) so old `source_hash` values cannot be
+      reversed. The key is a secret: NEVER in git, NEVER in an agent session, NEVER in a review
+      brief.
   - **Detail record format (OWASP Logging Cheat Sheet & NIST SP 800-53 Rev. 5 AU-3):**
     - Every JSONL record in the owner-only detail tier includes fixed structured fields:
       - **When:** `ts` (UTC `YYYY-MM-DDThh:mm:ssZ`, synced clock via `adjtimex`/chrony)
@@ -914,7 +941,9 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
       - **Who:** `account_class` (`"admin"|"gsmon"|"gsstew"|"owner"|"household"|"tester"|"other"`),
         `user_hash` (`16-hex|null`), `source_ip` (days 1–30; `null` on days 31–90), `source_prefix`
         (IPv4 `/24` or IPv6 `/48` on days 31–90; `null` on days 1–30), `source_hash` (`64-hex`),
-        `key_id` (`YYYY-MM`), `country` (`<ISO-3166-1-alpha-2|LOCAL|ZZ>`)
+        `key_id` (`YYYY-MM`), `country` (`"LOCAL"|null` in AMDServer's immutable chained record;
+        public-IP ISO country codes live in aiserver's `country.jsonl` sidecar keyed by
+        `(seq, record_hash)`)
       - **What:** `event` (`"ssh_login"|"gatehouse_signin"|"session_open"|"session_close"|"model_request"|"zero_session_activity"|"firewall_drop"|"heartbeat"|"retention_cut"`)
       - **Outcome:** `outcome` (`"accepted"|"refused"|"error"|"info"`)
       - **Chain:** `seq` (`uint64`), `prev_hash` (`64-hex`), `record_hash` (`64-hex`)
@@ -1054,7 +1083,7 @@ router connection table, missing daily heartbeat) and the 9a rebuild cover root 
 | W8a | aiserver log status (`gs-aiserver-status.service`/`.timer`, polkit `start`-only rule for `osmon`, numbers-only `/var/lib/gs-aiserver-status/status.json`, root-only `state/` cursors, Proving Ground stop/fence + SELinux AVC split + unit journal warnings + auth failures) | aiserver | Owner (root route) | — (no dependency on W1–W3) |
 | W9 | *(Deferred, owner 2026-12-29)* Read-only named diagnostics | Both | Both | W7 |
 | WG | Gatehouse collector: `gsmon` in `gh-watcher` read-only group + `gh-tail` in `gsmon-dump`, persistent 60 s `WatcherCollector` daemon (`StartLimitBurst=5`), daily `check_prefix()` with non-`OSError` `TransportError`, durable-queue + first-in-5m critical-event ntfy Unix-socket sink | Both | Royal chat + Owner | W3, Gatehouse G1 |
-| WA.1 | Access & activity monitoring slice 1: `sshd` journal counts (`accepted`/`refused` by account class), initial `zero_session_activity`, per-record SHA-256 hash-chained owner-only detail log + 15-min `heartbeat` + `access.chain` head in `status.json`, aiserver chain verifier (`wa_chain_tampered`, `wa_logger_silent`), monthly HMAC key rotation | Both | Royal chat + Owner | W1, W2, W3 (alerts) |
+| WA.1 | Access & activity monitoring slice 1: `sshd` journal counts (`accepted`/`refused` by account class), initial `zero_session_activity`, per-record SHA-256 hash-chained owner-only detail log + 15-min `heartbeat` + `access.chain` head in `status.json`, recurring 15-min `gsmon-dump detail wa <after_seq>` pull + aiserver chain verifier (`wa_chain_tampered`, `wa_logger_silent`), monthly HMAC key rotation | Both | Royal chat + Owner | W1, W2, W3 (alerts) |
 | WA.2 | Access & activity monitoring slice 2: Gatehouse sign-in counts, open sessions per role, `source_hash` burst alerts (`wa_refused_burst`), tester privacy notice published before first tester | Both | Royal chat + Owner | WA.1, G1, WG |
 | WA.3 | Access & activity monitoring slice 3 (required before internet exposure): firewall source-class counters, forebuilding per-instance hashed `model_requests`, offline DB-IP Country Lite MMDB lookup on aiserver, `wa_new_country` alert, automated 30-day anonymization + 90-day purge with chained checkpoints | Both | Royal chat + Owner | WA.2, W6, F5 |
 
