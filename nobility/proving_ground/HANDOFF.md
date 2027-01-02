@@ -162,6 +162,49 @@ Updated whenever a passed step is added to the `castle` snapshot (synthetic data
 
 ## Builder's status
 
+### 2027-01-01 — Steward S1.1 + S1 network checks (3, 7–11) rehearsal: PASS (0 AVCs, 0 egress drops)
+
+- **Guest & snapshot:** one throwaway guest from `castle` (`proving-ground reset --castle` before and after; **no** `save-castle`, so `castle` stays level with live AMDServer at stack v0.1 + S1 + W1.4.1), SELinux `Enforcing`.
+- **Step 1 — Guest stand-in prep & findings for next `castle` rebuild (`install_stack_guest.sh`):**
+  - Baseline confirmed: SELinux `Enforcing`, W1.4.1 (`gsmon-status.timer`) + all 6 stack units + `spm-postgres` `active`, `/usr/local/sbin/gs-update` at S1 (`72187d3e1571259bf205c5f63b9c9b34db6f8d252e9e81d0f4e0397b209df7f2`), `/root/s1-backup/gs-update.pre-s1` (`4a792658…`) present.
+  - `dnf5-plugins`: **already present** in `castle` (`dnf5-plugins-5.4.6.0-3.fc45.x86_64`, `dnf needs-restarting` available).
+  - **Finding 1 (next `castle` rebuild):** H1 HTTPS metalink overrides (`/etc/dnf/repos.override.d/`) are **absent** in `castle`; added in throwaway guest via `dnf config-manager setopt` (`99-config_manager.repo` with `&protocol=https` for `fedora` and `updates`).
+  - **Finding 2 (next `castle` rebuild):** `/etc/nftables/egress.nft` in `castle` omits `set update_cg { type cgroupsv2; }`; added in throwaway guest, `nft -c` OK, restarted `egress-rules.service` + stack + `spm-postgres` (all 9 units `active`).
+  - **Finding 3 (operational note):** Stopping `egress-rules.service` (Check 7) also stops `user@<spm_uid>.service` (`BindsTo=egress-rules.service`); recovery must start `user@<spm_uid>.service` before `spm-postgres.service`, `spm-engine.service`, and `spm-proxy.service`.
+  - Populated `/root/run/w1s1/` (`0700`, `root:root`) with `s1_gs_update_deploy.sh` (`e195befb…`) and `h1/gs-update` at S1 (`72187d3e…`).
+- **Step 2 — S1.1 stage, `apply`, `check`, S1.1 → S1 revert, re-apply S1.1:**
+  - In-guest hashes in `/root/run/s1_1/` (`0700`, `root:root`, 2/2 `OK`):
+    - `s1_gs_update_deploy.sh`: `e195befb427ed143b38c4ac1ca8c8932a03cd24d97edbea4d96cb7dab1a989de`
+    - `h1/gs-update` (S1.1): `f0eabecbb2ecf8d835e8b824d29b2a8f7b729a17a53f7167a649b6b8a7feb647`
+  - S1.1 `apply` + `check`: exit `0` / `0`; `/usr/local/sbin/gs-update` `root:root 0755` `system_u:object_r:bin_t:s0`, sha256 `f0eabecb…`; `/root/s1-backup/gs-update.pre-s1` preserved (`4a792658…`); `gs-update --bogus` → `REFUSED_ARGS` (exit `64`).
+  - Revert S1.1 → S1 via `/root/run/w1s1/s1_gs_update_deploy.sh apply` + `check`: exit `0` / `0`; installed sha256 returned to `72187d3e…`; `/root/s1-backup/gs-update.pre-s1` intact (`4a792658…`).
+  - Re-apply S1.1 via `/root/run/s1_1/s1_gs_update_deploy.sh apply` + `check`: exit `0` / `0`; installed sha256 back at `f0eabecb…`.
+- **Step 3 — Offline guards regression on S1.1:**
+  - Pre-existing `0644` `/run/gs-update.lock` tightened to `0600`.
+  - `REFUSED_UNREVIEWED` (exit `76`) for all four cases: `unreviewed` regular file, `unreviewed` dangling symlink, `installing` regular file, `installing` dangling symlink.
+  - Under held `flock`: `gs-update` → `REFUSED_LOCKED` (exit `75`); interim owner clearing command → `update running; nothing cleared` (exit `75`), synthetic marks preserved. Cleaned synthetic marks after.
+- **Step 4 — S1 network & failure checks (3, 7–11):**
+  - **Check 7 (`REFUSED_EGRESS_INACTIVE`):** with `egress-rules.service` stopped, `gs-update` exited `77`, stdout `REFUSED_EGRESS_INACTIVE`, `last-run.json` `result == "refused_egress_inactive"`. Restored `egress-rules`, `user@spm`, `spm-postgres`, and all stack units (`active`), removed test `last-run.json`.
+  - **Check 3 (`download` mode):** `gs-update download` exited `0`, stdout `DOWNLOAD_ONLY_OK` (`16` B + newline `<= 64` B), `76` s (`194/194` packages, `254.2 MiB`), journal logged (`gs-update`: `3` lines; `gs-update-dl.service`: `601` lines), `update_cg` empty after, `last-run.json` / `unreviewed` / `installing` / `/run/gs-update.running` all absent.
+  - **Check 8 (SSH drop mid-download & forced download failure; RPM snapshot sha256 unchanged `174a0385…0f12` across all three):**
+    - **8a (no TTY):** `gs-update-dl.service` became `active`, SSH client killed abruptly; `gs-update` detected disconnect, killed `gs-update-dl.service` (`inactive`), `update_cg` `0` elements, `unreviewed`/`installing`/`running` absent, `last-run.json` `result == "failed_download"`.
+    - **8b (`ssh -t`):** `gs-update-dl.service` became `active`, PTY closed & SSH client killed; `gs-update-dl.service` killed (`inactive`), `update_cg` `0` elements, `unreviewed`/`installing`/`running` absent, `last-run.json` `result == "failed_download"`.
+    - **8c (forced download failure via broken repo override):** exit `78`, stdout `FAILED_DOWNLOAD`, `update_cg` `0` elements, `unreviewed`/`installing`/`running` absent, `last-run.json` `result == "failed_download"`. Restored repo override and removed test `last-run.json`.
+  - **Check 9 (deleted-`/usr/` scan, `forebuilding.service`, `.wants/` fallback):**
+    - Baseline: `select_llm_chat_unit() == "llm-chat@hauhau.service"`, `stack_scan == 0`, `services_waiting == 1`.
+    - Deleted `/usr/local/bin/gs-test-sleep` in `llm-chat@hauhau.service` cgroup: `stack_scan == 1`, `services_waiting == 2` (`+1`), `reboot_or_restart_waiting == true`.
+    - Deleted `/usr/local/bin/gs-test-sleep-fb` in temporary `forebuilding.service`: `stack_scan == 1`, `services_waiting == 2` (`+1`), `reboot_or_restart_waiting == true`.
+    - `.wants/` fallback with `llm-chat@hauhau.service` stopped (`inactive dead`): `select_llm_chat_unit()` discovered `llm-chat@hauhau.service` via `/etc/systemd/system/multi-user.target.wants/`. Restored `llm-chat@hauhau.service` (`active`, `stack_scan == 0`).
+  - **Checks 10 & 11 (live `gs-update` + `gsmon` refresh independence + `OK_NONE` second run):**
+    - First run (Check 10 + 11c with temporary failing `gsmon-hash.service`): exit `0`, stdout `OK_INSTALLED` (`12` B + newline), `274` s, `packages_count == 194`, `packages_truncated == false`, `needs_reboot == true`, `services_waiting_count == 7` (`rpm_services_waiting=1` + `stack_services_waiting=6`), `unreviewed` & `last-run.json` written, `installing` & `/run/gs-update.running` removed before refresh. Journal recorded `gsmon-hash.service refresh failed rc=1`; `gsmon-status.service` still refreshed (`status.json` `generated_at` `2027-01-02T06:25:15Z` → `2027-01-02T06:33:37Z`, `update.unreviewed == true`, `active_run_started_at == null`, `installing_since == null`, `last_result == "ok_installed"`, `packages_count == 194`); `/var/lib/gsmon/detail/update_packages.txt` `root:gsmon 0640`, `6836` B, `194` lines; `w1_build.sh check` exit `0` (`32` `[PASS]`, `0` `[FAIL]`, `0` `[SKIP]`). Removed temporary `gsmon-hash.service`.
+    - Interim owner mark-clearing command: exit `0`, `unreviewed` absent.
+    - Second run (Check 10b + 11b, only `gsmon-status.service` present): exit `0`, stdout `OK_NONE` (`7` B + newline), `1` s, `packages_count == 0`, `unreviewed` absent, `last-run.json` `result == "ok_none"`.
+  - **Egress drops & SELinux AVCs:** **0** service-account egress drops (`0` packets / `0` bytes across all 5 service accounts and `forward`); `ausearch --input-logs -m avc,user_avc -ts 06:24:52` → `<no matches>` (**0 AVCs**).
+- **W8a host status (before / after):**
+  - Before (`2027-01-02T06:24:06Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+  - After (`2027-01-02T06:33:51Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+- **Ready for Steward S1.1 + S1 network-checks Titan window on AMDServer.**
+
 ### 2027-01-01 — `gs-appoint` (A1) rehearsal: PASS (all 6 steps, 0 AVCs, rollback clean)
 
 - **Guest & snapshot:** throwaway guest, SELinux `Enforcing`, synthetic values only (`test-gen1`, `test-gen2`, `test-gen3`, synthetic 40/64-hex), **no** `save-castle` (VM reset back to `castle` after teardown; `castle` unchanged).
