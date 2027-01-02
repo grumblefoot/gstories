@@ -162,6 +162,21 @@ Updated whenever a passed step is added to the `castle` snapshot (synthetic data
 
 ## Builder's status
 
+### 2027-01-01 — W2.1 Run 3 (old W2 `apply`+`rollback` → W2.1 `apply`+`check`+`rollback` in same throwaway guest): PASS
+
+- **Guest & snapshot:** fresh throwaway guest from `castle` (`proving-ground reset --castle` before and after; **did not** `save-castle`), synthetic `AMDSERVER_IP=192.0.2.20`, throwaway ed25519 host key, stand-in `osmon` account, SELinux `Enforcing`.
+- **In-guest hash verification:** 8/8 old W2 files (Run 1 hashes from `06b7c65a`) `OK`; 8/8 W2.1 files (`main` `1d6a5a65`) `OK`.
+- **Step 1 (old W2):** `apply` exit 0 (`KEY1_SHA256=3ef47675…55ed`), `rollback` exit 0.
+- **Step 2 (W2.1 in same guest):**
+  - `apply`: exit 0 (`KEY2_SHA256=3ef47675…55ed`, **`PUBKEY_PRESERVED=MATCH`** — printed exact same public key as Step 1).
+  - `/usr/local/lib/gs-watch/`: contains only `schema.py` (`lib_t`); **no** first-try programs (`gs-watch-pull`, `gs-watch-liveness`) left behind.
+  - `check`: exit 0 (35 `OK` lines + 1 expected `WARN (N2)` for synthetic unreachable target); `/usr/local/sbin/{gs-watch-pull,gs-watch-liveness}` labelled `bin_t`; both services `SELinux domain=unconfined_service_t`; `gs-watch-pull.service` logged `ALERT: ssh_failed reason=nonzero_exit` (no `spawn_error`); `0 SELinux denials since check started`.
+  - Guest AVCs (`ausearch --input-logs -m avc -ts 04:52:01`, covering Step 2 `apply` through `check`): `<no matches>` (**0 AVCs**).
+  - `rollback`: exit 0; `gs-watch-pull.timer=inactive`, `gs-watch-liveness.timer=inactive`.
+- **W8a host status (before / after):**
+  - Before (`2027-01-02T04:51:01Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+  - After (`2027-01-02T04:52:25Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+
 ### 2027-01-01 — W2.1 Run 2 (verify SELinux fix in throwaway guest): PASS (0 AVCs, `bin_t`, `unconfined_service_t`, rollback clean)
 
 - **Guest & snapshot:** fresh throwaway guest from `castle` (`proving-ground reset --castle` before and after; **did not** `save-castle`), synthetic `AMDSERVER_IP=192.0.2.20`, throwaway ed25519 host key, stand-in `osmon` account, SELinux `Enforcing`.
