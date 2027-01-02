@@ -162,6 +162,32 @@ Updated whenever a passed step is added to the `castle` snapshot (synthetic data
 
 ## Builder's status
 
+### 2027-01-01 — Supplemental P0 rehearsal: Plan 19 (`19_plan_E8_S1_1_window.md` 0.5) exact extracted blocks: PASS (0 AVCs)
+
+- **Source & snapshot:** `docs/plans/drafts/19_plan_E8_S1_1_window.md` draft 0.5 (`sha256: 48c0b781d65db0a41741f5975355c1a5a127aa3f3268afbea77e7393dd1ccb67`, 16 flush-left `bash` blocks extracted programmatically without manual edits). One throwaway guest from `castle` (`proving-ground reset --castle` before and after; **no** `save-castle`), SELinux `Enforcing`, with stand-in prep (`set update_cg`, HTTPS metalink overrides, S1.1 `f0eabecb…` applied via `/root/run/s1_1/s1_gs_update_deploy.sh`, synthetic `/etc/dnf/versionlock.toml` with 2 entries: `bash` + `nonexistent-lock-pkg`).
+- **1. Exact extracted blocks (`A1`, `C5` lock-diff, `B3`, `C1.2`, `C2.1`, `C3`, `C4.1`, `C4.2`):**
+  - **`A1` (`EXPECTED_LOCK_NAMES=2`):** exit `0`; `sudo env EXPECTED_LOCK_NAMES` passed through `sudo`; `tomllib` recorded `INSTALLED:bash:bash-5.3.15-2.fc45.x86_64` and `ABSENT:nonexistent-lock-pkg`; `T_START=07:11:52`.
+  - **`C5` `OK_INSTALLED` lock-diff (against synthetic `unreviewed` + `ok_installed` `last-run.json`, removed after):** exit `0`, `C5 OK_INSTALLED LOCK & MARK CHECKS: PASS`.
+  - **`B3`:** exit `0`, `B3 OFFLINE GUARDS: PASS` (0 leftover artifacts).
+  - **`C1.2` (verbatim on `castle`):** exit `0`, `OUT=REFUSED_EGRESS_INACTIVE RC=77`, `last-run.json` `result == "refused_egress_inactive"`. *Guest stand-in note:* because `tailscaled.service` is not installed on `castle`, `systemctl start tailscaled.service "user@$(id -u spm).service"` failed on missing `tailscaled.service` without starting `user@spm` (causing `spm-postgres`/`spm-engine` to wait until `user@spm` was started separately after `C1.2`); on AMDServer `tailscaled.service` exists so both start together.
+  - **`C2.1` (8a):** exit `0`, `OUT=FAILED_DOWNLOAD RC=78`, `C2.8a FORCED DOWNLOAD FAILURE: PASS` (0 leftover artifacts).
+  - **`C3` (`download`):** exit `0`, `OUT=DOWNLOAD_ONLY_OK BYTES=16 RC=0` (0 leftover artifacts).
+  - **`C4.1` (Check 9 + S1.1 discovery):** exit `0`, `n0=0 n1=1 wait0=1 wait1=2 reb1=True`, `C4.1 CHECK 9 + S1.1 DISCOVERY: PASS`.
+  - **`C4.2` (Check 11b + 11c):** exit `0`, `C4.2 CHECK 11b + 11c: PASS`.
+- **2. Negative `update_cg` assertion check (Claude R2 Finding 1):**
+  - While `gs-neg-cg-test` (`NFTSet=cgroup:inet:egress:update_cg`) ran: `( set -euo pipefail; SET=$(sudo nft list set inet egress update_cg); [[ "$SET" != *"elements = {"* ]] )` exited `1` (non-zero).
+  - After stopping `gs-neg-cg-test`: same assertion exited `0` (`NEGATIVE_UPDATE_CG_CHECK: PASS`).
+- **3. `C2.2` Python disconnect driver over real multiplexed `ControlMaster` SSH socket + disconnect-ignoring stub backstop (Claude R3–R5 P0):**
+  - Opened `ControlMaster=yes` SSH socket (`ControlPath=<0700-tmpdir>/cm`, `Master running`) with `0600` synthetic IP scratch files (`192.0.2.10`, `192.0.2.20`) and `$HOME/.ssh/proving_ground_ed25519` / `proving_ground_known_hosts`.
+  - **Real S1.1 (`C2.2` verbatim, `no_tty` + `pty`):** exit `0` (`6.8` s), printed both `CHECK_8_NO_TTY_PASS` and `CHECK_8_PTY_PASS` (proving `Sent signal SIGKILL|code=killed, status=9` journal match and non-blocking mux behaviour).
+  - **Disconnect-ignoring stub backstop (`for MODE in no_tty` over same `ControlMaster` socket):** root `0755` `bin_t` stub ignoring `SIGHUP` + holding `/run/gs-update.lock` + running `gs-update-dl.service` (`sleep 120` in `update_cg`) without polling stdout. Driver did **not** hang on mux pipe; timed out cleanly at `25.8` s (`rc=1`), printing `FAIL_DISCONNECT_TIMEOUT mode=no_tty guard=NO_INSTALL_DETECTED` and `backstop_on_exit mode=no_tty guard=NO_INSTALL_DETECTED`; post-check confirmed `gs-update-dl.service` `inactive` and `update_cg` empty (`elements = {` absent).
+  - Closed `ControlMaster` (`ssh -O exit`), removed temp dir (`tmpdir_exists=False`).
+- **Guest SELinux AVCs (`ausearch --input-logs -m avc,user_avc -ts today 07:11:52`):** `<no matches>` (`ausearch_rc=1`, **0 AVCs**).
+- **W8a host status (before / after):**
+  - Before (`2027-01-02T07:10:45Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+  - After (`2027-01-02T07:15:15Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+- **Plan 19 (0.5) precondition P0 satisfied.**
+
 ### 2027-01-01 — Steward S1.1 + S1 network checks (3, 7–11) rehearsal: PASS (0 AVCs, 0 egress drops)
 
 - **Guest & snapshot:** one throwaway guest from `castle` (`proving-ground reset --castle` before and after; **no** `save-castle`, so `castle` stays level with live AMDServer at stack v0.1 + S1 + W1.4.1), SELinux `Enforcing`.
