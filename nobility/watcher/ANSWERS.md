@@ -19,7 +19,7 @@ not execute `ssh_exec_t`. The liveness unit "executed cleanly" in `init_t` too. 
 programs are in `/usr/local/sbin` and `/usr/local/bin` (`bin_t`). `matchpathcon` on aiserver: `/usr/local/sbin`,
 `/usr/local/bin` → `bin_t`; `/usr/local/lib/...` → `lib_t`; `/usr/local/libexec/...` → `usr_t` (not a fix).
 
-**W2.1 brief (owner: go given when this entry is relayed to you), at most 5 items:**
+**W2.1 brief, at most 5 items** (the go comes from the owner in your chat, `AGENTS.md` step 1):
 1. **Move the two programs** to `/usr/local/sbin/gs-watch-pull` and `/usr/local/sbin/gs-watch-liveness` (as W1 does),
    root:root 0755; keep `schema.py` in `/usr/local/lib/gs-watch/` (root:root 0644) and import it from that fixed path
    instead of the script's own folder. No `semanage` rule. Update both units' `ExecStart=` and `ReadOnlyPaths=`.

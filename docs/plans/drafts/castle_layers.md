@@ -1,7 +1,9 @@
 <!-- Owner's layer model for AMDServer's services, mapped onto the specs. Draft for discussion. -->
 # AMDServer service layers: the castle model
 
-DRAFT 0.2, 2026-12-28 (0.2: the owner's answers, section 5). Not reviewed, nothing built. It names the layers the owner described and maps
+DRAFT 0.2, 2026-12-28 (0.2: the owner's answers, section 5). Not reviewed. Point in time: since then
+the keep (SPM), parts of E8 and the cells' first increments are live; `royalty/STATE_OF_THE_REALM.md`
+says what is built. "The AMDServer chat" below is now Royalty. It names the layers the owner described and maps
 each onto the specs and plans that already cover it, so the gaps show. Where a spec exists, it
 governs; this note decides nothing on its own.
 

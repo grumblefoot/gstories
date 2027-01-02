@@ -15,6 +15,35 @@ Watch AMDServer, and later aiserver's own admin side, with no model and no power
 
 ## Where things stand
 
+- **Increment W2.1 (SELinux executable layout fix: `/usr/local/sbin` `bin_t` + fixed `/usr/local/lib/gs-watch` import + migration/rollback + `bin_t`/`unconfined_service_t`/0-AVC `check` proofs + tests + docs) — Hermes R1 + Claude D6 R2–R4 Clean LGTM at reviewed commit `4beb52fc` (2027-01-01 — ready for Royalty inspection & Proving Ground Fedora 45 SELinux-enforcing rehearsal before aiserver retry):**
+  - **All 5 items from `ANSWERS.md` ("2027-01-01: W2's first try rolled back (SELinux); go for W2.1") implemented:**
+    1. **Move executables to `/usr/local/sbin/` (`bin_t`):** Moved `gs-watch-pull` and `gs-watch-liveness` to `/usr/local/sbin/` (`root:root 0755`, SELinux `bin_t`, no `semanage` rule); kept `schema.py` in `/usr/local/lib/gs-watch/` (`root:root 0644`). Both scripts resolve `INSTALLED_SBIN_DIR.resolve()` so Fedora 45's `/usr/local/sbin -> bin` symlink (confirmed live on aiserver) maps cleanly to `/usr/local/lib/gs-watch` under `python3 -IB`. Updated `gs-watch-pull.service` and `gs-watch-liveness.service` `ExecStart=` and `ReadOnlyPaths=`.
+    2. **`apply` / `rollback` migration (`nobility/watcher/w2/w2_install.sh`):** Extracted `snapshot_w2_files()` covering both `/usr/local/sbin/` and `/usr/local/lib/gs-watch/` (including legacy `gs-watch-{pull,liveness}`) while preserving pre-W2.1 `initial/` `code_*` records; `apply` removes legacy `/usr/local/lib/gs-watch/gs-watch-{pull,liveness}` and runs `restorecon` on the new `/usr/local/sbin/` files; `rollback` removes `/usr/local/sbin/` binaries and restores prior state (including pre-W2.1 `initial/` fallback).
+    3. **`check` SELinux proofs (`nobility/watcher/w2/w2_install.sh`):** Verifies legacy lib programs are absent, checks both executables are `bin_t` (`stat -c '%C'` + `matchpathcon -V`), drains any in-flight timer run before `check_ts`, proves both units ran post-exec in `unconfined_service_t` (failing on `init_t`, `unknown`, missing, or other domains) via each root-owned executable's `/proc/self/attr/current` line (`SELINUX_DOMAIN=<type>`) under `_SYSTEMD_UNIT=<unit>`, requires `auditd` active + 0 SELinux denials via `LC_ALL=C ausearch --input-logs -m avc,user_avc -ts <start>` (printing up to 5 compact `comm`/`scontext`/`tcontext` lines on failure), and keeps `reason=spawn_error` forbidden.
+    4. **Offline tests (`nobility/watcher/tests/test_w2.py`):** Added tests for `_resolve_schema_dir` (including a symlinked `sbin -> bin` directory), `read_selinux_domain` + both `main()` functions emitting `SELINUX_DOMAIN=`, unit `ExecStart=`/`ReadOnlyPaths=`, `snapshot_w2_files` + `apply`/`rollback` migration (including mixed pre-W2.1 `initial/` fallback), `check_bin_label`, `check_selinux_domain` (`init_t` failing), `count_avc_lines`, and `format_avc_summary`.
+    5. **Docs (`nobility/watcher/W2_NOTES.md`, `nobility/watcher/SPEC.md` v0.16):** Updated `W2_NOTES.md` (layout, SELinux lesson, `/usr/local/sbin -> bin`, first-try rollback state) and `SPEC.md` (`W-R1`, §9 live-box discovery entry with numbers only, Changelog `0.16`).
+  - **Reviewed commit:** `4beb52fc` (branch tip adds only `docs/audits/watcher_w2_1_r4_claude.md` and this `HANDOFF.md` update).
+  - **Test commands & results (verified at `4beb52fc`):**
+    - `bash -n nobility/watcher/w2/w2_install.sh` → exit `0`.
+    - `/home/osmon/Desktop/Experiments/gstories/.venv/bin/python -m pytest -q nobility/watcher/tests/test_w1.py nobility/watcher/tests/test_w2.py nobility/watcher/tests/test_w8a.py` → **82 passed** in 3.39 s.
+  - **Review reports (applying `docs/reviewers/security-architect.md`):**
+    - `docs/audits/watcher_w2_1_r1_hermes.md` (Round 1 at `43a60c2b` — **LGTM with minor notes**, 0 blocking, 0 significant)
+    - `docs/audits/watcher_w2_1_r2_claude.md` (Round 2 at `8f3b89b7` — **Changes requested**: caught Fedora 45 `/usr/local/sbin -> bin` symlink B1 and journald pre-exec `_SELINUX_CONTEXT` S1, plus minor notes 1–4, 6; all fixed at `3573d617`)
+    - `docs/audits/watcher_w2_1_r3_claude.md` (Round 3 at `3573d617` — **LGTM with minor notes**, 0 blocking, 0 significant; fixed Notes 1, 3, and 4 at `4beb52fc`)
+    - `docs/audits/watcher_w2_1_r4_claude.md` (Round 4 final at `4beb52fc` — **LGTM**, 0 blocking, 0 significant; confirms Proving Ground Fedora 45 SELinux-enforcing rehearsal of `apply`, immediate `check` verifying `unconfined_service_t`, `ssh` starting without `spawn_error`, 0 AVCs, and `rollback` before aiserver retry).
+  - **SHA-256 of every W2 file to install on aiserver & reviewed files (at `4beb52fc`):**
+    - `nobility/watcher/w2/w2_install.sh` (**changed**): `55bd77b172a92a2c2793cb1a75152ee6d35668a10b011a9bd77544d8c50cda5a`
+    - `nobility/watcher/w2/gs-watch-pull` (**changed**): `e81b37f5941d95b6f185cbf6695aaa9f7b11cb8b37a44eb82b1fe733834ad822`
+    - `nobility/watcher/w2/gs-watch-liveness` (**changed**): `42ae9985862f9b14eedc50da9c9cc38b9d6a136c5506b00b72bf8877c7679475`
+    - `nobility/watcher/w2/schema.py` (unchanged): `014a65107ade799489789f4324ee5fece2227d9962e6901e725b258a15262135`
+    - `nobility/watcher/w2/gs-watch-pull.service` (**changed**): `d80c7614532413e758f9e30038fe7ac8d90a97e0e105e01e40ab769bbb04cac1`
+    - `nobility/watcher/w2/gs-watch-pull.timer` (unchanged): `e41f929c285f41e23f83ea11e19d8d17826f88c583cd9d7311aae4469f7c453a`
+    - `nobility/watcher/w2/gs-watch-liveness.service` (**changed**): `589b0eac561eed6df345057b4bee77383ca34b230ee77d35f4b05e32eff5b98c`
+    - `nobility/watcher/w2/gs-watch-liveness.timer` (unchanged): `22d0088f409bb718a81199c6c9894d0c059b8053e74ce06c8982a0d181643a7e`
+    - `nobility/watcher/tests/test_w2.py` (**changed**): `6c0b3b8b90c6b33d3d4513580d9d76893dc86579e556a80f328e2d807579ccb6`
+    - `nobility/watcher/W2_NOTES.md` (**changed**): `7bd304143ab90bee711bf07a1c027baa293718f1aa6a59291e4e98a2d4cf48b3`
+    - `nobility/watcher/SPEC.md` (**changed**): `c9ca7e8fccce8bd54d5c006e42500dc15e17ab139304141fae9ab617e391c49a`
+
 - **Increment WA Spec (`SPEC.md` v0.15 — `W-R20` / `W-C16`, `WA.1`–`WA.3`, spec only / no build) + `w1_build.sh check` 32 `[PASS]` count reconciliation — Hermes R1 + Claude D6 R2–R4 LGTM at reviewed commit `f9f6aaa3` (2027-01-01 — ready for Royalty inspection & owner decisions before WA.1 build):**
   - **WA Spec (`nobility/watcher/SPEC.md` v0.15):**
     - Two-tier design: agent-safe numbers tier (`status.json` `access` added to `W-R5`, optional during rollout) + owner-only E-D4 detail tier (`/var/lib/gsmon/wa-detail/` → aiserver `/var/lib/gs-watch/data/wa-detail/` via dedicated `W-R6` `wa-tail <after_seq>` leaving `W-R11` untouched).
