@@ -232,3 +232,14 @@ rehearsed in the Proving Ground first (`nobility/proving_ground/ANSWERS.md`, 202
   `/root/run/w2/` goes to the watcher (its file). P4/P5 reordered.
 - P5 is met: run 2 passed (`nobility/proving_ground/HANDOFF.md`, 2027-01-01, merged `d3ebe56a`). Run 3 (W2.1 over
   the first try's leftovers, in one guest) was asked for on 2027-01-01 and must pass too.
+
+## 12. Retry, 2027-01-01: W2 live
+
+Runbook 0.3. A: staged, 8/8 against section 2; address and host-key files identical to the first try's. B: 10/10
+hashes in `/root/run/w2_1/` (owner); `apply` printed the first try's key; `check` all OK. C (start 20:57): Enforcing,
+timer active, key file empty; fingerprints match; key installed (130 B, `etc_t`, temp removed); W1 `check` 32
+`[PASS]`; refused from 127.0.0.1 (1 line). D: `pull_ok` 2746 B, age 58 s, `pull_missed` resolved, `liveness_ok`,
+both units `unconfined_service_t`, 0 AVCs on both machines, 1 accepted login, 0 failed units. E: records
+(`nobility/watcher/w2/expression_record_aiserver.md`, `amdserver/AGENT.md` live and mirror `5b42ec73…`, watcher
+`SPEC.md` section 9), `/tmp/w2_1/` removed, session closed (`ssh -O exit`). `/root/run/w2/` (the first try) can be
+deleted by the owner; `/root/run/w2_1/` stays for rollback.

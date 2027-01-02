@@ -8,7 +8,7 @@ chat that reads it next. This file is a record, not authority: rules live in the
 whenever something goes live, rolls back, or changes hands. One commit per update, dated in the heading
 below. Sections keep their order, so a diff shows what changed.
 
-_Last updated: 2027-01-01 (after the W1 window: W1 live)._
+_Last updated: 2027-01-01 (after the W2 retry: W2 live; full rewrite due on hand-over day)._
 
 ---
 
@@ -51,9 +51,9 @@ _Last updated: 2027-01-01 (after the W1 window: W1 live)._
 - **Controls in place:** per-account and whole-box egress rules (E7a, H1), DNS closed (H1a), controlled
   updates through `gs-update` (**S1 live** since 2026-12-31), dnf excludes, version locks (kernel, ROCm,
   tailscale), Titan-only admin login (B1a), Tailscale 1.106.6, **W1 live** since 2027-01-01 (the watcher's
-  numbers-only `status.json` every 15 min; `gsmon` may log in from aiserver's LAN address, key empty until W2).
-- **Not yet:** W2 (aiserver pulls `status.json`; its key goes into `/etc/ssh/authorized_keys/gsmon`). S1's
-  network checks (3, 7–11), before S2.
+  numbers-only `status.json` every 15 min), **W2 live** since 2027-01-01 (aiserver pulls it every 15 min through `gsmon`, one
+  `from=`-restricted key).
+- **Not yet:** W3 (phone alerts), W7 (the royal chat's read-only export). S1's network checks (3, 7–11), with S1.1, before S2.
 - **Live interim gaps (stated, accepted for household use):** Cockpit still listens on 9090 (the firewall lets
   only aiserver reach it); `amdserveradmin` has password-free `sudo`; during a Titan window the reused connection
   (`~/.ssh/cm/`) can be used by any `osmon` process on aiserver, so windows stay short and end with
