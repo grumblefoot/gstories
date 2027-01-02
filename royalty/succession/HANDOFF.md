@@ -62,4 +62,21 @@ to be installed; the test command and its result; the review reports. Leave noth
 
 ## Where things stand
 
+- **2027-01-01 (return from succession build chat — Increment A1 `gs-appoint` built & reviewed, Opus R3 clean LGTM):**
+  - **Reviewed commit:** `f2c998cb0addfdd4b0ed00a3106e8441e0c4aac8` (change `vnpkrnyn`); branch `royal_succession` tip differs from `f2c998cb` only in this `HANDOFF.md` entry. No design deviations from `royalty/APPOINTMENTS.md` draft 0.2; nothing run as root on aiserver.
+  - **SHA-256 of every file reviewed and to be installed** (verified via `jj file show -r f2c998cb <path> | sha256sum`):
+    - **To be installed / run via `/root/run/succession/`:**
+      - `royalty/succession/gs-appoint` (`-> /usr/local/sbin/gs-appoint`, `root:root 0755`, `bin_t`): `2fb11844d9c0bc7ff9c778f5056c6115784122a3e7f5c7ef345d7c2c13018898`
+      - `royalty/succession/gs_appoint_install.sh` (root installer `apply` / `check` / `rollback`): `9758248da5e564219e2d33a92400fa02f40ec5eb240a5b7183e1b0b2a745239b`
+    - **Tests and operator notes reviewed:**
+      - `royalty/succession/tests/test_gs_appoint.py`: `cdc6f4ff9e532ccd3a55e1ae01d2151abf77886ef6537981c1c6f8c813ec216e`
+      - `royalty/succession/NOTES.md`: `128423d7ad0248d6e89476eb1ce71f0a48a845d36bcdb5fa14666c91575b164b`
+  - **Test commands and results (offline, unprivileged):**
+    - `/usr/bin/python3 -IB -m unittest discover -s royalty/succession/tests -v` -> `Ran 19 tests in 1.472s — OK` (system Python 3.15.3 with `-IB`).
+    - `pytest royalty/succession/tests/test_gs_appoint.py -v` -> `19 passed, 116 subtests passed in 1.63s` (Python 3.14.5).
+  - **Review reports (committed in `f2c998cb`):**
+    1. `docs/audits/gs_appoint_r1_hermes.md` (`54ee3c5ecbf599cefdc2f643e52b3f3759b02efc147378eae219208cf37f1c59`) — `hermes-goldfish`: `LGTM with changes` (1 should-fix on post-rename directory `fsync` error preserving the new snapshot, plus notes on `gen` digit bound / `OSError` clean exit, pre-creating `.appointments.lock` `0600` in `apply`, fault-injection subtests, and `resolved_sbin` check; all applied).
+    2. `docs/audits/gs_appoint_r2_hermes.md` (`df47f5b2f7dddd92e575dcd86437d5acf01cf707f0f908c88147e96728cb0193`) — `hermes-goldfish`: `LGTM with changes` (all R1 fixes verified; 1 should-fix adding an executable `RESTORECON_PATH` non-zero exit test to match `NOTES.md`, plus 2 notes on `BaseException`-safe `committed` flag and testing `rollback` when `.appointments.lock` was removed; all applied).
+    3. `docs/audits/gs_appoint_r3_claude.md` (`ad5e01320674fbc99a2cb6271b287e0bb0b2002bd34b350616187d7a3b623cfd`) — `claude-goldfish` (Opus, applying `docs/reviewers/security-architect.md`): **clean `LGTM`** (0 blocking, 0 should-fix, 6 optional notes left untouched so the committed files match the exact reviewed hashes).
+  - **Next step (`AGENTS.md` step 6 / `HANDOFF.md` item 4):** Ready for Royalty's inspection and for Royalty to brief the Proving Ground (`nobility/proving_ground/`) to rehearse `gs_appoint_install.sh apply`, `check`, `gs-appoint` with synthetic values (both First use steps and `--check`), the `rollback` guard when `/etc/gstories/appointments` exists, and clean `rollback` in a throwaway Fedora 45 guest with SELinux enforcing.
 - 2027-01-01: hand-off written by the royal chat (Generation 1). Waiting for the owner's go in your chat.
