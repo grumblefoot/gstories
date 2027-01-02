@@ -3,6 +3,79 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2027-01-01: rehearse Steward S1.1 and S1's network checks (3, 7–11)
+
+The `gs-appoint` rehearsal (all 6 steps, 0 AVCs) passed and is merged (`741c0992`), and `gs-appoint` is live on
+aiserver with Generation 2 appointed (`669be09a`). Thank you.
+
+**Next rehearsal:** Steward **S1.1** (`nobility/steward/HANDOFF.md`, `nobility/steward/PLAN.md` v0.10) together with
+S1's deferred network and failure checks (**checks 3 and 7–11** from `PLAN.md`), ahead of Generation 2's first
+AMDServer Titan window. Files on `main` (verify SHA-256s in the guest after copying into root-owned folders):
+- `amdserver/e8/s1_gs_update_deploy.sh`: `e195befb427ed143b38c4ac1ca8c8932a03cd24d97edbea4d96cb7dab1a989de`
+- `amdserver/e8/h1/gs-update` (S1.1): `f0eabecbb2ecf8d835e8b824d29b2a8f7b729a17a53f7167a649b6b8a7feb647`
+- Already installed in `castle` (S1 live on AMDServer): `/usr/local/sbin/gs-update` `72187d3e1571259bf205c5f63b9c9b34db6f8d252e9e81d0f4e0397b209df7f2`
+
+Run in one throwaway guest from `castle` (`proving-ground reset --castle` before and after; **no** `save-castle`, so
+`castle` stays level with live AMDServer until the S1.1 window):
+
+1. **Guest stand-in prep (record what `install_stack_guest.sh` lacks for the next stack rebuild):**
+   - Confirm SELinux `Enforcing`, W1.4.1 active, and `/usr/local/sbin/gs-update` currently at S1 (`72187d3e…`).
+   - Check whether `dnf5-plugins` (`dnf needs-restarting`) and H1's HTTPS metalink overrides (`/etc/dnf/repos.override.d/`,
+     `&protocol=https`) are present in `castle`; install/add them in the throwaway guest if missing, and note both as
+     findings for the next `castle` rebuild.
+   - `castle`'s `/etc/nftables/egress.nft` omits H1's `set update_cg { type cgroupsv2; }` inside `table inet egress`,
+     which `gs-update` needs for `NFTSet=cgroup:inet:egress:update_cg` and `nft list set inet egress update_cg`. Add
+     `set update_cg { type cgroupsv2; }` to `/etc/nftables/egress.nft` in the throwaway guest, restart
+     `egress-rules.service`, and confirm all stack units plus `spm-postgres` (lingering `spm` Quadlet) are active again.
+   - Ensure `/root/run/w1s1/` (`0700`, `root:root`) holds `s1_gs_update_deploy.sh` (`e195befb…`) and `h1/gs-update` at
+     S1 (`72187d3e…`), matching `/root/run/w1s1/` on live AMDServer, and `/root/s1-backup/gs-update.pre-s1` exists.
+2. **Stage S1.1, `apply`, `check`, and S1.1 → S1 revert path (Claude R2 Note 1 / R3 Note A):**
+   - Stage `s1_gs_update_deploy.sh` and S1.1 `h1/gs-update` into `/root/run/s1_1/` (`0700`, `root:root`), check both
+     SHA-256s in `/root/run/s1_1/`, leaving `/root/run/w1s1/` untouched at S1 (`72187d3e…`).
+   - Run `/root/run/s1_1/s1_gs_update_deploy.sh apply` and `check`: confirm `/usr/local/sbin/gs-update` is `0755`,
+     `root:root`, `bin_t`, sha256 `f0eabecb…`, `/root/s1-backup/gs-update.pre-s1` preserved, and `REFUSED_ARGS` (`64`).
+   - Revert S1.1 → S1 with `/root/run/w1s1/s1_gs_update_deploy.sh apply` and `check` (confirming installed sha256
+     returns to `72187d3e…` with `/root/s1-backup/` still intact), then re-apply S1.1 from `/root/run/s1_1/` (`apply` +
+     `check`, back at `f0eabecb…`).
+3. **Quick offline guards regression on S1.1:**
+   - Pre-existing `0644` `/run/gs-update.lock` tightened to `0600` + `REFUSED_UNREVIEWED` (`76`) for `unreviewed` and
+     `installing` (regular file and symlink); `REFUSED_LOCKED` (`75`) under a held `flock` + interim owner clearing
+     command refuses (`75`) and removes nothing; clean all synthetic marks.
+4. **S1 network and failure checks (3, 7–11 from `nobility/steward/PLAN.md`):**
+   - **Check 7 (`REFUSED_EGRESS_INACTIVE`):** stop `egress-rules.service`, run `gs-update`, confirm exit `77`, stdout
+     `REFUSED_EGRESS_INACTIVE`, and `last-run.json` `result == "refused_egress_inactive"`. Restart
+     `egress-rules.service` and bring all stack units + `spm-postgres` back to `active`; remove test `last-run.json`.
+   - **Check 3 (`download` mode):** run `sudo /usr/local/sbin/gs-update download`; confirm exit `0`, stdout
+     `DOWNLOAD_ONLY_OK` (`<= 64 B`), `dnf` output in journal (`-t gs-update` / `-u gs-update-dl.service`),
+     `update_cg` empty after, `last-run.json` and `unreviewed` absent, `/run/gs-update.running` removed.
+   - **Check 8 (SSH drop mid-download, both without TTY and with `ssh -t`, plus forced download failure):** clear the
+     `dnf` cache (`dnf clean all`) before each disconnect sub-test so `gs-update-dl.service` stays active long enough
+     to drop the client mid-download; confirm `gs-update-dl.service` is killed, `update_cg` is empty, nothing is
+     installed, `unreviewed` is absent, and `last-run.json` records `failed_download` (also confirm exit `78` /
+     `FAILED_DOWNLOAD` on a forced download failure, e.g. broken repo override, then restore). Remove test
+     `last-run.json`.
+   - **Check 9 (deleted-`/usr/` mapping scan + S1.1 `.wants/` fallback and `forebuilding.service`):** copy a test sleep
+     binary under `/usr/local/bin/`, start it inside a monitored stack unit's cgroup (test both `llm-chat@hauhau.service`
+     and a temporary `forebuilding.service` stand-in, plus verify `select_llm_chat_unit()` discovers
+     `llm-chat@hauhau.service` via `/etc/systemd/system/multi-user.target.wants/` when no active `llm-chat@*` unit is
+     loaded), unlink the binary while mapped (`(deleted)`), and confirm `services_waiting_count` rises and
+     `reboot_or_restart_waiting == true`. Remove the temporary binary/unit and restore `llm-chat@hauhau.service`.
+   - **Checks 10 & 11 (live `gs-update` install + `gsmon` refresh independence + `OK_NONE` second run):**
+     - Install a temporary failing `gsmon-hash.service` (`ExecStart=/usr/bin/false`) alongside W1.4.1's real
+       `gsmon-status.service` (exercising Check 11c while Check 10 runs; note Check 11b without `gsmon-hash.service` on
+       the second run or vice versa).
+     - Run `sudo /usr/local/sbin/gs-update`: confirm `OK_INSTALLED` (exit `0`, `packages_count > 0`, `unreviewed` and
+       `last-run.json` written, `installing` and `running` removed before refresh, `gsmon-status.service` refreshed
+       despite `gsmon-hash.service` failing, W1 `status.json` `update` block + `detail/update_packages.txt` populated
+       and `w1_build.sh check` 32 `[PASS]`). Remove temporary `gsmon-hash.service` (`daemon-reload`).
+     - Run `PLAN.md`'s interim owner mark-clearing command to clear `unreviewed`, then run `sudo /usr/local/sbin/gs-update`
+       a second time (with only `gsmon-status.service` present, Check 11b): confirm `OK_NONE` (exit `0`,
+       `packages_count == 0`, no `unreviewed` written, `last-run.json` `result == "ok_none"`).
+     - Confirm **0** service-account egress drops and **0** SELinux AVCs (`ausearch --input-logs -m avc,user_avc -ts <start>`).
+5. **Teardown:** `proving-ground reset --castle` (no `save-castle`), check W8a host status before and after.
+
+Record all numbers, exit codes, status words, and guest stand-in findings in `HANDOFF.md`. Waiting for the owner's go in your chat.
+
 ## 2027-01-01: rehearse `gs-appoint` (the royal appointments file)
 
 Runs 2 and 3 passed and are merged; W2 is live on aiserver (2027-01-01). Thank you.
