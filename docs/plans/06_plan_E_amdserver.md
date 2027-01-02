@@ -1,8 +1,12 @@
 # Plan E: AMDServer, the service box
 
-Rev 3, 2026-12-18 (rev 2 the same day, rev 1 2026-12-15). Rev 2 set the order from step 7 to
-go-live: build and test on the home LAN, rebuild from the recipe, move to the isolated network, then
-the tunnel. Rev 3 adds the D6 review of rev 2 (section 7). Status: draft, rev 2 reviewed. Follow-up plan named in plan D (D1). Plan D's
+Rev 4, 2027-01-01 (rev 3 2026-12-18, rev 2 2026-12-18, rev 1 2026-12-15). Rev 4 folds in the admin-seat
+revision (`docs/plans/drafts/11_plan_E_rev_admin_seat.md` 0.6, decided at 0.5 by the owner 2026-12-29:
+`aiserver` stays the admin seat through its separate `osmonadmin` account, watcher and steward keep
+narrow keys, and agents hold none). Rev 3 added the D6 review of rev 2 (section 7); rev 2 set the order
+from step 7 to go-live: build and test on the home LAN, rebuild from the recipe, move to the isolated
+network, then the tunnel. Status: draft; rev 2, the admin-seat revision, and rev 4's fold reviewed
+(section 7; `docs/audits/plan_E_rev05_fold_r{1,2,3}_claude.md`). Follow-up plan named in plan D (D1). Plan D's
 rules apply: small steps, each built on the owner's go and checked by one reviewer (plan D, D6);
 two independent reviewers, one not Claude, before any tester goes live or the tunnel opens.
 
@@ -46,8 +50,8 @@ caps aren't raised. Cabling is the owner's hardware matter, outside this plan (o
 | E-D1 | Fedora Server, headless: no desktop holding VRAM, fewer packages, no desktop admin pop-ups. Newest Fedora release at install time. |
 | E-D2 | No disk encryption during hardware checks and measurement (E1 to E6). Disk encryption, unlocked by the TPM at boot, is added as a recipe setting at the move to the Cloudflare-connected service box. SPM data is not kept; testers are told it is wiped as routine maintenance. Physical access by an intruder is out of scope (owner, 2026-12-15): the focus is attacks over the network. |
 | E-D3 | Bring-up and testing on the main home network. Until the move to the isolated network (E2), the box is an ordinary home PC: no SPM data, no tester accounts, no tunnel. Amended 2026-12-18: SPM itself is installed and tested here in step 7, with the owner's own test content only; no household or tester chats or cards. |
-| E-D4 | Amended 2026-12-15. During the test phase (E3 to E6; extended 2026-12-18 to steps 7 and 8), the owner's agents on aiserver set AMDServer up over SSH from `osmon`, with a key made for this phase; the owner approves each command and types any password. Cockpit may stay on, reachable from aiserver's address only. Accepted because AMDServer holds no user data or lasting secrets in this phase and is wiped after testing; the owner judges aiserver not compromised. Before the move to the isolated network: wipe, rebuild from the recipe, no aiserver key, no Cockpit; remote admin from then on over the tailnet (E4) only. |
-| E-D5 | Rebuilds come from a recipe on an install USB prepared on aiserver and used at AMDServer's console: Fedora's signed install ISO plus a Kickstart file (an answer file that runs the installer with no questions) and setup scripts, all short text kept in this repo with no secrets. Not a copy of a configured disk: a recipe can be read before each rebuild, installs current packages, and issues new keys every time. Data and admin rights flow one way, aiserver to AMDServer, by USB only. The first install (E3) is done by hand; the recipe is written in E8, once the settings from E5 and E6 are settled. Before each rebuild, the SSD is erased with `blkdiscard`. Models are downloaded again or copied from a separate store and checked against a hash list. If restore time becomes a problem, Fedora's image builder can turn the same recipe into a fresh disk image each time. |
+| E-D4 | Amended 2026-12-15, and revised 2026-12-29 (`drafts/11_plan_E_rev_admin_seat.md` 0.5). During the test phase (E3 to E6; extended 2026-12-18 to steps 7 and 8), agents on aiserver set AMDServer up over LAN SSH (since B1a, 2026-12-29, only inside owner-opened Titan SSH windows; the earlier password-free test key is removed), and once internal testers use AMDServer its chats, cards, Postgres chat tables and SPM logs are attacker-written text (`AGENTS.md`). Cockpit may stay on during the LAN phase, reachable from aiserver's LAN address only. Before the move to the isolated network: wipe, rebuild from the recipe, no Cockpit, and **no agent (`osmon`) key** (`osmon` is walled off from AMDServer). `aiserver` stays the admin seat through its separate console-only admin account `osmonadmin` (Titan SSH keys, `sudo` with password + Titan touch, running manifest-checked scripts via `gs-run`), while the deterministic watcher (`gs-watch` → `gsmon`) and steward (`gs-steward` → `gsstew`) keep narrow forced-command keys over the tailnet (E4). |
+| E-D5 | Revised 2026-12-29 (`drafts/11_plan_E_rev_admin_seat.md` 0.5). Rebuilds come from a recipe on an install USB prepared on aiserver and used at AMDServer's console: Fedora's signed install ISO plus a Kickstart file (an answer file that runs the installer with no questions) and setup scripts, all short text kept in this repo with no secrets. Not a copy of a configured disk: a recipe can be read before each rebuild, installs current packages, and issues new keys every time. Rebuild media flows one way by USB (verified against publishers' signatures or the owner's root-owned manifest); after 9a/9b ongoing admin runs from `aiserver`'s `osmonadmin` via `gs-run` over tailnet SSH, and routine watching and standing-approval jobs run through `gs-watch` and `gs-steward` — agents (`osmon`) hold no key and have no path to AMDServer. The first install (E3) is done by hand; the recipe is written in E8, once the settings from E5 and E6 are settled. Before each rebuild, the SSD is erased with `blkdiscard`. Models are downloaded again or copied from a separate store and checked against the manifest's hash list. If restore time becomes a problem, Fedora's image builder can turn the same recipe into a fresh disk image each time. |
 | E-D6 | The PCIe cabling is out of scope for this plan; the owner handles it. The power cap in E5 stays. |
 
 ## 4. Steps
@@ -86,8 +90,9 @@ caps aren't raised. Cabling is the owner's hardware matter, outside this plan (o
      never typed or pasted into an agent session, and never goes in git, AGENT.md, the recipe or the
      USB stick; the owner types it at the console. (The first passphrase appeared in an agent
      session transcript on 2026-12-18, so it is retired.)
-   - **Checks at 9b**, all over wifi, in two passes: first with AMDServer's LAN block (step 8)
-     switched off for the test, which proves the router; then with it on, which proves the host.
+   - **Checks at 9b**, all over wifi, in two passes: first with AMDServer's outbound **and** inbound
+     LAN/guest blocks (step 8) switched off temporarily for the test, which proves the router's
+     isolation on its own; then with both back on, which proves the host.
      - AMDServer connected to the RT-BE92U: the BSSID from `iw dev <wlan> link` is the main
        router's, not an AiMesh node's. Only AMDServer listed on the profile in the router.
      - From AMDServer: no reply from aiserver or other home devices, wired and wireless, by ping
@@ -97,14 +102,20 @@ caps aren't raised. Cabling is the owner's hardware matter, outside this plan (o
        8443, 22, 23, 1900, 5000 or 9999); `upnpc -l` finds nothing (UPnP is off, plan D step 9). If
        the admin page answers, turn on the router's admin access allowlist.
      - Whether the profile hands out IPv6, recorded.
-     - From aiserver: no reply from AMDServer, by ping and port scan.
+     - From `aiserver`'s `osmonadmin` (not `osmon`, whose own outbound wall would hide a
+       router-isolation failure): no reply from AMDServer at its guest-network addresses, by ping and
+       port scan (SSH over the tailnet is expected to work).
      - Over the tailnet: AMDServer cannot reach aiserver's tailnet address; `tailscale status`
-       on AMDServer lists only the admin device.
+       on AMDServer lists `aiserver` (the admin seat).
      - Internet and DNS still work from AMDServer.
-   - **Ongoing:** the daily alive push (step 8) repeats the "from AMDServer" probes and reports the
-     network interfaces and default route. Any reply from a home device, or any wired interface,
-     raises an alert. The 9b checks are rerun by hand after every router firmware update or AiMesh
-     change.
+   - **Ongoing:** the ongoing isolation probes (with their own H2 drop-counter allowance so a probe
+     doesn't misfire a `drop_other` trigger; while AMDServer's firewall is on, no reply proves at least
+     one wall holds, whereas the manual two-pass rerun below proves the router itself) and the
+     wired-interface check are added to H2's `status.json` in the 9a/9b plan
+     (`drafts/09_plan_E8_controls_v0.1.md` section 1, H2) and carried by the watcher's tailnet pull
+     (`gs-watch` → `gsmon`) plus its daily heartbeat to the phone. Any reply from a home device, or any
+     wired interface, raises an alert, and a missing heartbeat signals a cut-off or stopped watcher.
+     The two-pass 9b checks are rerun by hand after every router firmware update or AiMesh change.
 3. **Wipe and install.** Fedora Server DVD ISO, its checksum and signature verified on aiserver.
    Erase the whole SSD (`blkdiscard -f` on the NVMe device, from the installer's shell, after
    `lsblk` confirms the name). Installer: automatic layout, no encryption, hostname `amdserver`,
@@ -114,13 +125,21 @@ caps aren't raised. Cabling is the owner's hardware matter, outside this plan (o
    a Titan key touch, as in plan D step 3.
    Check: both GPUs listed by `lspci`; `firewall-cmd --list-all` shows no open service except what
    was decided; `ss -tlnp` shows nothing listening beyond loopback and SSH, if SSH is on.
-4. **Remote admin over the tailnet.** Built in step 8, before the move: once the LAN cable is out
-   it is the only way in. AMDServer tagged; the policy allows SSH to AMDServer from the owner's
-   admin device only (the device to be named when step 8 is refined), with SSH keys on the Titan
-   keys. The AMDServer tag may start no connections to any tailnet device; no subnet routes, no
-   exit node. The auth key is tagged, single-use and short-lived, created from the admin device and
-   typed at the console, never on the USB stick. Break-glass access is the physical console.
-   Tailnet Lock is worth considering.
+4. **Remote admin over the tailnet (`drafts/11_plan_E_rev_admin_seat.md` sections 3–4, 5.7).** Built
+   in step 8, before the move: once the LAN cable is out it is the only way in. The owner's admin
+   seat is `aiserver` (`owner, 2026-12-29`), acting strictly from its separate console-only admin
+   account `osmonadmin` via `gs-run` (plus `gs-watch` → `gsmon` and `gs-steward` → `gsstew` for
+   routine numbers-only pulls and standing-approval jobs; `osmon` will be blocked from AMDServer's
+   non-SSH ports in B1 step 2 and from its SSH port at the B1 steps 4–5 switch). AMDServer carries
+   `tag:amdserver` (`aiserver` stays
+   untagged, plan D step 2); the tailnet policy allows SSH to `tag:amdserver` port 22 from
+   `aiserver`'s tailnet address only, over plain `sshd` on `tailscale0` (never Tailscale SSH), with
+   `osmonadmin`'s Titan `-sk` SSH keys. `tag:amdserver` may start no connections to any tailnet
+   device; no subnet routes, no exit node. **The auth key (tagged, single-use, short-lived) and every
+   tailnet policy change are made in the Tailscale admin console on the owner's phone — never in a
+   browser on `aiserver`** — and the auth key is typed at AMDServer's physical console, never on the
+   USB stick. Break-glass access is AMDServer's physical console. Decide Tailnet Lock at go-live,
+   since `from=` and the tailnet policy trust `aiserver`'s tailnet address.
 5. **Models running, benchmarked and monitored.**
    - GPU stack: the kernel's `amdgpu` driver; ROCm and Vulkan from the Fedora repositories.
    - Model server: llama.cpp (Vulkan and ROCm/HIP builds) and Lemonade, compared. Listens on
@@ -173,10 +192,40 @@ would sit next to aiserver and the household's machines.
      door's local port (nftables `skuid`), so a mistake in the Cloudflare dashboard cannot route
      the tunnel to SSH or other local services. On the LAN, until the move, SSH stays open to
      aiserver.
-   - Monitoring: the hash list and daily alive push from plan D step 8, which also carries
-     step 2's ongoing isolation probes and an alert on any wired interface; the GPU settings unit
-     (`gpu-tune`) and a heat limit.
-   - Remote admin over the tailnet (step 4), tested from the owner's admin device.
+   - Monitoring: the file-hash baseline, numbers-only tailnet pull (`gs-watch` → `gsmon`), and daily
+     phone heartbeat (`drafts/09_plan_E8_controls_v0.1.md` H2), with step 2's ongoing isolation
+     probes (and their drop-counter allowance) and wired-interface check added to H2's `status.json`
+     at 9a/9b; the GPU settings unit (`gpu-tune`) and a heat limit.
+   - Remote admin over the tailnet (step 4), tested from `aiserver`'s `osmonadmin` account, plus the
+     `aiserver` admin-seat controls required before go-live (summary only;
+     `drafts/11_plan_E_rev_admin_seat.md` sections 3–8 apply in full and govern where this summary is
+     shorter):
+     1. `osmonadmin` small and hardened: `pam_u2f` (both Titans, with PIN if supported) on `sudo` and
+        console login, `pam_wheel.so use_uid` in `/etc/pam.d/su`, `pam_deny` in `/etc/pam.d/polkit-1`
+        (verified as `osmon`: `run0`, `pkexec`, and `machinectl shell osmonadmin@` all fail),
+        `kernel.yama.ptrace_scope=1` and `/dev/uinput` masked (both live since 2026-12-29), SDDM
+        refusing `osmonadmin` in its `account` phase, text console only (Titan plugged in only while
+        the console is in front; `loginctl terminate-user osmonadmin` after each session).
+     2. Per-account outbound walls on `aiserver` (B1 step 2): default-deny to AMDServer for every
+        account except `osmonadmin`, `gs-watch` and `gs-steward` (verified as `osmon`, from rootless
+        podman/pasta containers, from the goldfish web cell, and for `gs-cf` across every AMDServer
+        port on LAN and tailnet; `tailscale nc <AMDServer> 22` refused; `tailscale set --operator`
+        unset).
+     3. `gs-watch` and `gs-steward` deployed in their own `aiserver` accounts with their own keys.
+     4. The owner's root-owned manifest, the root-owned export (bound to the full git commit hash from
+        a clean root clone, never `osmon`'s working tree), and `gs-run` (copy-then-check for staged
+        inputs, clean `env -i`, counts-only logs in `/var/log/gs-run/`).
+     5. Fresh `osmonadmin` `ecdsa-sk` SSH keys (with PIN if supported, separate `application=`,
+        handles excluded from `osmon`-readable backups; short `ControlPersist`, `ControlPath
+        ~osmonadmin/.ssh/cm/%C` `0700`, never agent forwarding, `ssh -O exit` at session end) and
+        removal of B1a's `osmon` key handles.
+     6. Dedicated unprivileged `gs-cf` account for the Cloudflare dashboard (`pam_u2f` in SDDM, no
+        `sudo`, walled off from AMDServer) and the `root:gscfdrop 2770` token drop folder for
+        `gs-run cf-token`.
+     7. Prompt kernel/security updates and daily baseline self-watch on `aiserver` (including polkit,
+        groups, udev rules, and `/dev/uinput` ACLs), plan D steps 4–5 reviewed at go-live, and an
+        append-only off-site backup of the rebuild inputs (repo, manifest, recipe, specs, admin
+        config — excluding tester chats unless decided and disclosed) restored once to prove it.
    - Tunnel preparation, **non-secret only**: the Cloudflare Access policy and allowlist design,
      the cloudflared ingress config, and the keyed front door from plan C 4.2 (a key per user that
      can be revoked, rate limits, a token cap, one generic error). No tunnel, tunnel token or
@@ -197,25 +246,38 @@ would sit next to aiserver and the household's machines.
    tested and verified that way, so that AMDServer has a mature stack when it switches to
    independent mode and the gstories.org service begins.
    a. **Wipe and rebuild from the recipe** (E-D5), still on the home LAN. `blkdiscard`, install
-      from the USB stick with disk encryption, models copied by USB and checked against the hash
-      list. The result has no aiserver key, no password-free `sudo`, no Cockpit and none of the
-      test-phase leftovers. Steps 7 and 8's checks repeated. From here agents on aiserver no longer
-      have access.
+      from the USB stick with disk encryption, models copied by USB and checked against the manifest's
+      hash list. The result has **no agent (`osmon`) key and no surviving B1a key lines** (on
+      AMDServer `AllowUsers` admits only `amdserveradmin` — reached with `osmonadmin`'s new `ecdsa-sk`
+      keys — `gsmon`, and `gsstew`, each with `from=` `aiserver`'s tailnet address;
+      `drafts/11_plan_E_rev_admin_seat.md` 5.5, 5.8), no password-free admin `sudo`, no Cockpit, and
+      none of the test-phase leftovers. Steps 7 and 8's checks repeated. From here agents on
+      `aiserver` have no path to AMDServer.
    b. **Move to the isolated network** (step 2): the owner sets the new wifi passphrase on the
       router, joins `gstories` at the console, deletes the wired profile, disables the onboard LAN
       in the BIOS, unplugs the cable and runs step 2's two-pass checks. Admin from now on over the
       tailnet only.
-   c. **Tunnel and allowlist on.** The owner creates the tunnel (a dashboard-made tunnel token, not
-      `cloudflared tunnel login`, whose `cert.pem` can manage every tunnel in the account) and the
-      service tokens in the Cloudflare dashboard, on the admin device; the Cloudflare login uses the
-      Titan keys. They reach the box over SSH on the tailnet from the admin device: never through
-      aiserver, an agent, the USB stick or git. Tokens are rotated at every rebuild. cloudflared
-      runs outbound only, so the box has no open inbound port; Cloudflare Access with the
-      allowlist and one service token per user (API clients cannot do a browser login); the front
-      door behind it. The model has no tools. Dry run with no users, then the two-reviewer check
-      (D6) and an offer to the owner's security engineer contact, then the first testers. From
-      9c on, AMDServer's SPM logs and chat data are text written by testers: the AGENTS.md rule
-      against reading them with a tool-enabled agent applies.
+   c. **Tunnel and allowlist on (`drafts/11_plan_E_rev_admin_seat.md` 5.6).** In a rare SDDM session
+      of the dedicated unprivileged **`gs-cf`** account on `aiserver` (`pam_u2f`-gated, walled off from
+      AMDServer, system browser profile only; no browser ever runs in `osmonadmin`, and Cloudflare
+      never runs in `osmon`'s browser), the owner creates the tunnel (a dashboard-made tunnel token,
+      not `cloudflared tunnel login`, whose `cert.pem` can manage every tunnel in the account) and
+      the per-user service tokens, using Titan keys for the Cloudflare login. A short drop script in
+      `gs-cf` reads each token from stdin and writes a `0640` file in `root:gscfdrop 2770`; the owner
+      logs out (`loginctl terminate-user gs-cf`) **and unplugs the Titan** before switching to the
+      `osmonadmin` text console (`Ctrl+Alt+F3`), replugs the Titan there, and runs `gs-run cf-token`,
+      which opens the drop file with `O_NOFOLLOW`, validates ownership, link count, size, character
+      set, and (for the tunnel token) the manifest-pinned Cloudflare account tag, **displays the
+      decoded tunnel ID for the owner to compare with the dashboard**, sends the token to AMDServer
+      over tailnet SSH stdin, and deletes the drop file — never as a command argument, and never in
+      `osmon`, an agent session, the USB stick, or git. Tokens are rotated at
+      every rebuild. cloudflared runs outbound only, so the box has no open inbound port; Cloudflare
+      Access with the allowlist and one service token per user (API clients cannot do a browser
+      login); the front door behind it. The model has no tools. Dry run with no users, then the
+      two-reviewer check (D6) and an offer to the owner's security engineer contact, then the first
+      testers. From 9c on (and earlier whenever internal testers use AMDServer), AMDServer's SPM logs
+      and chat data are text written by testers: the `AGENTS.md` rule against reading them with a
+      tool-enabled agent applies.
    Each part refined before it is built.
 
 ## 5. Attacker positions
@@ -234,15 +296,36 @@ would sit next to aiserver and the household's machines.
   publisher's hashes and arrive by USB.
 - Anyone who learns the wifi passphrase: they could join `gstories` and reach AMDServer, not the
   household. The passphrase never enters an agent session or the stick.
-- A tricked agent on aiserver. Its only way into AMDServer is the rebuild USB (E-D5): it could
-  change the recipe or the files written to the stick. Controls: the recipe is short text in git
-  that the owner reads as a diff before each rebuild; the Fedora ISO is checked against Fedora's
-  signature; the stick is written and its hash checked as root work, not by an agent. Plan D
-  steps 3 to 5 (agent containment on aiserver) strengthen this.
+- A tricked agent on aiserver (`osmon`). Because `aiserver` stays the admin seat and runs the
+  management cells (`drafts/11_plan_E_rev_admin_seat.md`), its candidate paths toward AMDServer are
+  the rebuild USB (E-D5), the watcher (`gs-watch`), the steward (`gs-steward`), the Cloudflare
+  account (`gs-cf`), and the admin account (`osmonadmin`). **Controls required by go-live (step 8 /
+  rev 0.5 section 5):** `aiserver`'s per-account outbound firewall blocks `osmon` (and containers,
+  web sandboxes, and `gs-cf`) from every AMDServer port and unsets `tailscale --operator`; `gs-watch`
+  and `gs-steward` run exported, root-owned code with keys `osmon` cannot read and narrow forced
+  commands on AMDServer; `osmonadmin` is console-only (`pam_u2f`, `pam_wheel` refusing `su` from
+  `osmon`, `polkit` `pam_deny`, `/dev/uinput` masked, `ptrace_scope=1`, Titan unplugged outside the
+  console) and runs only manifest-checked scripts via `gs-run` from a clean root clone
+  (copy-then-check for USB and staged inputs); and an append-only off-site backup protects the
+  rebuild inputs from deletion. **Open today (pre-go-live interim):** no per-account outbound walls
+  on `aiserver` yet (`osmon`'s deny to non-SSH AMDServer ports lands in B1 step 2, and its SSH port-22
+  deny lands at the B1 steps 4–5 switch); `su` from `osmon` still works under the temporary owner
+  exception (until the B1 steps 4–5 switch); an open B1a Titan window's `~/.ssh/cm/` socket is usable
+  by any `osmon` process without a touch until closed; and on AMDServer `amdserveradmin` has
+  password-free `sudo` and LAN Cockpit is on (until 9a). **Residual risk, accepted on paper (owner,
+  2026-12-29; rev 0.6 section 7):** a kernel privilege escalation from `osmon` to root on `aiserver`
+  compromises the admin seat in one machine rather than two (reduced by prompt kernel updates and
+  `aiserver`'s self-watch, not eliminated), and losing `aiserver` takes down the admin seat, watcher,
+  steward and ntfy together (signaled by the missing phone heartbeat).
 
 ## 6. Open questions
 
-- Which device is the owner's admin device (step 4); named when step 8 is refined.
+- ~~Which device is the owner's admin device (step 4)~~: **decided (owner, 2026-12-29)** — `aiserver`,
+  with one separate console-only admin account `osmonadmin` (mini-PC rejected on cost/upkeep and its
+  two-machine advantage accepted as section 5's residual risk; full design in
+  `docs/plans/drafts/11_plan_E_rev_admin_seat.md` 0.6, decided at 0.5; the temporary `su` exception
+  from `osmon` and `osmon`'s port-22 SSH path end when `gs-run`, the manifest, and `pam_u2f` land at
+  the B1 steps 4–5 switch before go-live).
 
 ## 7. Review of rev 2 (D6, 2026-12-18)
 

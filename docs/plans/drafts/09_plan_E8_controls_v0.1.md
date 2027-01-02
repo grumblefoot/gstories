@@ -1,18 +1,15 @@
 <!-- Plan E step 8, refined for the owner's working model of 2026-12-28. Draft. -->
 # Plan E, step 8: controls on AMDServer (outbound block, monitoring, admin path, recipe)
 
-DRAFT rev 0.15, 2027-01-01 (0.15: after the whole-geneline review, text only: the plan E rev 0.5 notice, the status file's 15-minute interval as built in W1, and `gsstew` in the `AllowUsers` note. 0.14: update drift also covers the `installing` mark, so package changes during an install aren't triggers (steward chat; royal sign-off). 0.13: two narrow edits proposed by the steward chat, Claude-reviewed in its spec rounds, signed off by the royal chat: `gs-update` detects a dropped SSH session by polling its output instead of `--pipe`, download limit 3000 s; the cells' sshd drop-ins in bucket P. 0.12: Gemini's round 4, then round 5 LGTM with one note applied (loopback counter class, a duplicate removed): the partition made exhaustive, the patched module in P, counting-chain details; 0.11: Gemini's round 3 on seed 0.6: drop counters reached by every drop, hash categories partitioned exactly; 0.10: seed 0.6's answers to Gemini's round 2: update drift by category, hash categories split by owner, drop counters split two ways, the port-8000 check only after aiserver's firewall, H4 checks against the owner's manifest; 0.9: seed 0.5's answers to Gemini's seed review: the weekly update pauses after one unreviewed run, update drift vs triggers in H2, named LAN/tailnet drop counters, more hash categories, heartbeat, outside check after closing the front door, H2 accounts split, all proposed; 0.8: standing approval for the weekly update, owner; 0.7: ROCm packages locked, owner; 0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
+DRAFT rev 0.16, 2027-01-01 (0.16: folds in Plan E revision 0.5, `11_plan_E_rev_admin_seat.md` — `aiserver` stays the admin seat through `osmonadmin`, both `gs-watch` and `gs-steward` get their own accounts even with one castle, no `gs-noble`, the `gsmon` pull continues over the tailnet after 9b, and H3 names `osmonadmin` + `gsstew` + `gs-run` — retiring the top override notice; 0.15: after the whole-geneline review, text only: the plan E rev 0.5 notice, the status file's 15-minute interval as built in W1, and `gsstew` in the `AllowUsers` note. 0.14: update drift also covers the `installing` mark, so package changes during an install aren't triggers (steward chat; royal sign-off). 0.13: two narrow edits proposed by the steward chat, Claude-reviewed in its spec rounds, signed off by the royal chat: `gs-update` detects a dropped SSH session by polling its output instead of `--pipe`, download limit 3000 s; the cells' sshd drop-ins in bucket P. 0.12: Gemini's round 4, then round 5 LGTM with one note applied (loopback counter class, a duplicate removed): the partition made exhaustive, the patched module in P, counting-chain details; 0.11: Gemini's round 3 on seed 0.6: drop counters reached by every drop, hash categories partitioned exactly; 0.10: seed 0.6's answers to Gemini's round 2: update drift by category, hash categories split by owner, drop counters split two ways, the port-8000 check only after aiserver's firewall, H4 checks against the owner's manifest; 0.9: seed 0.5's answers to Gemini's seed review: the weekly update pauses after one unreviewed run, update drift vs triggers in H2, named LAN/tailnet drop counters, more hash categories, heartbeat, outside check after closing the front door, H2 accounts split, all proposed; 0.8: standing approval for the weekly update, owner; 0.7: ROCm packages locked, owner; 0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
 and the owner's time-source answer; 0.4: round 2;
 0.3: round 1, all in section 7; 0.2: the owner's answers, section 5). H1's DNS part is already live
 as H1a (section 3). H1 built 2026-12-28 (owner's go; files `amdserver/e8/h1/`, record in
-`amdserver/AGENT.md`); H2 to H5 not built as written here, but the watcher's W1 and the steward's S1
-(which implement parts of H2 and H3 under plan E rev 0.5) are live since 2026-12-31 and 2027-01-01; see
-`royalty/STATE_OF_THE_REALM.md`.
+`amdserver/AGENT.md`); H2 to H5 not built in full as written here, but B1a (Titan admin keys, 2026-12-29),
+the steward's S1 (2026-12-31), and the watcher's W1 and W2 (2027-01-01) are live; see
+`royalty/STATE_OF_THE_REALM.md`. Full admin-seat specification: `11_plan_E_rev_admin_seat.md`.
 
-> **Plan E revision 0.5 wins where it differs** (owner, 2026-12-29; `11_plan_E_rev_admin_seat.md`, summarized
-> in `../../nobility/README.md`): aiserver stays the admin seat, both cells get their own accounts with one
-> castle, no `gs-noble`, and the admin path is the owner's Titan key (B1a), not agents' password-free SSH.
-> Its changes are not yet folded into this plan; that is queued for Generation 2. Refines plan E step 8 (`../06_plan_E_amdserver.md`) for the owner's working
+Refines plan E step 8 (`../06_plan_E_amdserver.md`) for the owner's working
 model: dev and admin stay on aiserver, services are deployed onto AMDServer and tested there with
 local users over the tailnet, and the wipe and rebuild (9a) come only once the stack is mature. Plan
 D's rules apply: the owner's go before each increment, one reviewer per increment (D6), two before
@@ -41,9 +38,12 @@ has root or the admin account on AMDServer: during the test phase the admin acco
 home network, and is why 9a wipes and rebuilds with a Titan-key `sudo` (H3).
 
 **Not in this step:** the Gatehouse, the bailey or the forebuilding (`castle_layers.md`). From plan E
-step 8, deferred to the 9a/9b plan: the firewall for the wifi interface after the move, the daily
-isolation probes and alive push from the isolated network, the tunnel and Cloudflare preparation
-(9c), and disk encryption and Secure Boot on the live box (recipe settings only here, applied at 9a).
+step 8, deferred to the 9a/9b plan: the firewall for the wifi interface after the move, adding step
+2's daily isolation probes (with their own drop-counter allowance so a probe does not misfire a
+`drop_other` trigger) and wired-interface check into H2's `status.json` (carried by the watcher's
+tailnet pull and daily heartbeat, replacing Plan E's earlier "alive push"), the tunnel and Cloudflare
+preparation (9c), and disk encryption and Secure Boot on the live box (recipe settings only here,
+applied at 9a).
 
 ## 2. What exists today (read 2026-12-28)
 
@@ -58,8 +58,8 @@ isolation probes and alive push from the isolated network, the tunnel and Cloudf
 | IP forwarding is off (IPv4 and IPv6) | A `forward` chain that drops everything costs nothing and covers later container mistakes |
 | systemd 262 | `NFTSet=` (systemd 255+) can put a unit's cgroup into an nftables set at start and take it out at stop, so firewall rules can name a program reliably across restarts and reboots |
 | `tailscaled` (root) needs Tailscale's servers and relays; household tablets on the home wifi may connect to AMDServer directly over the LAN (WireGuard, UDP) | Its exception covers both until the move (9b) |
-| Agents use password-free `sudo` over LAN SSH from aiserver (E-D4) | Titan-key `sudo` waits for the rebuild (H3). Monitoring uses its own account without `sudo` (H2) |
-| AMDServer can't open connections to aiserver (tailnet policy and P5) | Monitoring is pulled by aiserver over LAN SSH, not pushed (test phase only) |
+| Agents use password-free `sudo` over LAN SSH from aiserver (E-D4; since B1a, 2026-12-29, each **new** admin SSH connection requires the owner's Titan touch, though an open window's reused `~/.ssh/cm/` socket stays usable by `osmon` until closed, and `amdserveradmin` still has password-free `sudo` during the LAN phase) | Titan-key `sudo` (`pam_u2f`) waits for the rebuild (H3). Monitoring (`gsmon`) and routine steward jobs (`gsstew`, exact `NOPASSWD` wrappers only) use their own narrow accounts (H2, H3) |
+| AMDServer can't open connections to aiserver (tailnet policy and P5) | Monitoring is pulled by aiserver (`gs-watch` → `gsmon`): over LAN SSH before 9b (live since W2, 2027-01-01), then over tailnet SSH (`from=` aiserver's tailnet address) from 9b onward (`11_plan_E_rev_admin_seat.md`) |
 | No journald size limit; journal 154 MB; SPM logs 244 KB; disk 30 % used of 100 GB | H2 adds caps before logs can fill the disk |
 | Kernel 7.3.9 with the patched `amdgpu` module in `updates/`; kernel packages version-locked | The recipe needs a Fedora kernel with the VFCT fix, or builds the module (H4) |
 
@@ -110,8 +110,9 @@ never through `tailscale0` (`oifname != "tailscale0"`).
 1. Replies on connections that came in (`ct state established,related`): SSH from aiserver, the
    tailnet to `stfront`, ICMP errors. As today.
 2. 7a P1's per-account rules for `llm`, `spm`, `st`, `stfront`, unchanged, each ending in a drop; and
-   the same for `gsmon`, with nothing allowed, loopback included. H1 creates `gsmon` as a system
-   account with no login yet, so the rule can name it; H2 gives it its key.
+   the same for `gsmon` (created in H1 with no login yet; H2/W1–W2 gave it its key) and `gsstew`
+   (added in Steward S2, not yet built; `11_plan_E_rev_admin_seat.md` 5.8, `nobility/steward/SPEC.md`
+   ST-R8), with nothing allowed, loopback included.
 3. Host-wide exceptions, each as narrow as the program allows:
    - **Loopback:** open for the accounts not covered by rule 2 (root, the admin account, system
      daemons).
@@ -285,8 +286,10 @@ content is read or sent; only counts and states (E-D4).
   fixed words, 64-hex digests) and treats a refusal as an alert. A digest mismatch is an alert naming
   the category. `detail <category>` is pulled only when the owner asks, capped at 2 MB, each line
   checked as `<64 hex>  <path>` with a safe path, and never handed to an agent. A counter that rose, or that went back to a non-zero value after a reboot or
-  reload, is an alert. 30 days kept. No pull for an hour is an alert itself. Test phase only: 9a/9b
-  replaces the pull (AMDServer loses aiserver's SSH).
+  reload, is an alert. 30 days kept. No pull for an hour is an alert itself. Before 9b the pull runs
+  over LAN SSH (`AllowUsers` and key `from=` aiserver's LAN address, live in W1/W2); at 9a/9b it
+  moves to tailnet SSH (`from=` aiserver's tailnet address, `11_plan_E_rev_admin_seat.md` 5.7–5.8) and
+  continues after go-live.
 - **Alerts** (owner, 2026-12-28): ntfy, self-hosted on aiserver, `auth-default-access: deny-all`,
   one token to publish (aiserver's checker, kept in the same dedicated account) and one to read (the
   phone), kept out of git; listening on
@@ -324,9 +327,10 @@ content is read or sent; only counts and states (E-D4).
     remove files, so no attempt is made to prove each change came from a package. Outside an update
     week, a mismatch here is a host-level trigger.
   - **S, service-writable** (next item), including the service accounts' own `authorized_keys`
-    (they grant nothing: `AllowUsers` admits only `amdserveradmin` and `gsmon`, and `gsstew` once the steward's
-    `25-gsstew.conf` (rev 0.13) is installed; whether H1 rule 2 restricts `gsstew`'s loopback as it does
-    `gsmon`'s is for the steward's next spec round).
+    (they grant nothing: `AllowUsers` admits only `amdserveradmin` and `gsmon`, plus `gsstew` once the
+    steward's `25-gsstew.conf` (rev 0.13) is installed in S2; H1 rule 2 blocks `gsstew` from all
+    outbound and loopback traffic, `11_plan_E_rev_admin_seat.md` 5.8 and `nobility/steward/SPEC.md`
+    ST-R8).
 
   Any path H2 hashes that is not named in P, U or S is treated as P until it is sorted, so a
   forgotten path can only make H2 stricter.
@@ -341,7 +345,7 @@ content is read or sent; only counts and states (E-D4).
   split:
   - rule 2's per-account drops keep their per-account counters, then jump (`goto`) to a counting
     chain instead of dropping in place: `st`, `spm`, `llm` and `stfront` (later the Bailey users) to
-    **`drop_service`**; `gsmon` to **`drop_other`**;
+    **`drop_service`**; `gsmon` (and `gsstew`, once Steward S2 lands) to **`drop_other`**;
   - just before the final drop, the kernel's own IPv6 router solicitations on `tailscale0` (seen
     after each restart in H1's build; harmless) are dropped under their own counter, which never
     alerts;
@@ -359,21 +363,24 @@ content is read or sent; only counts and states (E-D4).
   (policy drop; forwarding is off) is reported in the status too, and any count there is an alert. Before arming, H2 records a week of idle counters; any job account seen trying a LAN address
   on its own (for example `chrony` given a LAN time server by DHCP) is fixed or written into its
   allowance first.
-- **Accounts on aiserver** (rev 0.10, with seed 0.6 section 4 and B1): the pull, the checks and ntfy
-  publishing run as the **watcher** account; the steward's actions (`gs-update` on its own timer;
-  closing the front door, one restart, stopping a listed service, on the watcher's fixed-word state)
-  use separate forced-command keys in the **steward** account. Until B1 builds
-  them, H2 runs the watcher's part only, in one dedicated account as written above.
+- **Accounts on aiserver** (rev 0.10, updated in rev 0.16 for `11_plan_E_rev_admin_seat.md` 3 & 5.3):
+  both deterministic cells get their own dedicated accounts and keys on aiserver even with one castle
+  (and there is no `gs-noble`): the pull, the checks and ntfy publishing run as **`gs-watch`** (live
+  since W2, 2027-01-01); the steward's actions (`gs-update` on its own timer; closing the front door,
+  one restart, stopping a listed service, on the watcher's fixed-word state) run as **`gs-steward`**
+  using one `restrict` + forced-command key per job into `gsstew` on AMDServer (Steward S2–S4). Each
+  cell runs root-owned code and generates its keys inside its own account so `osmon` can never read
+  them.
 - **Heartbeat** (rev 0.9): once a day at a fixed time the watcher sends one ntfy summary, "all
   green" or the open alerts. The owner treats a missing heartbeat as an alert.
 - **After closing the front door** (rev 0.10): the watcher checks from outside that `stfront` no
   longer accepts connections on port 8000 (connect only; it never reads what is served). That needs a
   tailnet grant from aiserver to AMDServer:8000, which would let every agent on aiserver reach the
-  household's chats (E-D4). So the check is **not** in H2: it comes after B1 step 2, once aiserver's
-  firewall lets only the watcher's account reach AMDServer:8000, and then needs the owner's OK for
-  the grant. Until then the steward confirms the stop over SSH only (best effort, seed 2d). If the
-  port still answers, a "containment failed" alert. The owner's off-host cutoff is
-  removing the castle's grants or node in the Tailscale admin console.
+  household's chats (E-D4). So the check is **not** in H2: it comes **only after `osmon`'s outbound
+  deny to AMDServer:8000 is live and verified as `osmon`** (B1 step 2, letting only `gs-watch` reach
+  AMDServer:8000), and then needs the owner's OK for the grant. Until then the steward confirms the
+  stop over SSH only (best effort, seed 2d). If the port still answers, a "containment failed" alert.
+  The owner's off-host cutoff is removing the castle's grants or node in the Tailscale admin console.
 - **What H2 can't see:** a status file and hash list made by root on AMDServer can be forged by
   someone who has root there. H2 catches faults, overheating and a taken-over service account, not a
   taken-over root (section 1).
@@ -390,21 +397,42 @@ status files stays under a few MB.
 
 ### H3. Admin path, written now, applied at 9a
 
-Deferred from the running box because it would end the agents' password-free `sudo` (E-D4) while
-services are still being deployed:
+Deferred in full from the running box because `pam_u2f` on `sudo` and closing LAN SSH wait for the
+rebuild and move (meanwhile B1a, live 2026-12-29, already moved admin SSH onto the owner's two Titan
+`ecdsa-sk` keys, while `amdserveradmin` keeps password-free `sudo` during the LAN build phase).
+Aligned with Plan E revision 0.5 (`11_plan_E_rev_admin_seat.md`, owner decision 2026-12-29: `aiserver`
+stays the admin seat through `osmonadmin`):
 
-- `sudo` needs a password and a Titan key touch (`pam_u2f`, both the main and the backup key, plan D
-  step 3); SSH only from the tailnet, from the owner's admin device, key only (plan E step 4): `sshd`
-  listens normally and `firewalld` allows `ssh` only in the `tailnet` zone (default zone `drop`), so
-  boot order can't break it; no
-  Cockpit; `gs-update` started from the admin device over tailnet SSH.
-- Written as recipe scripts and tested in H4's VM. The owner's admin device is named here (plan E
-  open question).
-- Tailscale node keys: `tag:amdserver` has key expiry off (checked in H5); aiserver's and the phone's
-  keys expire unless renewed, which would silence alerts; their renewal dates go into the playbook.
-- **Now, on the running box:** Cockpit stays (owner, 2026-12-28): LAN only, to aiserver's address
-  only (checked), without its package plugin (H1). It is a password login with root power, unlike
-  SSH; accepted for the test phase. The recipe leaves it out.
+- **Admin seat and entry (`11_plan_E_rev_admin_seat.md` sections 3–5):** `aiserver`'s separate,
+  console-only admin account **`osmonadmin`** (never `osmon`, which is blocked from non-SSH AMDServer
+  ports in B1 step 2 and from AMDServer's SSH port at the B1 steps 4–5 switch, when B1a's `osmon` key
+  handles are deleted and replaced by fresh `ecdsa-sk` keys in `osmonadmin`). Changes run at
+  `aiserver`'s text console via `gs-run <name>` from the root-owned export checked against the owner's
+  manifest.
+- **AMDServer SSH and `sudo` (`11_plan_E_rev_admin_seat.md` 5.7–5.8):** `sudo` for `amdserveradmin`
+  requires a password and a Titan key touch (`pam_u2f`, both main and backup Titans, plan D step 3);
+  `sshd` listens normally and `firewalld` allows `ssh` only in the `tailnet` zone (default zone
+  `drop`, plain `sshd` on `tailscale0`, never Tailscale SSH), reachable under the tailnet policy from
+  `aiserver`'s tailnet address only (Tailscale admin console changes are made on the owner's phone,
+  never in a browser on `aiserver`); no Cockpit.
+- **`AllowUsers` and `gsstew`:** `AllowUsers` admits only `amdserveradmin`, `gsmon`, and the steward's
+  account **`gsstew`**, with every key carrying `from=` `aiserver`'s tailnet address (IPv4/IPv6 or
+  pinned family; pre-9b on the LAN, `20-gsmon.conf` and `25-gsstew.conf` use `aiserver`'s LAN
+  address). `gsstew` has a root-owned `/etc/ssh/authorized_keys/gsstew` (`0640`, bucket P), one
+  `restrict` + forced-command key per job calling `sudo -n` on one exact root-owned wrapper with
+  fixed arguments matched by `/etc/sudoers.d/gsstew` (bucket P, nothing wider; wrappers can never
+  clear `/var/lib/gs-update/unreviewed` or refresh H2's baselines), and no outbound or loopback
+  access in H1 rule 2 (`11_plan_E_rev_admin_seat.md` 5.8; `nobility/steward/SPEC.md` ST-R8, built in
+  Steward S2 and jumping to `drop_other` once W6 lands). `gs-update` is started over tailnet SSH
+  either by `gs-steward`'s update key or by the owner via `gs-run`.
+- Written as recipe scripts and tested in the Proving Ground / H4's VM.
+- Tailscale node keys: `tag:amdserver` has key expiry off (checked 2026-12-29); `aiserver`'s and the
+  phone's keys expire unless renewed, which would silence alerts; their renewal dates go into the
+  owner's calendar and playbook.
+- **Now, on the running box:** Cockpit stays (owner, 2026-12-28): LAN only, to `aiserver`'s address
+  only (checked), without its package plugin (H1, plus dnf-wide exclude 2026-12-29). It is a password
+  login with root power, unlike SSH; accepted for the LAN phase until B1 step 2 blocks `osmon` from
+  non-SSH AMDServer ports (`9090` included) and 9a leaves Cockpit out of the recipe.
 
 ### H4. The recipe
 
@@ -462,7 +490,8 @@ deployment (E7b G1) can start after H1, since its `home` exception goes on top o
    narrow rule.
 2. **More heat limits.** Proposed: GPU memory 100 °C for 60 s stops the model like the junction
    limit; CPU 90 °C for 60 s is an alert only.
-3. The owner's admin device for after the move (H3, plan E open question), named when H3 is written.
+3. ~~The owner's admin device for after the move (H3, plan E open question)~~: **decided (owner,
+   2026-12-29)** — `aiserver` via `osmonadmin` (`11_plan_E_rev_admin_seat.md` 0.5; folded in rev 0.16).
 
 ## 7. Review (D6)
 

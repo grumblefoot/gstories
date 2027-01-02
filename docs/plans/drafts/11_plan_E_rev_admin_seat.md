@@ -1,8 +1,6 @@
 # Plan E revision: aiserver stays the admin seat after go-live
 
-DRAFT 0.5, 2026-12-29. Proposed change to plan E (`docs/plans/06_plan_E_amdserver.md`), E8 H2/H3
-(`docs/plans/drafts/09_plan_E8_controls_v0.1.md`) and the seed (`nobility_seed.md` 0.8). Not decided;
-needs two reviews (one not Claude, plan D) and the owner's go. Nothing here is built.
+REV 0.6, 2027-01-01 (0.6: header updated to reflect the owner's 2026-12-29 decision, the two interim controls built 2026-12-29, `ecdsa-sk` in 5.5 matching B1a's Titan finding, `gs-svc` wrapper naming in section 3 matching `nobility/steward/SPEC.md` ST-R7, and section 9 folded into Plan E rev 4, E8 rev 0.16, and Seed 0.10; 0.5, 2026-12-29: round 4 changes applied). **Decided (owner, 2026-12-29):** `aiserver` stays the admin seat with one admin account, `osmonadmin` (section 2, section 11). **Built so far:** B1a Titan `ecdsa-sk` admin keys (2026-12-29), `gs_interim_harden.sh` (`ptrace_scope=1` and `/dev/uinput` mask, 2026-12-29), `gs-appoint` (`/etc/gstories/appointments`, 2027-01-01), Steward S1 (2026-12-31), and Watcher W1/W2 (2027-01-01); the remaining go-live controls in sections 4–5 are not yet built. Two independent reviews before go-live (one not Claude, plan D) and the owner's go apply to each increment.
 
 0.2 answered round 1 (Gemini and the security architect, both Not ready); 0.3 answers round 2 (security
 architect LGTM with changes, F1–F10, N1–N3; Gemini Not ready, findings 1–8); 0.4 answers round 3
@@ -45,7 +43,7 @@ access workstation, just-in-time access.
 |---|---|---|---|
 | **Royalty** and other agent chats | Plan, write specs and scripts, review, keep records, read the watcher's numbers and diagnose from them | **No.** No key; `osmon` is walled off (5.2) | — |
 | **Watcher** (`gs-watch`, a basic cell, no model) | Pulls the numbers-only status, checks thresholds and hashes, alerts and heartbeat to the phone | `gsmon`: forced command, no shell, no `sudo` (E8 H2), over the tailnet | No |
-| **Steward** (`gs-steward`, a basic cell, no model) | Routine jobs under standing approvals: `gs-update`, `gs-stop-front`, `gs-stop`/`gs-restart <listed unit>` | One key per job, `restrict` plus forced command, into its own AMDServer account `gsstew` (5.8) | No |
+| **Steward** (`gs-steward`, a basic cell, no model) | Routine jobs under standing approvals: `gs-update`, `gs-stop-front`, `gs-svc stop`/`restart <listed unit>` (`nobility/steward/SPEC.md` ST-R7) | One key per job, `restrict` plus forced command, into its own AMDServer account `gsstew` (5.8) | No |
 | **The owner** | Approves scripts into the manifest; runs them; anything not routine | Full admin: Titan SSH key, `sudo` with password and touch | Yes, every connection and every `sudo` |
 
 **The watcher and steward are basic cells** (seed 2a): a spec (DNA), fixed code (the phenotype) and a
@@ -122,10 +120,16 @@ rebuilds AMDServer, not aiserver. Until then:
 - the controls themselves (`pam_u2f`, `pam_wheel`, `gs-run`, the manifest, aiserver's outbound rules) are
   installed **from the console, never through `su`**.
 
-At the switch: `pam_wheel.so use_uid` in `/etc/pam.d/su` refuses `su` from `osmon`; `osmonadmin`'s
+ At the switch: `pam_wheel.so use_uid` in `/etc/pam.d/su` refuses `su` from `osmon`; `osmonadmin`'s
 password is changed at the console (any password typed through `su` may have been seen); and aiserver's
 admin side is re-baselined once from the console (`rpm -Va` on PAM, sudo, ssh and polkit; the manifest
-re-read; `gs-run`'s hash checked against its review record).
+re-read; `gs-run`'s hash checked against its review record). **Network and key transition ordering
+(added in 0.6, for owner sign-off with the fold):** `osmon`'s outbound deny to every non-SSH AMDServer
+port (`8000` and Cockpit `9090` included), G7, and denies for non-`osmon` accounts can land early with
+B1 step 2 (closing `osmon`'s path to Cockpit and permitting the watcher's outside port-8000 check once
+granted), whereas `osmon`'s outbound deny to AMDServer's SSH port (`22`) and the deletion of B1a's
+`osmon` key handles take effect **at this steps 4–5 switch**, once `gs-run`, the manifest, and the
+export are working.
 
 **No long typing at the console** (owner's blocker): the console can't paste from the desktop, on purpose.
 Every long command, hash and path lives in a reviewed script in the export; at the console the owner types
@@ -182,9 +186,9 @@ one short `gs-run` command.
    admin account runs only exported, manifest-checked scripts; staged inputs (tarballs, packages,
    models) are checked against the manifest or publishers' signatures. Without this the copy-first
    route checks against a hash the authoring agent supplies, which is circular.
-5. **New admin keys** (finding S5): `ed25519-sk` keys generated in `osmonadmin` with
-   `-O verify-required` (PIN, after `fido2-token -I` shows the Titans support it) and their own
-   `application=`; B1a's handles in `osmon` deleted; the 9a
+5. **New admin keys** (finding S5): `ecdsa-sk` keys (Titans refuse `ed25519-sk`, verified in B1a
+   2026-12-29) generated in `osmonadmin` with `-O verify-required` (PIN, after `fido2-token -I` shows
+   the Titans support it) and their own `application=`; B1a's handles in `osmon` deleted; the 9a
    check proves no B1a line survives in AMDServer's `authorized_keys`; admin key handles kept out of any
    backup `osmon` can read. `ControlPersist` short; `ssh -O exit` and `loginctl terminate-user
    osmonadmin` at the end; never agent forwarding; `ControlPath ~osmonadmin/.ssh/cm/%C` (`0700`), never
@@ -348,5 +352,9 @@ phone is the only signal.
 ## 11. Status
 
 Round 4: both reviewers LGTM with changes; the changes are applied in 0.5. Owner decided (2026-12-29):
-aiserver is the admin seat (mini-PC rejected on cost) with one admin account, `osmonadmin`. Next: the go
-to fold the revision into plan E, E8 and the seed (section 9).
+aiserver is the admin seat (mini-PC rejected on cost) with one admin account, `osmonadmin`. Section 9
+folded into Plan E rev 4 (`06_plan_E_amdserver.md`), E8 rev 0.16 (`09_plan_E8_controls_v0.1.md`), and
+Seed 0.10 (`nobility_seed.md`) on 2027-01-01 (0.6 aligns the header, `ecdsa-sk` in 5.5, `gs-svc` in
+section 3, and the B1 step 2 vs steps 4–5 SSH switch ordering in section 4 after Claude Opus Rounds 1–3
+`docs/audits/plan_E_rev05_fold_r{1,2,3}_claude.md`); this file remains the authoritative admin-seat
+specification.

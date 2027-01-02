@@ -40,11 +40,13 @@ At 9a the box is wiped and **regrown from the repo alone**, so:
   only that address on port 22). After 9b it moves to the tailnet (revision 0.5).
 - **Known gaps until go-live, accepted for this phase.** Each spec lists them, with the go-live check
   that closes each:
-  1. **No per-account walls on aiserver** (B1 step 2; revision 5.2). Any aiserver account, the goldfish
+  1. **No per-account walls on aiserver** (B1 step 2; revision 4, 5.2). Any aiserver account, the goldfish
      web cell included (G7), can reach every port AMDServer opens to aiserver's LAN address: SSH (22) and
      Cockpit (9090, a password login with root power, kept until 9a; E8 H3). Only the cells' keys,
      unreadable to `osmon`, keep agents out of `gsmon` and `gsstew`.
-     *Closed by:* B1 step 2's checks, run as `osmon`, and Cockpit's removal at 9a.
+     *Closed by:* B1 step 2's checks (blocking `osmon` on all non-SSH ports including `8000` and `9090`,
+     plus containers, the web cell, and `gs-cf`), the B1 steps 4–5 switch (blocking `osmon` on SSH port
+     `22`), and Cockpit's removal at 9a.
   2. **Touchless keys on aiserver.** Since B1a, every route to AMDServer needs the owner's touch. The
      cells add two routes that don't:
      - `gsmon`: read only;
@@ -65,7 +67,8 @@ At 9a the box is wiped and **regrown from the repo alone**, so:
      The code runs from an interim root-owned path, not the export.
      *Closed by:* `gs-run`, the manifest and the export.
   4. **Closing the front door is checked over SSH only.** There is no outside check of port 8000 until
-     B1 step 2 and the owner's grant (E8 H2).
+     `osmon`'s outbound deny to AMDServer:8000 is live and verified as `osmon` (B1 step 2, letting only
+     `gs-watch` reach it) and the owner adds the tailnet grant (E8 H2).
      *Closed by:* the watcher's outside check.
 
   AMDServer serves internal testers now, so the cells' own controls (forced commands, exact wrappers, numbers only) are built as designed from
@@ -86,15 +89,15 @@ deterministic; evolution happens off-host through reviewed diffs.
 
 ## Which document governs
 
-1. **Plan E revision 0.5** (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`), decided by the owner
-   2026-12-29 (aiserver stays the admin seat, one admin account). Sections 3, 5.2, 5.3, 5.8, 5.9 and 8 are
-   the cells' requirements. Its section 9 changes are **not yet folded** into plan E, E8 and the seed;
-   where they differ, revision 0.5 wins. In particular: both cells get their own accounts even with one
-   castle (the seed's section 4 says only the watcher does), and there is no `gs-noble`.
-2. **E8 H2 and H3** (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`, rev 0.12 Gemini LGTM; 0.13–0.14 the steward's small spec updates; 0.15 text only): the
-   detailed monitoring design (H2) and the admin path (H3).
-3. **Seed 0.9** (these sections changed only in wording since 0.8), sections 2a, 2d (cell death and containment), 2e (watching the watcher), 2f (B1) and
-   4 (the weekly update's standing approval, limited self-healing).
+1. **Plan E admin-seat revision** (`docs/plans/drafts/11_plan_E_rev_admin_seat.md` 0.6; decided at 0.5 by
+   the owner 2026-12-29: aiserver stays the admin seat, one admin account). Sections 3–8 are the cells'
+   and admin-seat's authoritative requirements; section 9 is folded into Plan E rev 4, E8 rev 0.16, and
+   Seed 0.10 (2027-01-01). Both cells get their own accounts even with one castle, and there is no
+   `gs-noble`.
+2. **E8 H2 and H3** (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`, rev 0.16): the detailed monitoring
+   design (H2) and the admin path (H3).
+3. **Seed 0.10** (`docs/plans/drafts/nobility_seed.md`), sections 2a, 2d (cell death and containment),
+   2e (watching the watcher), 2f (B1) and 4 (the weekly update's standing approval, limited self-healing).
 
 ## The interfaces between them
 
