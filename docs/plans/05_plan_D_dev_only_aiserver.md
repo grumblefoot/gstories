@@ -2,6 +2,12 @@
 
 Rev 3, 2026-12-06. Status: draft, not reviewed. Replaces plan C, which is frozen as a record.
 
+> **Point in time (note of 2027-01-01).** Plan D's process (small increments, D6 review, the owner's go)
+> still governs. Several of its steps were superseded by later owner decisions recorded in `AGENTS.md`,
+> which wins: D4 and step 6 (agents never push; the owner pushes with a Titan-backed deploy key),
+> goal 3 and step 4 (aiserver's dev data is readable by agents; only `.env` files are blocked, in Claude
+> Code's managed settings), and step 3's account details (see `AGENTS.md` and the seed, section 2c).
+
 ## 1. Intent and scope
 
 Plan D is a short list of small changes, each built and checked on its own. It is not an

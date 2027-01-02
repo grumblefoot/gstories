@@ -1,0 +1,20 @@
+LGTM
+
+## Question 1: Round 2 findings (1–6)
+
+1. **Handled.** [APPOINTMENTS.md](file:///home/osmon/Desktop/Experiments/gstories/royalty/APPOINTMENTS.md#L22-L78) adds `--status ended --ended DATE` for historical bootstrap in First use step 1, pins `docs/audits/<passing review>.md:<64 hex>`, and states the Generation 1 closing-seed exception.
+2. **Handled.** [APPOINTMENTS.md](file:///home/osmon/Desktop/Experiments/gstories/royalty/APPOINTMENTS.md#L40-L71) specifies the `PATH` regex (relative, no `..`, no colon, no tab/newline), lowercase hex, `--role` default/allowlist, status/date/active-row invariants, `flock`, `O_CREAT|O_EXCL` snapshots skipped on first creation, directory modes and `fsync`, `--check` ownership/mode checks, and pasting from an `osmonadmin` terminal.
+3. **Handled.** `gsstew` is added to [nobility_seed.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/nobility_seed.md#L390) (section 4), E8 H2 Heat guard now says `15-minute status timer` ([09_plan_E8_controls_v0.1.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/09_plan_E8_controls_v0.1.md#L264)), and E8's header is bumped to `DRAFT rev 0.15, 2027-01-01` ([09_plan_E8_controls_v0.1.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/09_plan_E8_controls_v0.1.md#L4)).
+4. **Handled.** [nobility/README.md](file:///home/osmon/Desktop/Experiments/gstories/nobility/README.md#L8-L93) updates "Every cell chat", E8 `rev 0.15`, and `Seed 0.9`; [nobility_seed.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/nobility_seed.md#L161) records `osmon` is in neither `wheel` nor `input`; [nobility_seed.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/nobility_seed.md#L268) adds `docs/reviewers/` to 2f step 4.
+5. **Handled.** [STATE_OF_THE_REALM.md](file:///home/osmon/Desktop/Experiments/gstories/royalty/STATE_OF_THE_REALM.md#L104) says `plan E revision 0.5, 11_plan_E_rev_admin_seat.md`, and [section 8 item 4](file:///home/osmon/Desktop/Experiments/gstories/royalty/STATE_OF_THE_REALM.md#L126-L127) names `royalty/APPOINTMENTS.md`.
+6. **Handled (deferred to hand-over as intended).** [nobility_seed.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/nobility_seed.md#L844) (section 11) explicitly tracks updating the Gen 1 row in section 6 once seed 0.9 is committed at hand-over.
+
+## Question 2
+
+- **New errors:** None blocking or should-fix; two minor wording notes below.
+- **Ready to build:** Yes. [APPOINTMENTS.md](file:///home/osmon/Desktop/Experiments/gstories/royalty/APPOINTMENTS.md) 0.2 is clear and unambiguous enough to build `gs-appoint` from, subject to its own code review (`claude-goldfish`) and Proving Ground rehearsal.
+
+## Findings
+
+- **Note — [nobility/README.md](file:///home/osmon/Desktop/Experiments/gstories/nobility/README.md#L91):** says `rev 0.12 Gemini LGTM; now rev 0.15, text only`, whereas E8's changelog ([09_plan_E8_controls_v0.1.md](file:///home/osmon/Desktop/Experiments/gstories/docs/plans/drafts/09_plan_E8_controls_v0.1.md#L4-L7)) shows revs 0.13–0.14 made small steward-chat spec updates (`gs-update` polling/timeout, sshd drop-ins in P, `installing` drift mark) and only 0.15 was text-only. *Smallest fix:* change to `rev 0.12 Gemini LGTM; 0.13–0.14 steward spec updates, 0.15 text only`.
+- **Note — [APPOINTMENTS.md](file:///home/osmon/Desktop/Experiments/gstories/royalty/APPOINTMENTS.md#L44) and [line 69](file:///home/osmon/Desktop/Experiments/gstories/royalty/APPOINTMENTS.md#L69):** (a) Line 44 requires a real calendar date for `ended`, while `appointed` only specifies `YYYY-MM-DD`; validate `appointed` as a real calendar date too. (b) Line 33 allows "At most one `active` line per role" (e.g., between First use steps 1 and 2, or right after `--end-gen`), while line 69 (`--check`) says `one active per role`. *Smallest fix:* clarify in the build spec whether `--check` accepts 0 active rows (valid table, no active appointment) or exits non-zero when none is active, and validate both date fields as real calendar dates.

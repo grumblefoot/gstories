@@ -3,10 +3,9 @@
 Invite-only gateway that lets external testers use SPM (Sovereign Persistence Mesh) through an
 OpenAI-compatible endpoint on `gstories.org`, without exposing the homelab behind it.
 
-**Status (2026-12-15): plan D steps 1, 2 and 9 done (hardware keys, tailnet policy, home router).
-Step 3 (admin seat) discussed, waiting on three owner decisions; see plan D. Plan E (AMDServer)
-drafted: hardware bought, E1 (hardware check) done, E3 (install) next. Nothing else is built or
-deployed.**
+**Status:** AMDServer serves the roleplay stack to the household over Tailscale (plan E), with E8's
+outbound rules, the watcher's W1 and the steward's S1 live. What is live and what is next:
+`royalty/STATE_OF_THE_REALM.md` (kept current by the royal chat).
 
 Scope since 2026-12-06: make aiserver a dev-only machine and secure the owner's accounts, in
 small steps each reviewed on its own (plan D). Since 2026-12-15, plan E brings up the dedicated
@@ -15,7 +14,8 @@ service box (AMDServer) for SPM and, later, the tunnel and allowlisted users.
 ## Layout
 
 - `castle/`: the services users touch (bailey now; Gatehouse moves in after G1). See `castle/README.md`.
-- `nobility/`: the management cells that look after the castle (watcher, steward). See `nobility/README.md`.
+- `nobility/`: the management cells that look after the castle (watcher, steward) and the Proving Ground,
+  the rehearsal VM. See `nobility/README.md`.
 - `royalty/`: the royal chat's own records: `STATE_OF_THE_REALM.md`, where things stand, kept current each
   session. A record, not authority (the seed: `docs/plans/drafts/nobility_seed.md`).
 - `gatehouse/`: the Gatehouse service, until it moves into `castle/`.
@@ -33,7 +33,8 @@ service box (AMDServer) for SPM and, later, the tunnel and allowlisted users.
   AMDServer, the service box (2026-12-15, draft). First part: install Fedora Server, run models,
   benchmark and monitor speed, power and temperatures. Second part: SPM, hardening, the isolated
   network, then the Cloudflare tunnel with an allowlist. Rebuilt from a reviewed recipe on a USB
-  stick prepared on aiserver; no network path from aiserver to AMDServer.
+  stick prepared on aiserver. Since then (plan E rev 0.5, owner 2026-12-29) aiserver stays the admin
+  seat: the owner's Titan-key windows, and the watcher's read-only pull (W2).
 - **Plan A**, [docs/plans/01_security_architecture.md](docs/plans/01_security_architecture.md):
   the tester service on aiserver, next to dev work. Rev 5 did not pass its fourth audit round; on hold.
 - **Plan B**, [docs/plans/03_plan_B_dedicated_machine.md](docs/plans/03_plan_B_dedicated_machine.md):
@@ -66,7 +67,7 @@ service box (AMDServer) for SPM and, later, the tunnel and allowlisted users.
   then chose the container shape first (C20). Rev 6's sixth round failed on five text-level findings
   (the database role, running processes keeping groups, loopback with one layer, the audit gate
   reading agent-writable steering, the bootstrap password). Rev 7 fixes all five. Awaiting its
-  seventh audit round. This is the active plan.
+  seventh audit round. Frozen 2026-12-06 as a record; plan D replaced it.
 - [docs/plans/02_frontend_compat_research.md](docs/plans/02_frontend_compat_research.md): making SPM
   work with Chub and Jan without the SillyTavern extension's tags. Written against plan B; not
   needed for plan C's first tester, who uses the extension.
