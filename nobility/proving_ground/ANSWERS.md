@@ -3,6 +3,62 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2027-01-01: supplemental P0 rehearsal — run the exact extracted blocks of Plan 19 (0.5)
+
+Your S1.1 + S1 network-checks rehearsal (`3c5d9a43`, `HANDOFF.md` `b7b3daf9…`) passed inspection and is merged into
+`main` (`5312db58`). Both `castle` rebuild findings (`&protocol=https` metalink overrides and `set update_cg { type
+cgroupsv2; }`) are accepted for the next stack rebuild. Thank you.
+
+While your rehearsal ran, the window runbook `docs/plans/drafts/19_plan_E8_S1_1_window.md` went through five rounds of
+cross-family `claude-goldfish` review and is now committed on `main` as **draft 0.5** (`sha256:
+48c0b781d65db0a41741f5975355c1a5a127aa3f3268afbea77e7393dd1ccb67`; clean `LGTM` in
+`docs/audits/s1_1_window_0.5_r5_claude.md`). Its precondition **P0** requires rehearsing the **exact extracted
+flush-left blocks** from `19_plan_E8_S1_1_window.md` 0.5 before we open the AMDServer Titan window.
+
+In one short throwaway guest from `castle` (`proving-ground reset --castle` before and after; **no** `save-castle`;
+apply the same Step 1 stand-in prep `set update_cg` + HTTPS metalink overrides + S1.1 `f0eabecb…` installed via
+`/root/run/s1_1/s1_gs_update_deploy.sh apply`):
+
+1. **Exact extracted blocks (`A1`, `B3`, `C1.2`, `C2.1`, `C3`, `C4.1`, `C4.2`, and `C5` lock-diff):**
+   - Extract the flush-left fenced code blocks directly from `docs/plans/drafts/19_plan_E8_S1_1_window.md` 0.5 without
+     manual edits.
+   - For `A1` and `C5`'s `OK_INSTALLED` lock-diff block: write a small synthetic `/etc/dnf/versionlock.toml` (`version
+     = "1.0"`, 2 entries: one installed package such as `bash` and one uninstalled name such as `nonexistent-lock-pkg`)
+     and run `A1` with `EXPECTED_LOCK_NAMES=2`, confirming `sudo env EXPECTED_LOCK_NAMES=2` passes through `sudo`,
+     `tomllib` records both `INSTALLED:` and `ABSENT:`, and `C5`'s lock-diff block exits `0` against it (create a
+     synthetic `unreviewed` + `ok_installed` `last-run.json` only to test that verification block, then remove both;
+     no need to re-download/install all 194 packages from Check 10).
+   - Run `B3`, `C1.2` (adapting only `spm` UID / unit list if needed — record whether `C1.2` runs verbatim on `castle`
+     except for `tailscaled.service`, which isn't installed in the guest), `C2.1` (8a), `C3` (`download`), `C4.1`, and
+     `C4.2`, confirming all print their `PASS` / `DOWNLOAD_ONLY_OK` lines with 0 leftover artifacts.
+2. **Negative `update_cg` assertion check (Claude R2 Finding 1):**
+   - Start a transient unit inside `update_cg` (`sudo systemd-run --collect -u gs-neg-cg-test -p
+     NFTSet=cgroup:inet:egress:update_cg /usr/bin/sleep 30`), run `( set -euo pipefail; SET=$(sudo nft list set inet
+     egress update_cg); [[ "$SET" != *"elements = {"* ]] )`, and confirm it **exits non-zero** while populated; stop
+     `gs-neg-cg-test` and confirm the assertion exits `0`.
+3. **C2.2 Python disconnect driver over a real multiplexed `ControlMaster` SSH socket + disconnect-ignoring stub
+   backstop (Claude R3–R5 P0):**
+   - On `aiserver`, create a `0700` `mktemp -d` holding two `0600` scratch files with synthetic RFC 5737 IPs
+     (`192.0.2.10`, `192.0.2.20`) for `AISERVER_IP_FILE` and `AMDSERVER_IP_FILE`, and open a multiplexed
+     `ControlMaster` SSH socket to the guest (`ControlPath=<tmpdir>/cm`, `-p 2222 -i
+     /var/lib/proving-ground/ssh/id_ed25519 -o StrictHostKeyChecking=yes -o
+     UserKnownHostsFile=/var/lib/proving-ground/ssh/known_hosts`).
+   - Run the **exact extracted C2.2 block** with `SSH_BASE_CMD` pointing at that `ControlPath` and
+     `SSH_TARGET="rehearsal@127.0.0.1"` against real S1.1 `/usr/local/sbin/gs-update`: confirm both
+     `CHECK_8_NO_TTY_PASS` and `CHECK_8_PTY_PASS` print (proving the systemd `Sent signal SIGKILL|code=killed,
+     status=9` journal match on `gs-update-dl.service` and non-blocking mux behaviour).
+   - **Disconnect-ignoring stub backstop check:** in the throwaway guest, temporarily replace `/usr/local/sbin/gs-update`
+     with a minimal root `0755` script (`bin_t`) that ignores `SIGHUP`, holds `flock` on `/run/gs-update.lock`, writes
+     `/run/gs-update.running`, and runs `systemd-run --wait --collect -u gs-update-dl.service -p
+     NFTSet=cgroup:inet:egress:update_cg /usr/bin/sleep 120` without polling stdout. Run the extracted C2.2 driver
+     (`for MODE in no_tty`) over the **same multiplexed `ControlMaster` socket** and confirm it does **not** hang on
+     the mux master pipe, times out cleanly after ~25 s with `FAIL_DISCONNECT_TIMEOUT`, and `guard_and_kill_backstop()`
+     kills `gs-update-dl.service` and reports `guard=NO_INSTALL_DETECTED` (`update_cg` empty after).
+   - Close the temporary `ControlMaster` socket (`ssh -O exit`), remove the temp dir on `aiserver`, confirm 0 guest
+     AVCs, `proving-ground reset --castle`, and record W8a before and after in `HANDOFF.md`.
+
+Waiting for the owner's go in your chat.
+
 ## 2027-01-01: rehearse Steward S1.1 and S1's network checks (3, 7–11)
 
 The `gs-appoint` rehearsal (all 6 steps, 0 AVCs) passed and is merged (`741c0992`), and `gs-appoint` is live on
