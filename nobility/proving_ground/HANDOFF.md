@@ -162,6 +162,38 @@ Updated whenever a passed step is added to the `castle` snapshot (synthetic data
 
 ## Builder's status
 
+### 2027-01-01 — `gs-appoint` (A1) rehearsal: PASS (all 6 steps, 0 AVCs, rollback clean)
+
+- **Guest & snapshot:** throwaway guest, SELinux `Enforcing`, synthetic values only (`test-gen1`, `test-gen2`, `test-gen3`, synthetic 40/64-hex), **no** `save-castle` (VM reset back to `castle` after teardown; `castle` unchanged).
+  - *Snapshot note:* `castle` (AMDServer stand-in) already contains `/etc/gstories/{secrets,spm.env,stfront_allowlist.json,stfront.local.env}`, so on `castle` Step 1 passed (`10/10`) while `rollback` refused on `unexpected entry in /etc/gstories: secrets`. To match aiserver (where `/etc/gstories/` does not exist before `apply`) and exercise Step 5's `appointments`-exists refusal + clean directory removal, the full 6-step run below ran on `clean` (`proving-ground reset`).
+- **In-guest hash verification (`/root/run/succession/`, `0700` `root:root`, 2/2 `OK`):**
+  - `gs-appoint`: `2fb11844d9c0bc7ff9c778f5056c6115784122a3e7f5c7ef345d7c2c13018898`
+  - `gs_appoint_install.sh`: `9758248da5e564219e2d33a92400fa02f40ec5eb240a5b7183e1b0b2a745239b`
+- **Step 1 (`apply` & `check`):**
+  - `apply`: exit 0 (`RESULT: ALL PASS (10/10 checks)`).
+  - `check`: exit 0 (`RESULT: ALL PASS (10/10 checks)`).
+  - Labels & modes: `/usr/local/sbin/gs-appoint` `root:root 0755` `system_u:object_r:bin_t:s0`; `/etc/gstories` and `/etc/gstories/appointments.d` `root:root 0755` `system_u:object_r:etc_t:s0`; `/etc/gstories/appointments` absent.
+  - Normal user (`rehearsal`) `--check`: exit `1`, stderr `gs-appoint: error: /etc/gstories/appointments does not exist`.
+- **Step 2 (first use typing `yes` on controlling `/dev/tty`):**
+  - `--add-gen 1 … --status ended --ended 2027-01-01`: exit `0`.
+  - `--add-gen 2 …` (active): exit `0`.
+  - Normal user `--check`: exit `0`, printed generation 2's line (`2	royalty	test-gen2	2027-01-01	-	active	…`).
+  - File & history: `/etc/gstories/appointments` `root:root 0644` `system_u:object_r:etc_t:s0` (sha256 `b971e9dd…6166`); 1 snapshot + `.sha256` in `/etc/gstories/appointments.d/`, both `root:root 0444` `system_u:object_r:etc_t:s0`.
+- **Step 3 (refusals; `/etc/gstories/appointments` sha256 unchanged `b971e9dd…6166` after all three):**
+  - (a) Second `--add-gen 3` while gen 2 active: exit `1` (`role 'royalty' already has an active line`), unchanged.
+  - (b) `echo yes | sudo gs-appoint --end-gen 2 --ended 2027-01-02`: exit `1` (`cannot open controlling terminal /dev/tty: No such device or address`), unchanged.
+  - (c) Uppercase `--seed-commit` (`AAAA…`): exit `1` (`invalid seed_commit: must be 40 lowercase hex characters`), unchanged.
+- **Step 4 (`--end-gen 2 --ended 2027-01-02` typing `yes` on `/dev/tty`):**
+  - `--end-gen 2`: exit `0`; normal user `--check`: exit `3` (`no active appointment`); 2 snapshots + 2 `.sha256` files in `/etc/gstories/appointments.d/`, all `root:root 0444` `system_u:object_r:etc_t:s0`.
+- **Step 5 (`rollback`):**
+  - While `/etc/gstories/appointments` exists: exit `1` (`refusing rollback: /etc/gstories/appointments exists`); program and appointments file still present.
+  - After manual removal of `/etc/gstories/appointments` and `/etc/gstories/appointments.d/*`: exit `0` (`RESULT: ALL PASS (4/4 rollback steps)`); `/usr/local/sbin/gs-appoint`, `/etc/gstories/appointments.d`, and `/etc/gstories` all removed.
+- **Step 6 (SELinux AVCs):** `ausearch --input-logs -m avc,user_avc -ts 05:33:17`: `<no matches>` (**0 AVCs**).
+- **W8a host status (before / after):**
+  - Before (`2027-01-02T05:32:19Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+  - After (`2027-01-02T05:33:28Z`): `collector_health: ok (0/0)`, `lines_capped: false`, `avc_since_last.proving_ground: 0` (`since_boot: 0`), `ip_filter_unsupported_since_boot: 0`, `last_stop: graceful`, `auth_failures: 0/0/0`.
+- **Ready for `gs-appoint` install on aiserver.**
+
 ### 2027-01-01 — W2.1 Run 3 (old W2 `apply`+`rollback` → W2.1 `apply`+`check`+`rollback` in same throwaway guest): PASS
 
 - **Guest & snapshot:** fresh throwaway guest from `castle` (`proving-ground reset --castle` before and after; **did not** `save-castle`), synthetic `AMDSERVER_IP=192.0.2.20`, throwaway ed25519 host key, stand-in `osmon` account, SELinux `Enforcing`.
