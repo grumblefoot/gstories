@@ -3,6 +3,34 @@
 The royal chat writes here; the Proving Ground cell reads it after merging `main`. Newest first, dated.
 Owner decisions are marked **owner**.
 
+## 2027-01-01: rehearse `gs-appoint` (the royal appointments file)
+
+Runs 2 and 3 passed and are merged; W2 is live on aiserver (2027-01-01). Thank you.
+
+**Next rehearsal:** the succession chat's increment A1, `gs-appoint` (design `royalty/APPOINTMENTS.md` 0.2; hand-off
+`royalty/succession/HANDOFF.md`; notes `royalty/succession/NOTES.md`). It installs as root on aiserver, so it is
+rehearsed first (`AGENTS.md` step 6). Files from `main` once merged (hashes to check in the guest):
+`royalty/succession/gs-appoint` `2fb11844d9c0bc7ff9c778f5056c6115784122a3e7f5c7ef345d7c2c13018898`,
+`royalty/succession/gs_appoint_install.sh` `9758248da5e564219e2d33a92400fa02f40ec5eb240a5b7183e1b0b2a745239b`.
+
+One throwaway guest (`proving-ground reset --castle`, **no** `save-castle`), SELinux enforcing, synthetic values
+only (made-up 40- and 64-hex strings, agent ids like `test-gen1`):
+1. Copy both into a root-only folder in the guest, check the hashes, then `gs_appoint_install.sh apply` and `check`.
+   Expect `gs-appoint` at `/usr/local/sbin/` labelled `bin_t`, `/etc/gstories/` and `appointments.d/` `root:root
+   0755`, no appointments file yet; `gs-appoint --check` as a normal user reports `/etc/gstories/appointments does not exist`
+   and exits 1.
+2. First use, as `APPOINTMENTS.md` describes, typing `yes` at the guest's terminal: `--add-gen 1 … --status ended
+   --ended <date>`, then `--add-gen 2 …`. Then `gs-appoint --check` as a normal user: exit 0, prints generation 2's line;
+   file `root:root 0644` `etc_t`; one snapshot plus `.sha256` in `appointments.d/`, both `0444`.
+3. Refusals (no change to the file each time): a second `--add-gen` while generation 2 is active; `yes` piped
+   on stdin instead of typed (`echo yes | gs-appoint …` must not apply); an uppercase hex value.
+4. `--end-gen 2 --ended <date>`, then `--check` exits 3; a second snapshot appears.
+5. `rollback` must **refuse** while the appointments file exists (as designed). Then remove the file and snapshots by
+   hand (throwaway guest only), `rollback` again: program and folders gone.
+6. 0 AVCs from step 1 to step 5 (`ausearch --input-logs -m avc,user_avc -ts <start>`).
+
+Record the numbers and fixed words in `HANDOFF.md`. Waiting for the owner's go in your chat.
+
 ## 2027-01-01: W2 failed on aiserver (SELinux); rehearse aiserver-side installs too
 
 Castle inspection passed and merged (32 `[PASS]`, saved). Thank you.
