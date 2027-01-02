@@ -1,7 +1,7 @@
 <!-- Royal seed: the roles of Royalty and Nobility in the castle's agentic cell. Draft. -->
 # Royal seed: Royalty, Nobility and the castle
 
-SEED 0.8, 2026-12-29 (0.8: Gemini's round 4 on 0.7 folded into E8 rev 0.12; round 5 on 0.8: **LGTM**, `../../audits/royal_seed_0.8_review_gemini.md`; 0.7: Gemini's round 3 on 0.6, `../../audits/royal_seed_0.6_review_gemini.md`, "ready with changes", folded in, section 10; 0.6: Gemini's round 2 on 0.5, `../../audits/royal_seed_0.5_review_gemini.md`,
+SEED 0.9, 2027-01-01 (0.9: the whole-geneline review at the end of Generation 1, Gemini, `../../audits/geneline_gen1_review_gemini.md`, "not ready", folded in and mapped in section 11; lessons batches 1 to 6, the "Before you…" checklist and the state-of-the-realm duty, added after 0.8 with the owner's go; 0.8: Gemini's round 4 on 0.7 folded into E8 rev 0.12; round 5 on 0.8: **LGTM**, `../../audits/royal_seed_0.8_review_gemini.md`; 0.7: Gemini's round 3 on 0.6, `../../audits/royal_seed_0.6_review_gemini.md`, "ready with changes", folded in, section 10; 0.6: Gemini's round 2 on 0.5, `../../audits/royal_seed_0.5_review_gemini.md`,
 "not ready", folded in and mapped in section 10; 0.5: Gemini's review of 0.4, `../../audits/royal_seed_0.4_review_gemini.md`,
 "not ready", folded in and mapped in section 9; B1's requirements written out, section 2f; 0.4: the
 self-audit's 13 findings, section 8; 0.3: cell theory and barriers, owner; 0.2: the owner's answers;
@@ -10,6 +10,12 @@ for the owner (section 7).
 Written by the first royal agent, the gstories AMDServer chat, which the owner made the seed of this
 line. The castle's layers are in `castle_layers.md`; the controls Nobility relies on are in
 `09_plan_E8_controls_v0.1.md`.
+
+> **Plan E revision 0.5 wins where it differs** (owner, 2026-12-29; `11_plan_E_rev_admin_seat.md`, summarized in
+> `../../nobility/README.md`, "Which document governs"). aiserver stays the admin seat with one admin account; both
+> cells (watcher and steward) get their own accounts even with one castle; there is no `gs-noble`. Its changes are
+> not yet folded into this seed (sections 2f, 4 and 7) or the E8 plan: folding them in is queued for Generation 2.
+> Until then, read rev 0.5 alongside this file.
 
 ## 1. The line of authority (owner, 2026-12-28)
 
@@ -28,8 +34,10 @@ policy allows and escalates the rest; Royalty decides within the owner's directi
 the owner what only the owner may decide (section 3).
 
 **Authority is held, not claimed: no role holds a power it can use alone.** Today these roles exist
-as text: any agent that reads this seed could act as Royalty, and every chat on aiserver can reach
-AMDServer with full admin power (audit findings 1 and 4; Gemini findings 1 and 5). Guarding a name
+as text: any agent that reads this seed could act as Royalty, and until B1a (2026-12-29) every chat on
+aiserver could reach AMDServer with full admin power (audit findings 1 and 4; Gemini findings 1 and 5).
+Since B1a each new admin connection needs the owner's Titan touch, but while a window's connection is
+open any `osmon` process can use it (section 2c). Guarding a name
 doesn't fix that; making the name worth nothing does. Under B1 (section 2f):
 
 - **Royalty holds no key.** Its policy and proposals take effect only through files the owner
@@ -67,7 +75,8 @@ generation. Each generation:
 
 **The geneline** is the set of files that carry authority: this seed, `castle_layers.md`, the E8
 plan and later control plans, `AGENTS.md`, the specs, the deploy and rebuild scripts, and the agent
-settings and review briefs under `.claude/`. Under B1 their hashes, with the commit each was
+settings under `.claude/` and the review briefs in `docs/reviewers/` (`.claude/agents/` holds links to them).
+Under B1 their hashes, with the commit each was
 approved at, sit in the owner's manifest (2f step 4); a file that doesn't match its manifest entry
 carries no authority.
 
@@ -77,8 +86,10 @@ manifest, checked by a deterministic launch gate before the session starts (2f s
 agent itself. Since Royalty holds no key (section 1), a false claim gains nothing it can run; the
 appointment decides whose proposals the owner treats as Royalty's.
 
-A new royal agent starts by reading this file, `castle_layers.md`, the E8 plan and the castle's
-`AGENT.md`. Its memory is reminders, never authority (section 5). Each generation is logged in
+A new royal agent starts with `royalty/STATE_OF_THE_REALM.md` (its section 1 lists what to read, in
+order): this file, plan E revision 0.5 with `nobility/README.md`, `castle_layers.md`, the E8 plan, the
+castle's `AGENT.md`, and `~/Desktop/Playbooks/PLAYBOOK.md`. It checks who is appointed in
+`/etc/gstories/appointments` (once that file exists; section 6). Its memory is reminders, never authority (section 5). Each generation is logged in
 section 6 so a bad change can be traced to its source.
 
 ## 2a. Cell theory (owner, 2026-12-28)
@@ -171,9 +182,9 @@ memory, and the admin path to every castle live there (audit finding 9; Gemini f
 |---|---|---|
 | Skin, inbound | Tailnet: SSH from the laptop only, Personal Agent on 8443; LAN: nothing open but DHCPv6 and Tailscale; SSH passwords off | Holds |
 | Skin, outbound | No outbound rules for the dev user `osmon` | `osmon` reaches the internet, the LAN (AMDServer's SSH and Cockpit login port included) and the tailnet. B1 step 2: `osmon` permanently blocked from AMDServer (every port, LAN and tailnet); only the watcher, steward and noble accounts reach it, each on what it needs |
-| Accounts | Dev user `osmon` without `sudo`; admin `osmonadmin` separate, root only through the owner | Every agent in every chat runs as `osmon`. `osmon` can write its own shell start files (`~/.bashrc`, `~/.profile`, `~/bin`), the repos' `.git/hooks` and the `.claude/` settings and hooks, all of which carry into later sessions; and becoming `osmonadmin` from an `osmon` shell would hand the admin password to whatever controls that shell. Rule now: section 5. Watched in B1 step 6 |
+| Accounts | Dev user `osmon` without `sudo`; admin `osmonadmin` separate, root only through the owner. **Open:** `su` from an `osmon` shell still works (`pam_wheel` is commented out in `/etc/pam.d/su`); the owner never uses it (section 5). `osmon` is in neither `wheel` nor `input` (checked 2027-01-01) | Every agent in every chat runs as `osmon`, and Royalty's folder and the build chats' workspaces are separated by habit only: any of them can write `main`, the state file, the answers files and the memory. `osmon` can write its own shell start files (`~/.bashrc`, `~/.profile`, `~/bin`), the repos' `.git/hooks` and the `.claude/` settings and hooks, all of which carry into later sessions; and becoming `osmonadmin` from an `osmon` shell would hand the admin password to whatever controls that shell. Rule now: section 5. Watched in B1 step 6 |
 | Root route | Was: a script in `/tmp` with its hash, run by the owner from the admin account | Any `osmon` process could swap the file between the hash check and the run. Fixed in 0.5 (section 5): the owner runs only a root-owned copy whose hash was checked |
-| Castle admin key | `~/.ssh/amdserver_test`, owned by `osmon`, gives password-free `sudo` on AMDServer | Any agent on aiserver holds full power over AMDServer (finding 4). B1a: moved onto the owner's Titan key (2f step 1); **done 2026-12-29**, the old key is off `osmon` and AMDServer |
+| Castle admin key | Since B1a (2026-12-29): a Titan-backed key (`ecdsa-sk`); every new connection needs the owner's touch; `amdserveradmin` has password-free `sudo` on AMDServer. Was: `~/.ssh/amdserver_test`, owned by `osmon` (removed) | **Open during a window:** the window's reused connection (`~/.ssh/cm/`) belongs to `osmon`, so while it is open any `osmon` process (a build chat, a browser) can run root commands on AMDServer without a touch. Limited by: short windows, build chats never run `ssh amdserver` (`nobility/README.md`), `ssh -O exit amdserver` as the last step of every window, and build chats idle during a window where the owner can arrange it. Closed by B1 step 1 (admin path out of `osmon`) |
 | Geneline files | Seed, specs, `AGENTS.md`, scripts and `.claude/` in the repo; memory in `~/.claude/.../memory/`; all writable by `osmon` | Any agent can edit the DNA or the inherited memory (findings 2, 3). B1 steps 4 and 5 |
 | Deploy scripts and recipe | Build and rollback scripts (`amdserver/e7`, `e8`), the H4 recipe; in the repo | Poisoning them compromises AMDServer at the next deployment or the 9a rebuild. B1 step 4 (in the manifest, checked before they run) |
 | Staged packages | `~/staging/`, writable by `osmon`; publishers' hashes checked when staged, the hash list kept in the repo | Checking against hashes in a repo `osmon` can write is circular. B1 step 4: at copy time, check publishers' signatures (GPG) where they exist, otherwise the owner's manifest |
@@ -183,7 +194,7 @@ memory, and the admin path to every castle live there (audit finding 9; Gemini f
 | Personal Agent | Household PII, in a workspace inside `osmon`'s home, so readable by `osmon`; disabled at boot, started by hand; 8443 on the tailnet | Its own move plan (on hold) gives it its own account; a known gap until then |
 | Local models | Lemonade and gufo on 127.0.0.1 | Closed to other machines; open to every local process (agents, Personal Agent, sandboxes on the host network) with no per-caller check. Accepted for now: they hold no secrets. The web cell must not reach them (G7) |
 | ntfy (planned, H2) | Not built: self-hosted, loopback and the tailnet address, `deny-all` with tokens | Any local process can reach its port, so the tokens are the wall: the publish token only in the watcher's account (B1 step 1), the read token only on the phone |
-| Watch | None on aiserver itself | B1 step 6 (baseline watch) and the heartbeat (2e) |
+| Watch | W8a (live): a numbers-only status of aiserver's journal and audit log (collector health, AVC counts, auth failures), readable by agents | No baseline of aiserver's own files yet: B1 step 6 (baseline watch) and the heartbeat (2e) |
 
 ## 2d. Cell death: triggers and who decides
 
@@ -200,7 +211,7 @@ that sees it:
 | Outbound drops from any account that is not a service account (root, the admin account, `gsmon`, `chrony`, `tailscaled`, the update unit, every other system account) beyond what its job allows | H1 drop counters, split two ways: service accounts vs everyone else, every drop counted (E8 rev 0.12) |
 | An attempt by any account that is not a service account to reach a LAN or tailnet address | H1 named counters by destination class, same two-way split (E8 rev 0.12) |
 | A status file that fails its schema, or contradicts what the verifier finds directly (2e) | H2 pull; the verifier |
-| An SSH key for root, the admin account or `gsmon`, an account, a cron entry, a system unit or root's or the admin's user units, or a program in a root-owned hashed path, that no record explains | H2 hash list (project-only and package-written buckets; E8 rev 0.12) |
+| An SSH key for root, the admin account, `gsmon` or `gsstew`, an account, a cron entry, a system unit or root's or the admin's user units, or a program in a root-owned hashed path, that no record explains | H2 hash list (project-only and package-written buckets; E8 rev 0.12) |
 
 **Who is a service account:** `st`, `spm`, `llm`, `stfront`, later each Bailey user account. Their
 own writable places (their user unit folders, their home folders) can be changed by a taken-over
@@ -284,13 +295,13 @@ aiserver (the owner, through the root route in section 5):
 
 | Step | B1 delivers | Root on aiserver |
 |---|---|---|
-| 1 | **One castle (owner, 2026-12-29): increment B1a instead.** The castle admin key is replaced by a Titan-backed SSH key (`ed25519-sk`, one per Titan, main and backup); every new connection needs the owner's touch, and a reused connection with a time limit is the build window; the old key is removed from `osmon` and from the castle. The watcher's account comes with H2. **Several castles: the full split below.** **Nobility split into three, each with only its own credentials.** (a) **Watcher** (`gs-watch`, no LLM): the `gsmon` read key and the ntfy publish token, nothing else. (b) **Steward** (`gs-steward`, no LLM): SSH keys pinned on AMDServer with `restrict` and a forced command, one key each for `gs-update`, `gs-stop-front` (stop `stfront`, report its state), `gs-stop <unit from a fixed list>` and `gs-restart <unit from a fixed list>`; no shell, no ntfy token (results show in the next status pull). The weekly update runs from the steward's own timer, never on the watcher's word. For the rest, the steward reads one state file the watcher writes (fixed words only, checked against a schema; no arguments, no paths) and acts by its own fixed rules: the most a taken-over watcher can do is ask for the front door to close or a listed unit to restart or stop, which is stated and accepted. The steward keeps its own count per unit (one restart, then a
+| 1 | **One castle (owner, 2026-12-29): increment B1a instead.** The castle admin key is replaced by a Titan-backed SSH key (`ecdsa-sk`: Titans refuse `ed25519-sk`; one per Titan, main and backup); every new connection needs the owner's touch, and a reused connection with a time limit is the build window; the old key is removed from `osmon` and from the castle. The watcher's account comes with H2. **Several castles: the full split below.** **Nobility split into three, each with only its own credentials.** (a) **Watcher** (`gs-watch`, no LLM): the `gsmon` read key and the ntfy publish token, nothing else. (b) **Steward** (`gs-steward`, no LLM): SSH keys pinned on AMDServer with `restrict` and a forced command, one key each for `gs-update`, `gs-stop-front` (stop `stfront`, report its state), `gs-stop <unit from a fixed list>` and `gs-restart <unit from a fixed list>`; no shell, no ntfy token (results show in the next status pull). The weekly update runs from the steward's own timer, never on the watcher's word. For the rest, the steward reads one state file the watcher writes (fixed words only, checked against a schema; no arguments, no paths) and acts by its own fixed rules: the most a taken-over watcher can do is ask for the front door to close or a listed unit to restart or stop, which is stated and accepted. The steward keeps its own count per unit (one restart, then a
 cooldown) and doesn't trust the watcher's. (c) **Noble agent** (`gs-noble`): agent sessions for changes run in this account, never as `osmon`. It holds no standing key to the castle. The **change key** is held where only the owner can unlock it (root-owned on aiserver); the owner loads it into `gs-noble`'s own key agent for a set time per approved build, so a change runs only in a window the owner opened, and no `osmon` process can reach that agent.
 `gs-noble` runs deploy scripts only from the root-owned export of the approved commit (step 5), never
 from `osmon`'s working tree, so nothing can swap a script between its check and its run. `~/.ssh/amdserver_test` is removed from `osmon`, and AMDServer's `authorized_keys` is rewritten to match (root on AMDServer, same build) | Yes: four accounts' worth of keys and permissions, the state file |
 | 2 | **aiserver's network walls:** G7 fixed (the web cell reaches the internet only, not the LAN, the tailnet or loopback); outbound rules by account: `osmon` never reaches AMDServer (any port, LAN or tailnet), and no other LAN hosts but what dev work needs; `gs-watch` reaches AMDServer's `gsmon` SSH and, once granted, its port 8000 (connect only); `gs-steward` and `gs-noble` reach AMDServer's SSH only; the ntfy port only from the phone | Yes: firewall rules |
 | 3 | **Secrets and PII out of `osmon`'s reach:** the real secrets (`.env` files, keys) move where only their service's account can read them; Personal Agent follows its own move plan. aiserver's dev data stays readable (owner, 2026-12-29) | Yes: account, permissions |
-| 4 | **The owner's manifest:** one root-owned file (`root:root 0644`, writable only through the root route) listing, for each geneline file (section 2), the deploy and rebuild scripts, the `.claude/` settings, agents and briefs, and each staged package or model: its path, SHA-256 and the commit it was approved at, plus the review record's path; and the royal appointments and standing approvals by date. Changed only by a root script that shows the owner the difference and asks. Deploy scripts and staged packages are checked against it (and against publishers' GPG signatures where they exist) before they run or are copied | Yes: the file and its update script |
+| 4 | **The owner's manifest:** one root-owned file (`root:root 0644`, writable only through the root route) listing, for each geneline file (section 2), the deploy and rebuild scripts, the `.claude/` settings and agents, the review briefs in `docs/reviewers/`, and each staged package or model: its path, SHA-256 and the commit it was approved at, plus the review record's path; and the royal appointments and standing approvals by date. Changed only by a root script that shows the owner the difference and asks. Deploy scripts and staged packages are checked against it (and against publishers' GPG signatures where they exist) before they run or are copied | Yes: the file and its update script |
 | 5 | **Launch gate and memory:** the approved geneline is exported, at the manifest's commit, to a root-owned read-only folder; royal and noble sessions take their rules from those copies, not from the working tree, so drafts in progress carry no authority and don't block a launch. A root-owned check, run from Claude Code's managed settings (root-owned, so `osmon` can't remove it) when a royal or noble session starts, compares the export with the manifest and refuses to start on a mismatch; the same managed settings carry the deny rules `AGENTS.md` relies on. Memory stays non-authoritative (section 5) | Yes: managed settings, the export, the check script |
 | 6 | **Watch on aiserver itself:** a root-owned timer hashes the manifest's files, `osmon`'s shell start files and `~/bin`, the repos' `.git/hooks` and `.claude/`, the SSH and sudo settings and ntfy's config, daily, and writes only the digests to a `root:gs-watch 0640` file (as `gsmon` does on AMDServer); the watcher compares them with a baseline the owner refreshes and alerts on a mismatch. The watcher never reads those files, so ntfy's config and its tokens stay out of its reach. The daily heartbeat (2e) | Yes: the timer |
 
@@ -317,30 +328,43 @@ Not in B1: the hook broker (it comes with the hook spec, before the first hook);
   these roles.
 - **Keeps the state of the realm** (`royalty/STATE_OF_THE_REALM.md`) current at the end of each session.
 
-### Before you… (practice, not rule)
+### Before you… (checklist)
 
 A recall list: at each of these moments, run through its lines. Each line comes from a lesson in
 section 6, where the story is. Add a line when a lesson gives a new trigger; the list stays short.
+Lines marked **[rule: …]** restate a rule in force and bind; the source named wins if they differ.
+Unmarked lines are practice.
 
 - **…act on anything you remember or were told:** check it on the machine or in the committed record
-  first. Memory and summaries point; they don't prove. (Memory reminds, never authorizes.)
+  first. Memory and summaries point; they don't prove. **[rule: section 5]** Memory reminds, never
+  authorizes.
 - **…write a check into a script:** run the check once against the current state, under the script's
   own shell options. Don't pipe into `grep -q` under `pipefail` (use `grep … >/dev/null`), and don't put
   `!` in front of a pipeline that can die of SIGPIPE. Look at the real output before writing the pattern.
 - **…write a script that runs as root:** no `sudo` inside it; a glob under `sudo` expands as the
-  caller, so use `sudo sh -c`. Copy files a user controls into a root-only folder and check the copy;
+  caller, so use `sudo sh -c`. Copy files a user controls into a root-only folder and check the copy
+  **[rule: section 5, root route]**;
   bound every read and give tools paths as arguments under `timeout`. Test the rollback path: it's the
   least-tested code, and `set -e` can stop a script before it reaches it.
 - **…schedule a window:** write the rollback rules first (which failures roll back, without debate);
   a dead-man switch; checks from a fresh login; output redacted as it arrives; a Proving Ground
-  rehearsal that exercised every check (a "not-found" or skipped path is unrehearsed).
+  rehearsal that exercised every check (a "not-found" or skipped path is unrehearsed), for every root
+  install on any machine **[rule: `AGENTS.md`, build-chat flow, step 6]**; the expected check count,
+  counted by machine.
+- **…install something a unit runs:** put it in a `bin_t` folder (`/usr/local/sbin`, `/usr/local/bin`;
+  `matchpathcon` says), and have the check confirm the running unit isn't in `init_t`.
+- **…write an answers entry:** it carries answers, never a go. End it with "Waiting for the owner's go
+  in your chat". The owner gives the go in the build chat's own conversation, in the owner's words,
+  naming the step. **[rule: `AGENTS.md`, build-chat flow, step 1; section 5]**
 - **…probe a castle from a login:** the step will run from a service. Probe the way it will run
   (`systemd-run --collect`), and clean up what you started.
-- **…pass on a build chat's return:** hash the committed files yourself (`git show <rev>:<path> |
-  sha256sum`), re-run the tests on an export, check the tip differs from the reviewed commit only as
-  expected, and match each review's size against the goldfish run log.
+- **…pass on a build chat's return:** hash the committed files yourself (`jj file show -r <rev>
+  <path> | sha256sum`, or `git show <rev>:<path> | sha256sum` in the main folder), re-run the tests on
+  an export, and check the tip differs from the reviewed commit only as expected **[rule: `AGENTS.md`,
+  build-chat flow, step 4]**. Match each review's size against the goldfish run log: a check against
+  mix-ups, not tampering (`osmon` can write that log).
 - **…work around a fault:** stop and find the cause first, unless the owner decides otherwise.
-- **…after an OS upgrade or a package swap:** check each hand-installed package (`rpm -q --last`,
+- **…accept an OS upgrade or a package swap:** check each hand-installed package (`rpm -q --last`,
   vendor) and what it manages (engines, caches), pin what matters, record the state.
 - **…write "verified" in a record:** write the value (the digest, the count, the version) next to it.
 - **…ask the owner for a go:** one question, in plain words, with a recommendation; say which way the
@@ -380,7 +404,7 @@ owner, 2026-12-29):
 - A change to what only this project writes stays a host-level trigger even in that week: the egress
   rules (file and live table), `/etc/gstories/`, `/usr/local/`, the stack's installed code and
   `stfront.py`, this project's own units and drop-ins (by name), `/var/spool/cron/`, the
-  `authorized_keys` of root, the admin and `gsmon`, and `/etc/sudoers.d/`. No Fedora package writes
+  `authorized_keys` of root, the admin, `gsmon` and `gsstew`, and `/etc/sudoers.d/`. No Fedora package writes
   these (E8 rev 0.12 lists them).
 - Why relaxing the rest for a week costs little: a taken-over service account can't write any of
   these root-owned files, so the hash triggers catch root-level tampering that wasn't fully covered
@@ -420,7 +444,8 @@ recover.
 - **Root on aiserver** goes through the owner (fixed in 0.5, Gemini finding 4):
   1. The agent writes a script that works as root and gives its SHA-256.
   2. The owner logs in as the admin account in its own session: a separate console or SSH login,
-     never `su` or `sudo -u` from the dev user's shell.
+     never `su` or `sudo -u` from the dev user's shell. (This is the owner's practice; `su` itself is still
+     open to `osmon` until `pam_wheel` or B1 closes it, section 2c.)
   3. The owner copies the script into a root-only folder, checks the hash **of the copy**, and runs
      only the copy:
      `sudo install -D -m 0700 -o root -g root /tmp/<script> /root/run/<script>`, then
@@ -444,12 +469,12 @@ review, not only the latest diff, to catch drift that piles up across small chan
 
 | Gen | Agent | Appointed | Seed commits | Reviews | Status |
 |---|---|---|---|---|---|
-| 1 | The gstories AMDServer chat (Claude) | Owner, 2026-12-28 (in conversation; to be recorded in the manifest, B1) | 0.3 `c84702c0`, 0.4 `6208e428`, 0.5 to 0.8 (drafts reviewed in place, committed together) | 0.3: self-audit `royal_seed_0.3_audit_claude.md`; 0.4: Gemini `royal_seed_0.4_review_gemini.md` (not ready); 0.5: Gemini `royal_seed_0.5_review_gemini.md` (not ready); 0.6: Gemini `royal_seed_0.6_review_gemini.md` (ready with changes); 0.7: Gemini `royal_seed_0.7_review_gemini.md` (ready with changes, E8 only); 0.8: Gemini `royal_seed_0.8_review_gemini.md` (**LGTM**, one note applied in E8) | Roles, split, self-healing list: accepted by the owner, 2026-12-28. 0.5's proposals: section 7 |
+| 1 | The gstories AMDServer chat (Claude) | Owner, 2026-12-28 (in conversation; to be recorded in the manifest, B1) | 0.3 `c84702c0`, 0.4 `6208e428`, 0.5 to 0.8 (drafts reviewed in place, committed together) | 0.3: self-audit `royal_seed_0.3_audit_claude.md`; 0.4: Gemini `royal_seed_0.4_review_gemini.md` (not ready); 0.5: Gemini `royal_seed_0.5_review_gemini.md` (not ready); 0.6: Gemini `royal_seed_0.6_review_gemini.md` (ready with changes); 0.7: Gemini `royal_seed_0.7_review_gemini.md` (ready with changes, E8 only); 0.8: Gemini `royal_seed_0.8_review_gemini.md` (**LGTM**, one note applied in E8) | Roles, split, self-healing list: accepted by the owner, 2026-12-28. 0.5's proposals: section 7 (all decided) |
 
 Each later generation adds a row, and lists its adaptations below its own heading, each marked
 proposed, accepted (with the owner's date) or rejected (with the reason).
 
-### Generation 1's adaptations (2026-12-20 to 2026-12-29)
+### Generation 1's adaptations (2026-12-20 to 2027-01-01)
 
 Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; marked *(12-29)*.
 
@@ -570,7 +595,8 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
     `jj bookmark set <branch> -r @-`. Convert a folder only when it's clean and its window is closed.
   - **Check which reviewer really ran.** `~/.local/state/goldfish-channel/runs.jsonl` records each
     goldfish run (caller and reviewer, model, folder, output size). If the output size equals the saved
-    report's byte count, the report's label is real. This costs no tokens.
+    report's byte count, the report wasn't mixed up with another run. This costs no tokens. It is no proof
+    against tampering: `osmon` can write both the report and the log.
   - **Re-run tests on an export that includes their inputs.** B1's tests read
     `amdserver/e8/h1/egress.nft`, which sits outside `castle/`; two errors were Royalty's missing file,
     not the build. Check this before telling a chat its tests fail.
@@ -591,12 +617,13 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
     flips the default to deny" was wrong per `man systemd.resource-control` on aiserver; reading
     the man page took a minute and kept the fence as designed.
   - **Make the root route short.** `osmonadmin` can't read `/home/osmon`, and the console can't
-    paste. Stage the files in `/tmp` with a small wrapper that copies them into `/root/run` and
-    hashes the copies (not `/tmp`). Then the owner types two short lines and checks one hash.
+    paste. Stage the files in `/tmp`; the owner copies them into `/root/run` with `sudo install`, hashes
+    the copies (not `/tmp`), checks the hashes, and runs only the copies. Nothing runs as root from `/tmp`
+    (section 5). Keep the commands short enough to type.
   - **A new group reaches only processes started after a fresh login.** After `apply`, the IDE's
     shell still lacked `gs-proving` until restarted (`sg` was the stopgap). Say this in the step.
-  - **A small follow-up that leaves installed files untouched needs only a royal diff check,** when
-    the last reviewer says so: the owner's hash check of the installed files still holds.
+  - *(Removed 2027-01-01, owner, after the whole-geneline review: a lesson that let a reviewer's note
+    waive a full review for a small follow-up. Only the owner waives a review, case by case.)*
   - **Look at the audit log, not only the unit's journal.** The SELinux denials came from a `passt`
     run outside the unit, which nothing else would have shown.
 - **Fourth batch (12-31, the W1 + S1 window):**
@@ -641,6 +668,30 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
     12-01 but kept no digest, so the check had to be redone from GitHub. Write the value down.
   - **A skip is a finding until explained.** The embeddings test skipped instead of failing; tracing
     it found the replaced FLM engine.
+- **Sixth batch (01-01, the W1 window and W2's first try):**
+  - **Rehearse every root install, on any machine.** The owner's decision of 12-30 listed W2 among the
+    steps to rehearse first; the rule as written in `AGENTS.md` said "installs on AMDServer", and W2
+    installs on aiserver, so it went unrehearsed and failed its first `check`. Write a rule as wide as
+    the decision, and when a step falls just outside a rule's words, ask whether it falls outside the
+    rule's reason. (Rule widened, owner 2027-01-01.)
+  - **A program's folder sets its SELinux domain.** W2's programs sat in `/usr/local/lib/` (`lib_t`),
+    so systemd ran both services in `init_t`, its own domain, which may not execute `ssh`. W1's in
+    `/usr/local/sbin` (`bin_t`) ran as `unconfined_service_t`. Put what a unit runs in a `bin_t` folder
+    (`matchpathcon <path>`), and check the running domain, not only that the unit ran: W2's liveness
+    unit "executed cleanly" in `init_t`.
+  - **Tests that fake the outside can't see the host.** All 78 watcher tests passed, with `ssh` faked;
+    only a real Fedora with SELinux enforcing shows a label. Say what the tests fake, and let the
+    rehearsal cover exactly that.
+  - **Roll back, then diagnose, in one paste.** The `check` failed; the owner ran one root command that
+    read the unit journal, the audit log and the labels, then ran the rollback. The cause was in the
+    audit log (`denied { execute } … init_t … ssh_exec_t`); no second trip to the console.
+  - **Count by machine, not by hand.** W1's `check` printed 32 `[PASS]` lines; records said 31 and 30,
+    from counting by eye. Count with `grep -c '^\[PASS\]'` and write the number into the runbook.
+  - **Write only the go that was given.** The royal chat wrote "Owner: go" into two answers entries
+    before the owner had said it, and corrected them; the first correction ("relaying it is the go") was
+    still a go written by an agent, and the whole-geneline review called it authority by text. Rule since
+    2027-01-01 (owner): answers entries carry no go; the owner gives it in the build chat's own
+    conversation (`AGENTS.md`, build-chat flow, step 1).
 
 #### Working with the owner
 - Plain language first; one question where the answer changes what happens, with a recommendation.
@@ -674,7 +725,9 @@ Added 2026-12-29 (owner's go): the move, the first updates and B1a's drafting; m
 5. ~~Three-way split of Nobility~~: decided (owner, 2026-12-29) for one castle: the change key moves
    onto the owner's Titan key (increment B1a): every SSH login to the castle needs the owner's touch,
    and one reused connection for a set time is the "window". The separate steward and noble accounts
-   wait until Nobility manages several castles; the watcher's account comes with H2.
+   wait until Nobility manages several castles; the watcher's account comes with H2. *Superseded in part
+   by plan E rev 0.5 (owner, 2026-12-29): both cells get their own accounts with one castle, and there
+   is no `gs-noble` (see the notice at the top).*
 6. ~~The weekly update pauses after one unreviewed run~~: decided (owner, 2026-12-29), yes, with
    drift an alert except in files only this project writes (section 4; E8 rev 0.12).
 7. ~~Front door only on host-level triggers~~: decided (owner, 2026-12-29), yes; a service's or a
@@ -764,3 +817,28 @@ held.
 |---|---|---|
 | 1 | P/U/S not exhaustive; the patched `amdgpu` module in U | E8 rev 0.12 H2: stock `/etc/nftables/` in U; the module, mode checks, other accounts' keys, project enablement links and H2's journald drop-in in P; service accounts' keys in S; `/var/spool/cron/` in the main list; anything unsorted is treated as P |
 | 2 (note) | Counting-chain details | E8 rev 0.12 H2: tailnet matched before private ranges; `drop_other` to the internet also a trigger; `forward` counter reported; stale rev references updated |
+
+## 11. The whole-geneline review at the end of Generation 1 (Gemini, 2027-01-01): where each finding is handled
+
+Brief `../../audits/geneline_gen1_review_brief.md`; report `../../audits/geneline_gen1_review_gemini.md` ("not ready").
+The owner decided findings 1, 2 and 7's waiver on 2027-01-01.
+
+| # | Severity | Finding | Where |
+|---|---|---|---|
+| 1 | Blocking | A go written into an answers entry is authority by text | Owner: no go in answers entries. `AGENTS.md` build-chat flow, step 1; section 3 checklist; section 6, sixth batch |
+| 2 | Blocking | Plan E rev 0.5 overrides the seed and E8 but isn't on Generation 2's reading list | Notice at the top of this seed and of E8; section 2 reading list; state file section 1. The full fold is queued for Generation 2 (owner) |
+| 3 | Blocking | Open gaps stated as closed: the window's connection socket, `su` from `osmon`, running from `/tmp` | Section 2c (admin key, accounts rows), section 5 (root route), section 1; the `/tmp` lesson reworded (section 6, third batch). `osmon` is **not** in `input` (checked 2027-01-01) |
+| 4 | Blocking | The security reviewer brief is stale (plan C, "nothing built", shell tools) | `docs/reviewers/security-architect.md` rewritten |
+| 5 | Should-fix | Contradictions in `nobility/README.md` and plan D; `ed25519-sk` | `nobility/README.md` aligned with `AGENTS.md`; plan D's superseded banner; section 2f step 1 says `ecdsa-sk` |
+| 6 | Should-fix | The appointments file design | Tightened in `../../royalty/APPOINTMENTS.md` (design; built later through review and a Proving Ground rehearsal) |
+| 7 | Should-fix | Checklist labelled "practice" but restates rules; a lesson waived reviews; `runs.jsonl` overclaimed | Section 3 renamed "checklist", rule lines tagged; the waiver removed (owner); the run log called a mix-up check, not tamper proof |
+| 8 | Should-fix | Seed version; `gsstew` missing; status interval | This seed is 0.9; `gsstew` added in 2d; E8's status interval corrected to 15 minutes (as built) and its `AllowUsers` line names `gsstew`; whether H1 rule 2 restricts `gsstew`'s loopback is left to the steward's next spec round (noted in E8) |
+| 9 | Should-fix | State file guardrails | State file section 1 (gos are history), section 3 (live interim gaps), section 8 (the seed row needs the owner's go) |
+| 10 | Note | Stale headers | `README.md`, `castle_layers.md`, E8 header, `nobility/README.md`, `AGENTS.md` line 8 |
+| 11 | Note | Workspace separation is habit only | Section 2c, accounts row |
+| 12 | Note | Checklist wording, `jj file show` | Section 3 |
+
+**Round 2** (`../../audits/geneline_gen1_r2_gemini.md`, "LGTM with changes"): all 12 findings handled or
+partly handled, with no new authority-by-text paths. Its should-fix 1 and 2 (the appointments design) went
+into `royalty/APPOINTMENTS.md` 0.2; should-fix 3 (`gsstew` in section 4, E8's 15-minute heat-guard line,
+E8 rev 0.15) and notes 4 and 5 are applied. Note 6 (this seed's row in section 6) is done at hand-over.

@@ -1,11 +1,11 @@
 # Nobility: the management cells
 
 Nobility is the castle's management layer (the platform): small, deterministic cells that look after
-the castle services in [`castle/`](../castle/README.md) without being part of them. Today that is two
-basic cells, the watcher and the steward. They look after AMDServer from aiserver: first on today's
+the castle services in [`castle/`](../castle/README.md) without being part of them. Today that is three
+cells: the watcher and the steward, and the Proving Ground (below). They look after AMDServer from aiserver: first on today's
 box, then, regrown from this repo, on the rebuilt one. Each is built in its **own chat** (owner,
 2026-12-29) from its hand-off: [watcher/HANDOFF.md](watcher/HANDOFF.md) and
-[steward/HANDOFF.md](steward/HANDOFF.md). Both chats read this file first.
+[steward/HANDOFF.md](steward/HANDOFF.md). Every cell chat reads this file first.
 
 **Proving Ground** (owner, 2026-12-30): a third cell, on aiserver only. It runs a disposable Fedora VM,
 fenced off from the tailnet and LAN, where AMDServer deploys and the rebuild are rehearsed as root before
@@ -57,8 +57,11 @@ At 9a the box is wiped and **regrown from the repo alone**, so:
      *Closed by:* revision section 4's switch, and the aiserver self-watch (watcher W8) to notice
      tampering.
   3. **No `gs-run` or manifest yet** (B1 steps 4–5). Code installs, key generation and baseline
-     refreshes go through the root route. The owner checks each file's hash against the independent
-     reviewer's own output, never against the authoring chat's summary (revision section 8, gap 2).
+     refreshes go through the root route. The owner checks each file's hash against Royalty's own
+     output (the goldfish reviewers have no shell, so Royalty does the hashing), never against the
+     authoring chat's summary (revision section 8, gap 2; `AGENTS.md` step 5). For a script Royalty wrote
+     itself there is no second hashing party: the owner hashes the committed file or the root copy
+     directly.
      The code runs from an interim root-owned path, not the export.
      *Closed by:* `gs-run`, the manifest and the export.
   4. **Closing the front door is checked over SSH only.** There is no outside check of port 8000 until
@@ -88,9 +91,9 @@ deterministic; evolution happens off-host through reviewed diffs.
    the cells' requirements. Its section 9 changes are **not yet folded** into plan E, E8 and the seed;
    where they differ, revision 0.5 wins. In particular: both cells get their own accounts even with one
    castle (the seed's section 4 says only the watcher does), and there is no `gs-noble`.
-2. **E8 H2 and H3** (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`, rev 0.12, Gemini LGTM): the
+2. **E8 H2 and H3** (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`, rev 0.12 Gemini LGTM; 0.13–0.14 the steward's small spec updates; 0.15 text only): the
    detailed monitoring design (H2) and the admin path (H3).
-3. **Seed 0.8**, sections 2a, 2d (cell death and containment), 2e (watching the watcher), 2f (B1) and
+3. **Seed 0.9** (these sections changed only in wording since 0.8), sections 2a, 2d (cell death and containment), 2e (watching the watcher), 2f (B1) and
    4 (the weekly update's standing approval, limited self-healing).
 
 ## The interfaces between them
@@ -120,11 +123,13 @@ watcher chat specifies it (its Settle #6); the steward chat reviews it.
 
 Each chat reads the other's hand-off.
 
-## Rules for both chats
+## Rules for the cell chats
 
 - **Spec first, then code, each step on the owner's go.** Write `nobility/<cell>/SPEC.md`, then build in
-  small increments. Review follows `AGENTS.md`, "Build-chat flow": the build chat loops with a fresh
-  `claude-goldfish` (for security work, its brief applies `docs/reviewers/security-architect.md`) until a clean LGTM, then returns
+  small increments. Review follows `AGENTS.md`, "Build-chat flow": the build chat loops with fresh
+  reviewers as `AGENTS.md` step 2 routes them (`hermes-goldfish` for text and early code rounds,
+  `claude-goldfish` for the final round of anything that runs as root or touches the network, SSH or
+  secrets; security briefs apply `docs/reviewers/security-architect.md`) until a clean LGTM, then returns
   to the royal chat for inspection; the owner checks hashes and gives each go. Before go-live, two
   reviewers, one not Claude. Record each build with `docs/specs/templates/expression_record.md`.
 - **The chat holds no credentials and never logs in to AMDServer.** Since B1a (2026-12-29) only the
@@ -155,4 +160,4 @@ Each chat reads the other's hand-off.
   4–5); `pam_u2f` and the admin account's hardening (revision 5.1); the off-site backup.
 - **Repo:** `jj commit <explicit paths> -m ...`, never the whole working copy (`.vscode/settings.json`
   stays out), no push. No secrets, IP addresses, hostnames, tester emails or chat content in git.
-  Before a `hermes-goldfish` run, stop `personal-agent.service` and restart it after.
+  `personal-agent.service` stays off (owner); `hermes-goldfish` runs queue behind the shared lock.

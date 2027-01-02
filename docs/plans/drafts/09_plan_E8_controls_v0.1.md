@@ -1,11 +1,18 @@
 <!-- Plan E step 8, refined for the owner's working model of 2026-12-28. Draft. -->
 # Plan E, step 8: controls on AMDServer (outbound block, monitoring, admin path, recipe)
 
-DRAFT rev 0.14, 2026-12-30 (0.14: update drift also covers the `installing` mark, so package changes during an install aren't triggers (steward chat; royal sign-off). 0.13: two narrow edits proposed by the steward chat, Claude-reviewed in its spec rounds, signed off by the royal chat: `gs-update` detects a dropped SSH session by polling its output instead of `--pipe`, download limit 3000 s; the cells' sshd drop-ins in bucket P. 0.12: Gemini's round 4, then round 5 LGTM with one note applied (loopback counter class, a duplicate removed): the partition made exhaustive, the patched module in P, counting-chain details; 0.11: Gemini's round 3 on seed 0.6: drop counters reached by every drop, hash categories partitioned exactly; 0.10: seed 0.6's answers to Gemini's round 2: update drift by category, hash categories split by owner, drop counters split two ways, the port-8000 check only after aiserver's firewall, H4 checks against the owner's manifest; 0.9: seed 0.5's answers to Gemini's seed review: the weekly update pauses after one unreviewed run, update drift vs triggers in H2, named LAN/tailnet drop counters, more hash categories, heartbeat, outside check after closing the front door, H2 accounts split, all proposed; 0.8: standing approval for the weekly update, owner; 0.7: ROCm packages locked, owner; 0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
+DRAFT rev 0.15, 2027-01-01 (0.15: after the whole-geneline review, text only: the plan E rev 0.5 notice, the status file's 15-minute interval as built in W1, and `gsstew` in the `AllowUsers` note. 0.14: update drift also covers the `installing` mark, so package changes during an install aren't triggers (steward chat; royal sign-off). 0.13: two narrow edits proposed by the steward chat, Claude-reviewed in its spec rounds, signed off by the royal chat: `gs-update` detects a dropped SSH session by polling its output instead of `--pipe`, download limit 3000 s; the cells' sshd drop-ins in bucket P. 0.12: Gemini's round 4, then round 5 LGTM with one note applied (loopback counter class, a duplicate removed): the partition made exhaustive, the patched module in P, counting-chain details; 0.11: Gemini's round 3 on seed 0.6: drop counters reached by every drop, hash categories partitioned exactly; 0.10: seed 0.6's answers to Gemini's round 2: update drift by category, hash categories split by owner, drop counters split two ways, the port-8000 check only after aiserver's firewall, H4 checks against the owner's manifest; 0.9: seed 0.5's answers to Gemini's seed review: the weekly update pauses after one unreviewed run, update drift vs triggers in H2, named LAN/tailnet drop counters, more hash categories, heartbeat, outside check after closing the front door, H2 accounts split, all proposed; 0.8: standing approval for the weekly update, owner; 0.7: ROCm packages locked, owner; 0.6: round 4 on H1, "ready with changes", folded in; 0.5: Gemini's round 3
 and the owner's time-source answer; 0.4: round 2;
 0.3: round 1, all in section 7; 0.2: the owner's answers, section 5). H1's DNS part is already live
 as H1a (section 3). H1 built 2026-12-28 (owner's go; files `amdserver/e8/h1/`, record in
-`amdserver/AGENT.md`); H2 to H5 not built. Refines plan E step 8 (`../06_plan_E_amdserver.md`) for the owner's working
+`amdserver/AGENT.md`); H2 to H5 not built as written here, but the watcher's W1 and the steward's S1
+(which implement parts of H2 and H3 under plan E rev 0.5) are live since 2026-12-31 and 2027-01-01; see
+`royalty/STATE_OF_THE_REALM.md`.
+
+> **Plan E revision 0.5 wins where it differs** (owner, 2026-12-29; `11_plan_E_rev_admin_seat.md`, summarized
+> in `../../nobility/README.md`): aiserver stays the admin seat, both cells get their own accounts with one
+> castle, no `gs-noble`, and the admin path is the owner's Titan key (B1a), not agents' password-free SSH.
+> Its changes are not yet folded into this plan; that is queued for Generation 2. Refines plan E step 8 (`../06_plan_E_amdserver.md`) for the owner's working
 model: dev and admin stay on aiserver, services are deployed onto AMDServer and tested there with
 local users over the tailnet, and the wipe and rebuild (9a) come only once the stack is mature. Plan
 D's rules apply: the owner's go before each increment, one reviewer per increment (D6), two before
@@ -232,14 +239,14 @@ any is down; unmask the timers and `packagekit.service`; reinstall `cockpit-pack
 Deterministic and LLM-free (runtime survival split, `AGENTS.md`). No chat, card, log line or SPM
 content is read or sent; only counts and states (E-D4).
 
-- **Status file.** A root timer every 5 minutes writes one numbers-only file, atomically (write, then
+- **Status file.** A root timer every 15 minutes (as built in W1) writes one numbers-only file, atomically (write, then
   rename), to `/var/lib/gsmon/status.json` (`root:gsmon 0640`, directory `0750`): each unit active or
   not and its restart count; per GPU: junction, edge and memory temperature, power and clocks; CPU
   temperature; disk and memory use; drop counters per account and host-wide; kernel error counts (MCE
   and AER: CPU and PCIe hardware errors; ring timeouts and GPU resets); time sync offset; Tailscale
   online; last `gs-update` run and its result; services or reboot waiting after an update; heat
   guard state; the boot id, so aiserver can tell a reboot from a counter going backwards.
-- **Heat guard** (its own small service, not the 5-minute timer). Reads the cards' sensors every
+- **Heat guard** (its own small service, not the 15-minute status timer). Reads the cards' sensors every
   5 seconds. If a GPU's junction stays above **100 °C for 60 s** (owner, 2026-12-28), or its memory
   above 100 °C for 60 s (proposed), it first writes a trip file atomically to
   `/var/lib/gsmon/heat-trip` with the reason and peak, then stops `llm-chat@*.service`. The chat unit
@@ -317,7 +324,9 @@ content is read or sent; only counts and states (E-D4).
     remove files, so no attempt is made to prove each change came from a package. Outside an update
     week, a mismatch here is a host-level trigger.
   - **S, service-writable** (next item), including the service accounts' own `authorized_keys`
-    (they grant nothing: `AllowUsers` admits only `amdserveradmin` and `gsmon`).
+    (they grant nothing: `AllowUsers` admits only `amdserveradmin` and `gsmon`, and `gsstew` once the steward's
+    `25-gsstew.conf` (rev 0.13) is installed; whether H1 rule 2 restricts `gsstew`'s loopback as it does
+    `gsmon`'s is for the steward's next spec round).
 
   Any path H2 hashes that is not named in P, U or S is treated as P until it is sorted, so a
   forgotten path can only make H2 stricter.

@@ -1246,6 +1246,11 @@ from this repo alone (including `p_egress_live` digest before/after an `nftables
   executables to `/usr/local/sbin/` (`bin_t`), keeping `schema.py` in `/usr/local/lib/gs-watch/`, and
   adding `bin_t`, post-exec `unconfined_service_t` (not `init_t` via `/proc/self/attr/current`),
   and `auditd` + `ausearch` 0-AVC checks to `w2_install.sh check`.
+- **2027-01-01 (W2.1 retry, W2 live):** `apply` reused the kept key; `check` all OK (`bin_t`,
+  `unconfined_service_t` for both units, 0 AVCs). AMDServer `authorized_keys/gsmon` 1 line, 130 B, `etc_t`;
+  W1 `check` 32 `[PASS]`; `gsmon` from 127.0.0.1 refused (1 line). First pull `pull_ok` `2746` bytes, status
+  age `58` s, `history_pruned=0`; the first try's `pull_missed` (age 466 min) resolved on that pull. 0 AVCs on
+  both machines.
 
 ## 10. Changelog
 

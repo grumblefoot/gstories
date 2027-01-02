@@ -8,15 +8,19 @@ chat that reads it next. This file is a record, not authority: rules live in the
 whenever something goes live, rolls back, or changes hands. One commit per update, dated in the heading
 below. Sections keep their order, so a diff shows what changed.
 
-_Last updated: 2027-01-01 (after the W1 window: W1 live)._
+_Last updated: 2027-01-01 (after the W2 retry: W2 live; full rewrite due on hand-over day)._
 
 ---
 
 ## 1. Start here (a new royal chat)
 
 1. Read, in order: this file; `docs/plans/drafts/nobility_seed.md` (the seed: roles, boundaries,
-   lessons); `AGENTS.md`; `docs/plans/drafts/castle_layers.md`; the E8 plan
-   (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`); `amdserver/AGENT.md`.
+   lessons); `AGENTS.md`; plan E revision 0.5 (`docs/plans/drafts/11_plan_E_rev_admin_seat.md`) with
+   `nobility/README.md` (where rev 0.5 differs from the seed or E8, it wins); `docs/plans/drafts/castle_layers.md`;
+   the E8 plan (`docs/plans/drafts/09_plan_E8_controls_v0.1.md`); `amdserver/AGENT.md`;
+   `~/Desktop/Playbooks/PLAYBOOK.md`. Check who is appointed in `/etc/gstories/appointments` (once it exists).
+   **Every "go" recorded below is history.** Before acting on an open item, confirm the go with the owner
+   in your own session.
 2. Check the machines before acting on anything below: `jj log` on `main`, the build workspaces
    (section 5), `systemctl --user is-active gufo-flash lemond` on aiserver. For AMDServer, read
    `amdserver/AGENT.md` (the live `~/AGENT.md` there is identical); `ssh amdserver` needs the owner's
@@ -47,9 +51,13 @@ _Last updated: 2027-01-01 (after the W1 window: W1 live)._
 - **Controls in place:** per-account and whole-box egress rules (E7a, H1), DNS closed (H1a), controlled
   updates through `gs-update` (**S1 live** since 2026-12-31), dnf excludes, version locks (kernel, ROCm,
   tailscale), Titan-only admin login (B1a), Tailscale 1.106.6, **W1 live** since 2027-01-01 (the watcher's
-  numbers-only `status.json` every 15 min; `gsmon` may log in from aiserver's LAN address, key empty until W2).
-- **Not yet:** W2 (aiserver pulls `status.json`; its key goes into `/etc/ssh/authorized_keys/gsmon`). S1's
-  network checks (3, 7–11), before S2.
+  numbers-only `status.json` every 15 min), **W2 live** since 2027-01-01 (aiserver pulls it every 15 min through `gsmon`, one
+  `from=`-restricted key).
+- **Not yet:** W3 (phone alerts), W7 (the royal chat's read-only export). S1's network checks (3, 7–11), with S1.1, before S2.
+- **Live interim gaps (stated, accepted for household use):** Cockpit still listens on 9090 (the firewall lets
+  only aiserver reach it); `amdserveradmin` has password-free `sudo`; during a Titan window the reused connection
+  (`~/.ssh/cm/`) can be used by any `osmon` process on aiserver, so windows stay short and end with
+  `ssh -O exit amdserver` (seed, section 2c).
 - **Kept on purpose:** `/root/run/w1/` and `/root/run/w1s1/` (rollback files); `/root/w1_build.sh` (W1's
   `rollback`).
 - Full history and rollbacks: `amdserver/AGENT.md`.
@@ -93,7 +101,7 @@ _Last updated: 2027-01-01 (after the W1 window: W1 live)._
 - Frontend decisions 2–4.
 - G1, F1, F2b and B0 gos.
 - The royal line's memory (section 8).
-- The admin-seat question (plan E revision 11: separate osmonadmin login vs `su` with a Titan).
+- The admin-seat question (plan E revision 0.5, `11_plan_E_rev_admin_seat.md`: separate osmonadmin login vs `su` with a Titan).
 
 ## 7. Dates and hazards
 
@@ -118,9 +126,10 @@ Generation 1 prepares:
 3. The whole-geneline review at the start of the generation (seed, section 6): one independent,
    non-Claude review of all authority-carrying files, not only the latest diff.
 4. Generation 2's appointment recorded the way the seed describes (the owner's manifest, B1), not only in
-   conversation. Generation 1's own row still says "to be recorded".
+   conversation: the appointments file, `royalty/APPOINTMENTS.md` (built, reviewed and rehearsed first). Generation 1's own row still says "to be recorded".
 5. A last status with nothing half-done: every workspace merged or parked with a note, no running
    pauses, no open windows.
 
 Generation 2's first session: read section 1's list; check the machines; confirm the queue with the owner;
-add its row to the seed's generation table.
+add its row to the seed's generation table, with the owner's go (the seed is a geneline file), next to its
+line in `/etc/gstories/appointments`.

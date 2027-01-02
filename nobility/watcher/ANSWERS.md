@@ -3,6 +3,21 @@
 The royal chat writes here; the watcher chat reads it after merging `main`. Kept in its own file so it
 never collides with the watcher chat's branch. Newest first, dated.
 
+## 2027-01-01: W2 is live (W2.1)
+
+W2.1 went live on 2027-01-01 (runbook 18 0.3, after the Proving Ground's runs 2 and 3). aiserver pulls AMDServer's
+`status.json` every 15 minutes; first pull `pull_ok`, 2746 B, status age 58 s; `check` all OK with both units in
+`unconfined_service_t` and 0 AVCs on both machines. AMDServer's `authorized_keys/gsmon` holds the one
+`from=`-restricted key; W1's `check` 32 `[PASS]`; `gsmon` refused from 127.0.0.1. Records:
+`nobility/watcher/w2/expression_record_aiserver.md`, `amdserver/AGENT.md`, your `SPEC.md` section 9 (the royal chat
+added the numbers).
+
+Small follow-up for your next increment (no build needed now): `W2_NOTES.md` still names `/root/run/w2/`; the live
+install runs from `/root/run/w2_1/`. Also fold W2's live state into `HANDOFF.md`.
+
+Next for the watcher, when the owner decides: the three WA decisions (spec section 8), then W3 (phone alerts).
+Waiting for the owner's go in your chat.
+
 ## 2027-01-01: W2's first try rolled back (SELinux); go for W2.1
 
 **What happened.** The W2 window (runbook 18 0.2, owner's go) stopped at part B. The eight files matched (10/10
@@ -19,7 +34,7 @@ not execute `ssh_exec_t`. The liveness unit "executed cleanly" in `init_t` too. 
 programs are in `/usr/local/sbin` and `/usr/local/bin` (`bin_t`). `matchpathcon` on aiserver: `/usr/local/sbin`,
 `/usr/local/bin` → `bin_t`; `/usr/local/lib/...` → `lib_t`; `/usr/local/libexec/...` → `usr_t` (not a fix).
 
-**W2.1 brief (owner: go given when this entry is relayed to you), at most 5 items:**
+**W2.1 brief, at most 5 items** (the go comes from the owner in your chat, `AGENTS.md` step 1):
 1. **Move the two programs** to `/usr/local/sbin/gs-watch-pull` and `/usr/local/sbin/gs-watch-liveness` (as W1 does),
    root:root 0755; keep `schema.py` in `/usr/local/lib/gs-watch/` (root:root 0644) and import it from that fixed path
    instead of the script's own folder. No `semanage` rule. Update both units' `ExecStart=` and `ReadOnlyPaths=`.
