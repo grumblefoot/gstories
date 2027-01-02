@@ -1,6 +1,7 @@
-# W2: the watcher's pull job on aiserver, and its key on AMDServer (draft 0.2)
+# W2: the watcher's pull job on aiserver, and its key on AMDServer (draft 0.3, the retry with W2.1)
 
-Draft 0.2, 2027-01-01, by the royal chat. 0.1 was reviewed by Gemini (`docs/audits/w2_window_0.1_review_gemini.md`,
+Draft 0.3, 2027-01-01, by the royal chat: the retry with **W2.1** after the first try rolled back at B2
+(section 10; what 0.3 changes: section 11). 0.1 was reviewed by Gemini (`docs/audits/w2_window_0.1_review_gemini.md`,
 LGTM with changes; all findings applied, map in section 9). **Nothing here runs without the owner's go.** Installs the watcher's W2
 (`nobility/watcher/w2/`, merged 2026-12-30; `W2_NOTES.md`) on aiserver through the root route, then puts W2's public
 key on AMDServer in one short Titan step, and proves the first live pull. W1 went live on AMDServer on 2027-01-01
@@ -20,6 +21,7 @@ can't read the pulled data yet (its read-only export is W7).
 | P2 | This runbook reviewed (Gemini; the royal chat wrote it) and the owner's go | owner |
 | P3 | The owner at aiserver as `osmonadmin` (root route) for part B, and with the Titan for part C | owner |
 | P4 | The royal chat has AMDServer's LAN address, aiserver's LAN address and AMDServer's ed25519 host key in scratch files, never in git or a transcript (section 3) | royal chat |
+| P5 | The Proving Ground's run 2 of W2.1 passed (`apply`, `check` with `bin_t`, `unconfined_service_t` and 0 AVCs, `rollback`), and the royal chat inspected it (`AGENTS.md` step 6) | royal chat |
 
 Not in this runbook: S1's network checks (next, with S1.1); W3 (phone alerts); the G1 question of moving `gsmon`'s
 login to the tailnet address (section 7).
@@ -28,22 +30,22 @@ login to the tailnet address (section 7).
 
 | File | SHA-256 | Goes to (by `w2_install.sh apply`) |
 |---|---|---|
-| `nobility/watcher/w2/w2_install.sh` | `8bb8eeb3059ac6f3775e53407ba49b38f177fd7a13315637119eccf37ed25195` | run from `/root/run/w2/` |
+| `nobility/watcher/w2/w2_install.sh` | `55bd77b172a92a2c2793cb1a75152ee6d35668a10b011a9bd77544d8c50cda5a` | run from `/root/run/w2_1/` |
 | `nobility/watcher/w2/schema.py` | `014a65107ade799489789f4324ee5fece2227d9962e6901e725b258a15262135` | `/usr/local/lib/gs-watch/` |
-| `nobility/watcher/w2/gs-watch-pull` | `971a3d421c4408677cfbffa0e08ab7ec66a79f9c0b837904df7ee7f316ee50be` | `/usr/local/lib/gs-watch/` |
-| `nobility/watcher/w2/gs-watch-liveness` | `3559a1c7953a714eb0f84f8919122843c2b7c23a3ca8aac44d0cfe790d436718` | `/usr/local/lib/gs-watch/` |
-| `nobility/watcher/w2/gs-watch-pull.service` | `02e04195cbb98556f8f5f1af689ae87484abceb77f1cd8f280d69e1215de92ba` | `/etc/systemd/system/` |
+| `nobility/watcher/w2/gs-watch-pull` | `e81b37f5941d95b6f185cbf6695aaa9f7b11cb8b37a44eb82b1fe733834ad822` | `/usr/local/sbin/` (`bin_t`) |
+| `nobility/watcher/w2/gs-watch-liveness` | `42ae9985862f9b14eedc50da9c9cc38b9d6a136c5506b00b72bf8877c7679475` | `/usr/local/sbin/` (`bin_t`) |
+| `nobility/watcher/w2/gs-watch-pull.service` | `d80c7614532413e758f9e30038fe7ac8d90a97e0e105e01e40ab769bbb04cac1` | `/etc/systemd/system/` |
 | `nobility/watcher/w2/gs-watch-pull.timer` | `e41f929c285f41e23f83ea11e19d8d17826f88c583cd9d7311aae4469f7c453a` | `/etc/systemd/system/` |
-| `nobility/watcher/w2/gs-watch-liveness.service` | `05eb300127b2589d047bd74ca4cb72ed2fc668b5e958d9e51c9626a6779d35f1` | `/etc/systemd/system/` |
+| `nobility/watcher/w2/gs-watch-liveness.service` | `589b0eac561eed6df345057b4bee77383ca34b230ee77d35f4b05e32eff5b98c` | `/etc/systemd/system/` |
 | `nobility/watcher/w2/gs-watch-liveness.timer` | `22d0088f409bb718a81199c6c9894d0c059b8053e74ce06c8982a0d181643a7e` | `/etc/systemd/system/` |
 
-`apply` also creates the `gs-watch` account and `/var/lib/gs-watch/` (layout in `W2_NOTES.md` section 1), generates
-`gs-watch`'s ed25519 key inside the account (only the `.pub` leaves), writes `/etc/gs-watch/config.json` (AMDServer's
+`apply` also removes the first try's programs from `/usr/local/lib/gs-watch/` if present, creates the `gs-watch` account and `/var/lib/gs-watch/` (layout in `W2_NOTES.md` section 1), generates
+`gs-watch`'s ed25519 key inside the account (only the `.pub` leaves; **the first try's key was kept by its rollback, so
+`apply` reuses it**), writes `/etc/gs-watch/config.json` (AMDServer's
 address) and `/etc/gs-watch/known_hosts` (the pinned host key), and enables both timers.
 
-Checked by the royal chat on 2027-01-01: all 78 watcher tests pass on an export of `main`, including W2's test that
-runs the current W1 `gsmon-status` output through W2's strict validator (the 17 unit keys W1 emits on AMDServer
-match `EXPECTED_UNIT_KEYS`).
+Checked by the royal chat on 2027-01-01: all 82 watcher tests pass on an export of W2.1's branch tip (`00e911e0`),
+including W2's test that runs the current W1 `gsmon-status` output through W2's strict validator.
 
 ## 3. Addresses and the host key (never in git or a transcript)
 
@@ -54,7 +56,7 @@ match `EXPECTED_UNIT_KEYS`).
     `# Host` comment, other key types and any hashed host field are dropped), the key every Titan login has checked
     since E7. `w2_install.sh` refuses anything but exactly one such line. In part C the royal chat
     compares it with `/etc/ssh/ssh_host_ed25519_key.pub` on AMDServer itself.
-- It copies both to `/tmp/` for the root route, with their SHA-256; the owner installs them into `/root/run/w2/`
+- It copies both to `/tmp/` for the root route, with their SHA-256; the owner installs them into `/root/run/w2_1/`
   with the eight files and checks the hashes.
 - aiserver's LAN address (for the `from=` option in part C) stays in the royal chat's scratch file from the W1
   window; it goes into AMDServer's `authorized_keys/gsmon` only, typed by no one.
@@ -64,18 +66,18 @@ match `EXPECTED_UNIT_KEYS`).
 
 ### A. Royal chat, before the owner starts (nothing changes)
 
-1. Create `/tmp/w2/` (mode `0700`), export the eight files from `main` into it, check them against section 2,
+1. Create `/tmp/w2_1/` (mode `0700`), export the eight files from `main` into it, check them against section 2,
    write the two files of section 3 into it, and give the owner the ten hashes.
 
 ### B. aiserver, root route (owner, as `osmonadmin`)
 
 1. Copy and hash:
    ```bash
-   sudo install -d -o root -g root -m 0700 /root/run/w2
+   sudo install -d -o root -g root -m 0700 /root/run/w2_1
    sudo bash -c 'set -euo pipefail; for f in w2_install.sh schema.py gs-watch-pull gs-watch-liveness \
      gs-watch-pull.service gs-watch-pull.timer gs-watch-liveness.service gs-watch-liveness.timer \
-     amdserver_ip amdserver_hostkey; do install -o root -g root -m 0700 "/tmp/w2/$f" "/root/run/w2/$f"; done'
-   sudo bash -c 'set -euo pipefail; cd /root/run/w2 && sha256sum w2_install.sh schema.py gs-watch-pull \
+     amdserver_ip amdserver_hostkey; do install -o root -g root -m 0700 "/tmp/w2_1/$f" "/root/run/w2_1/$f"; done'
+   sudo bash -c 'set -euo pipefail; cd /root/run/w2_1 && sha256sum w2_install.sh schema.py gs-watch-pull \
      gs-watch-liveness gs-watch-pull.service gs-watch-pull.timer gs-watch-liveness.service \
      gs-watch-liveness.timer amdserver_ip amdserver_hostkey'
    ```
@@ -83,15 +85,21 @@ match `EXPECTED_UNIT_KEYS`).
    list **before** anything runs.
 2. Apply and check (both addresses read from the root-owned copies, output redacted):
    ```bash
-   sudo bash -c 'set -euo pipefail; cd /root/run/w2; A=$(cat amdserver_ip); R=${A//./\\.}
-     AMDSERVER_IP="$A" AMDSERVER_HOSTKEY_FILE=/root/run/w2/amdserver_hostkey bash w2_install.sh apply 2>&1 |
+   sudo bash -c 'set -euo pipefail; cd /root/run/w2_1; A=$(cat amdserver_ip); R=${A//./\\.}
+     AMDSERVER_IP="$A" AMDSERVER_HOSTKEY_FILE=/root/run/w2_1/amdserver_hostkey bash w2_install.sh apply 2>&1 |
      sed "s/$R/<amdserver-lan>/g"'
-   sudo bash -c 'set -euo pipefail; cd /root/run/w2; A=$(cat amdserver_ip); R=${A//./\\.}
+   sudo bash -c 'set -euo pipefail; cd /root/run/w2_1; A=$(cat amdserver_ip); R=${A//./\\.}
      bash w2_install.sh check 2>&1 | sed "s/$R/<amdserver-lan>/g"'
    ```
-   Paste the output to the royal chat. `apply` ends by printing `gs-watch`'s public key (`ssh-ed25519 … gs-watch@aiserver`);
-   `check` must pass every line. The first pulls will log `ssh_failed` until part C: expected.
-3. **Roll back here if:** `apply` or `check` fails: `sudo bash /root/run/w2/w2_install.sh rollback`
+   Paste the output to the royal chat. `apply` ends by printing `gs-watch`'s public key (`ssh-ed25519 … gs-watch@aiserver`):
+   it must be **the same key as the first try** (the royal chat compares). `check` must pass every line, including W2.1's
+   new ones: both programs `bin_t`, no programs left in `/usr/local/lib/gs-watch/`, both units in
+   `unconfined_service_t`, `auditd` active and 0 SELinux denials since `check` started. The live pull in `check` fails
+   until part C, **on the login** (`ALERT: ssh_failed reason=nonzero_exit`, then a `WARN (N2)` line): expected.
+   A `pull_missed` line from the liveness check is also expected if the first try's `pull_state.json` is over an hour old.
+   `spawn_error`, `init_t` or any denial is a `FAIL`, and B3 applies.
+3. **Roll back here if:** `apply` or `check` fails: `sudo bash /root/run/w2_1/w2_install.sh rollback` (the W2.1
+   copy, never the first try's `/root/run/w2/`), then section 5's aiserver checks; the royal chat removes `/tmp/w2_1/`.
    (`W2_NOTES.md` section 3).
 
 ### C. AMDServer, Titan step (royal chat, owner touches)
@@ -123,16 +131,20 @@ account. Every command, on either machine, runs with `set -o pipefail` and `2>&1
 ### D. First live pull (owner, root route, aiserver)
 
 ```bash
-sudo systemctl start gs-watch-pull.service
-sudo journalctl -u gs-watch-pull.service -n 5 --no-pager -o cat
-sudo systemctl start gs-watch-liveness.service
-sudo journalctl -u gs-watch-liveness.service -n 3 --no-pager -o cat
-systemctl list-timers 'gs-watch-*' --no-pager
+sudo bash -c 'set -uo pipefail; T=$(date +%s); H=$(LC_ALL=C date +%H:%M:%S)
+  systemctl start gs-watch-pull.service; systemctl start gs-watch-liveness.service
+  journalctl --sync
+  echo "== pull"; journalctl -u gs-watch-pull.service --since "@$T" --no-pager -o cat
+  echo "== liveness"; journalctl -u gs-watch-liveness.service --since "@$T" --no-pager -o cat
+  echo "== denials"; LC_ALL=C ausearch --input-logs -m avc,user_avc -ts today "$H" 2>&1 | tail -5
+  echo "== timers"; systemctl list-timers "gs-watch-*" --no-pager'
 ```
-Expect `EVENT=pull_ok bytes=<~2700> status_age_s=<small>`, no `ALERT:` line from either unit, and both timers
-scheduled. On AMDServer (same Titan session as C): `sudo journalctl -u sshd --since -5min | grep -c "Accepted
-publickey for gsmon"` is at least 1, and `sudo ausearch --input-logs -m avc,user_avc -ts today <C start>` shows no
-matches.
+Expect: `SELINUX_DOMAIN=unconfined_service_t` and `EVENT=pull_ok bytes=<~2700> status_age_s=<small>` from the pull;
+`SELINUX_DOMAIN=unconfined_service_t` and no `ALERT:` from the liveness check (a `pull_missed` left from the first
+try's kept `pull_state.json` can appear once before a successful pull; it must not repeat after `pull_ok`);
+`<no matches>` under denials; both timers scheduled. On AMDServer (same Titan session as C):
+`sudo journalctl -u sshd --since -5min | grep -c "Accepted publickey for gsmon"` is at least 1, and
+`sudo LC_ALL=C ausearch --input-logs -m avc,user_avc -ts today <C start>` shows no matches.
 
 **Which failures roll back, decided now.** "Roll back both" means section 5, then its checks.
 - **Roll back both:**
@@ -150,17 +162,19 @@ matches.
 1. Record: `nobility/watcher/w2/expression_record_aiserver.md` (hashes, checks, timings, no addresses); an entry in
    `amdserver/AGENT.md` (live and mirror) for the key; the watcher's `SPEC.md` section 9 (first pull's size and age,
    numbers only); the state of the realm.
-2. Remove `/tmp/w2/`; keep `/root/run/w2/` (rollback needs `w2_install.sh`).
+2. Remove `/tmp/w2_1/`; keep `/root/run/w2_1/` (rollback needs `w2_install.sh`); the first try's `/root/run/w2/` can go.
 3. Tell the watcher W2 is live; the Proving Ground has no W2 to mirror (W2 runs on aiserver, not the castle).
 4. Leave the AMDServer session (`ssh -O exit amdserver`); the next connection needs a touch again.
 
 ## 5. Rollback (whole)
 
 - AMDServer: `sudo truncate -s 0 /etc/ssh/authorized_keys/gsmon` (W1's `check` accepts the empty file).
-- aiserver: `sudo bash /root/run/w2/w2_install.sh rollback` (keeps the `gs-watch` account and its key and data
+- aiserver: `sudo bash /root/run/w2_1/w2_install.sh rollback` (keeps the `gs-watch` account and its key and data
   unless `PURGE_DATA=1`; `W2_NOTES.md` section 3).
 - **Then check:** on AMDServer, `sudo bash /root/w1_build.sh check` passes (the empty key file passes); on aiserver,
-  `systemctl is-active gs-watch-pull.timer gs-watch-liveness.timer` reads `inactive` twice.
+  `systemctl is-active gs-watch-pull.timer gs-watch-liveness.timer` reads `inactive` twice, and
+  `test ! -e /usr/local/sbin/gs-watch-pull && test ! -e /usr/local/sbin/gs-watch-liveness && echo removed` prints
+  `removed` (catches the first try's script used by mistake). The royal chat removes `/tmp/w2_1/`.
 
 ## 6. Timing
 
@@ -188,7 +202,7 @@ Gemini round. Then the owner's go and a time.
 | 4 | Should-fix | Failure matrix incomplete (`ssh_timeout`, `status_stale`, liveness, accepted count 0, C3) | D: both lists |
 | 5 | Note | No checks after rollback | Section 5, "Then check" |
 | 6 | Should-fix | `sh -c` with `pipefail` | B1, B2 use `bash -c` with `set -euo pipefail` |
-| 7 | Should-fix | B1 loop could fail silently; globs | B1 names all ten files; A1 creates `/tmp/w2` `0700` |
+| 7 | Should-fix | B1 loop could fail silently; globs | B1 names all ten files; A1 creates `/tmp/w2_1` `0700` |
 | 8 | Should-fix | `ausearch` without `sudo`; C's start not recorded | C0 records it; D uses `sudo` |
 | 9 | Should-fix | No `ssh -O exit`; temp key file left on AMDServer | E4; C2 `mktemp` and `rm -f` |
 
@@ -201,3 +215,31 @@ Cause: SELinux denied `init_t` execute on `ssh_exec_t`. The programs were in `/u
 (`lib_t`), so systemd ran the W2 services in `init_t`. Fix: W2.1 (`nobility/watcher/ANSWERS.md`, 2027-01-01),
 rehearsed in the Proving Ground first (`nobility/proving_ground/ANSWERS.md`, 2027-01-01). The retry needs a
 0.3 of this runbook: new hashes, and the key from the first try is reused (the rollback kept it).
+
+## 11. What 0.3 changes (for the retry)
+
+- W2.1's files and hashes (section 2); the programs go to `/usr/local/sbin/`, and `apply` removes the first try's.
+- A fresh staging and root folder, `/tmp/w2_1/` and `/root/run/w2_1/`; the first try's `/root/run/w2/` stays until the
+  retry is done.
+- P5: the Proving Ground's run 2 must have passed first (`AGENTS.md` step 6, widened 2027-01-01).
+- B2: the key must match the first try's; `check`'s new SELinux lines; the live pull must fail on the login, never on
+  starting `ssh`.
+- Parts C to E are unchanged.
+- Gemini's review of 0.3 (`docs/audits/w2_window_0.3_review_gemini.md`, LGTM with changes, no blocking): D now
+  reads the units' journals since the start time (W2.1 logs more lines per run), checks denials on aiserver too, and
+  sets `LC_ALL=C` for `ausearch`; B2 names the exact expected pull alert and the possible `pull_missed`; B3 and
+  section 5 check the `sbin` programs are gone and remove `/tmp/w2_1/`. Its note that `W2_NOTES.md` still names
+  `/root/run/w2/` goes to the watcher (its file). P4/P5 reordered.
+- P5 is met: run 2 passed (`nobility/proving_ground/HANDOFF.md`, 2027-01-01, merged `d3ebe56a`). Run 3 (W2.1 over
+  the first try's leftovers, in one guest) was asked for on 2027-01-01 and must pass too.
+
+## 12. Retry, 2027-01-01: W2 live
+
+Runbook 0.3. A: staged, 8/8 against section 2; address and host-key files identical to the first try's. B: 10/10
+hashes in `/root/run/w2_1/` (owner); `apply` printed the first try's key; `check` all OK. C (start 20:57): Enforcing,
+timer active, key file empty; fingerprints match; key installed (130 B, `etc_t`, temp removed); W1 `check` 32
+`[PASS]`; refused from 127.0.0.1 (1 line). D: `pull_ok` 2746 B, age 58 s, `pull_missed` resolved, `liveness_ok`,
+both units `unconfined_service_t`, 0 AVCs on both machines, 1 accepted login, 0 failed units. E: records
+(`nobility/watcher/w2/expression_record_aiserver.md`, `amdserver/AGENT.md` live and mirror `5b42ec73…`, watcher
+`SPEC.md` section 9), `/tmp/w2_1/` removed, session closed (`ssh -O exit`). `/root/run/w2/` (the first try) can be
+deleted by the owner; `/root/run/w2_1/` stays for rollback.

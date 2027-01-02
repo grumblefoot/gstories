@@ -1,0 +1,920 @@
+#!/usr/bin/python3 -IB
+"""Royal appointments state-table writer and verifier (APPOINTMENTS.md draft 0.2).
+
+Maintains /etc/gstories/appointments (root:root 0644, etc_t) and immutable
+history snapshots under /etc/gstories/appointments.d/ (root:root 0444, etc_t).
+
+Pure Python 3 standard library; runs under `python3 -IB`. System paths are
+fixed module constants — no environment variable or command-line flag may
+override them (offline unit tests patch the module attributes in-process).
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import datetime
+import difflib
+import errno
+import fcntl
+import hashlib
+import os
+import re
+import secrets
+import stat
+import subprocess
+import sys
+from typing import Sequence
+
+BASE_DIR = "/etc/gstories"
+APPOINTMENTS_PATH = "/etc/gstories/appointments"
+HISTORY_DIR = "/etc/gstories/appointments.d"
+LOCK_PATH = "/etc/gstories/.appointments.lock"
+TTY_PATH = "/dev/tty"
+RESTORECON_PATH = "/usr/sbin/restorecon"
+SELINUX_ENFORCE_PATH = "/sys/fs/selinux/enforce"
+
+EXPECTED_UID = 0
+EXPECTED_GID = 0
+
+MAX_FILE_BYTES = 65536
+MAX_TTY_LINE_BYTES = 64
+RESTORECON_TIMEOUT_S = 5.0
+
+HEADER_FIELDS = (
+    "gen",
+    "role",
+    "agent",
+    "appointed",
+    "ended",
+    "status",
+    "seed_commit",
+    "seed_sha256",
+    "review",
+)
+HEADER_LINE = "\t".join(HEADER_FIELDS)
+
+ALLOWED_ROLES = ("royalty",)
+ALLOWED_STATUSES = ("active", "ended")
+
+GEN_RE = re.compile(r"\A[1-9][0-9]{0,8}\Z", re.ASCII)
+AGENT_RE = re.compile(r"\A[a-z0-9._-]{1,64}\Z", re.ASCII)
+DATE_RE = re.compile(r"\A([0-9]{4})-([0-9]{2})-([0-9]{2})\Z", re.ASCII)
+HEX40_RE = re.compile(r"\A[0-9a-f]{40}\Z", re.ASCII)
+HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z", re.ASCII)
+REVIEW_PATH_RE = re.compile(r"\A[A-Za-z0-9._/-]+\Z", re.ASCII)
+SNAPSHOT_NAME_RE = re.compile(r"\A[A-Za-z0-9._-]{1,128}\Z", re.ASCII)
+
+
+class AppointError(Exception):
+    """Controlled validation, permission, or I/O error."""
+
+
+@dataclasses.dataclass(frozen=True)
+class AppointmentRow:
+    gen: int
+    role: str
+    agent: str
+    appointed: str
+    ended: str
+    status: str
+    seed_commit: str
+    seed_sha256: str
+    review: str
+
+    def to_tsv_line(self) -> str:
+        return "\t".join(
+            (
+                str(self.gen),
+                self.role,
+                self.agent,
+                self.appointed,
+                self.ended,
+                self.status,
+                self.seed_commit,
+                self.seed_sha256,
+                self.review,
+            )
+        )
+
+
+def _reject_control_chars(label: str, value: str) -> None:
+    if any(ch in value for ch in ("\t", "\n", "\r", "\x00")):
+        raise AppointError(f"invalid {label}: tabs, newlines, and NUL bytes are forbidden")
+
+
+def validate_gen(raw: str) -> int:
+    _reject_control_chars("gen", raw)
+    if not GEN_RE.fullmatch(raw):
+        raise AppointError(f"invalid gen {raw!r}: must be a positive integer without leading zeros")
+    return int(raw)
+
+
+def validate_role(raw: str) -> str:
+    _reject_control_chars("role", raw)
+    if raw not in ALLOWED_ROLES:
+        allowed = ", ".join(ALLOWED_ROLES)
+        raise AppointError(f"invalid role {raw!r}: must be one of ({allowed})")
+    return raw
+
+
+def validate_agent(raw: str) -> str:
+    _reject_control_chars("agent", raw)
+    if not AGENT_RE.fullmatch(raw):
+        raise AppointError(f"invalid agent {raw!r}: must match [a-z0-9._-]{{1,64}}")
+    return raw
+
+
+def parse_calendar_date(label: str, raw: str) -> datetime.date:
+    _reject_control_chars(label, raw)
+    m = DATE_RE.fullmatch(raw)
+    if m is None:
+        raise AppointError(f"invalid {label} {raw!r}: must be YYYY-MM-DD")
+    year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    try:
+        return datetime.date(year, month, day)
+    except ValueError as exc:
+        raise AppointError(f"invalid {label} {raw!r}: not a real calendar date ({exc})") from exc
+
+
+def validate_status(raw: str) -> str:
+    _reject_control_chars("status", raw)
+    if raw not in ALLOWED_STATUSES:
+        raise AppointError(f"invalid status {raw!r}: must be 'active' or 'ended'")
+    return raw
+
+
+def validate_hex40(label: str, raw: str) -> str:
+    _reject_control_chars(label, raw)
+    if not HEX40_RE.fullmatch(raw):
+        raise AppointError(f"invalid {label}: must be 40 lowercase hex characters")
+    return raw
+
+
+def validate_hex64(label: str, raw: str) -> str:
+    _reject_control_chars(label, raw)
+    if not HEX64_RE.fullmatch(raw):
+        raise AppointError(f"invalid {label}: must be 64 lowercase hex characters")
+    return raw
+
+
+def validate_review(raw: str) -> str:
+    _reject_control_chars("review", raw)
+    parts = raw.split(":")
+    if len(parts) != 2:
+        raise AppointError("invalid review: must be PATH:HEX with exactly one colon")
+    path_part, hex_part = parts
+    if not path_part or not REVIEW_PATH_RE.fullmatch(path_part):
+        raise AppointError("invalid review path: must match ^[A-Za-z0-9._/-]+$")
+    if path_part.startswith("/") or path_part.endswith("/"):
+        raise AppointError("invalid review path: must be a relative file path (no leading or trailing '/')")
+    segments = path_part.split("/")
+    if any(seg in ("", ".", "..") for seg in segments):
+        raise AppointError("invalid review path: empty, '.', and '..' path segments are forbidden")
+    validate_hex64("review sha256", hex_part)
+    return raw
+
+
+def build_and_validate_row(
+    *,
+    gen_raw: str,
+    role_raw: str,
+    agent_raw: str,
+    appointed_raw: str,
+    ended_raw: str,
+    status_raw: str,
+    seed_commit_raw: str,
+    seed_sha256_raw: str,
+    review_raw: str,
+) -> AppointmentRow:
+    gen = validate_gen(gen_raw)
+    role = validate_role(role_raw)
+    agent = validate_agent(agent_raw)
+    appointed_date = parse_calendar_date("appointed", appointed_raw)
+    status = validate_status(status_raw)
+    _reject_control_chars("ended", ended_raw)
+
+    if status == "active":
+        if ended_raw != "-":
+            raise AppointError("invalid ended: status=active requires ended='-'")
+    else:
+        if ended_raw == "-":
+            raise AppointError("invalid ended: status=ended requires a real calendar date")
+        ended_date = parse_calendar_date("ended", ended_raw)
+        if ended_date < appointed_date:
+            raise AppointError(
+                f"invalid ended {ended_raw!r}: must be on or after appointed {appointed_raw!r}"
+            )
+
+    seed_commit = validate_hex40("seed_commit", seed_commit_raw)
+    seed_sha256 = validate_hex64("seed_sha256", seed_sha256_raw)
+    review = validate_review(review_raw)
+
+    return AppointmentRow(
+        gen=gen,
+        role=role,
+        agent=agent,
+        appointed=appointed_raw,
+        ended=ended_raw,
+        status=status,
+        seed_commit=seed_commit,
+        seed_sha256=seed_sha256,
+        review=review,
+    )
+
+
+def validate_table_rows(rows: Sequence[AppointmentRow]) -> None:
+    prev_gen = 0
+    active_by_role: dict[str, int] = {}
+    for idx, row in enumerate(rows, start=1):
+        # Re-validate every field of every row deterministically.
+        rebuilt = build_and_validate_row(
+            gen_raw=str(row.gen),
+            role_raw=row.role,
+            agent_raw=row.agent,
+            appointed_raw=row.appointed,
+            ended_raw=row.ended,
+            status_raw=row.status,
+            seed_commit_raw=row.seed_commit,
+            seed_sha256_raw=row.seed_sha256,
+            review_raw=row.review,
+        )
+        if rebuilt != row:
+            raise AppointError(f"row {idx}: failed canonical row validation")
+        if row.gen <= prev_gen:
+            raise AppointError(
+                f"row {idx}: gen {row.gen} is not strictly greater than previous gen {prev_gen}"
+            )
+        prev_gen = row.gen
+        if row.status == "active":
+            count = active_by_role.get(row.role, 0) + 1
+            if count > 1:
+                raise AppointError(f"multiple active lines for role {row.role!r}")
+            active_by_role[row.role] = count
+
+
+def parse_table_bytes(raw: bytes) -> list[AppointmentRow]:
+    if len(raw) > MAX_FILE_BYTES:
+        raise AppointError(f"appointments file exceeds {MAX_FILE_BYTES} bytes")
+    if b"\x00" in raw or b"\r" in raw:
+        raise AppointError("appointments file contains NUL or CR bytes")
+    try:
+        text = raw.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise AppointError(f"appointments file is not valid UTF-8: {exc}") from exc
+    if not text:
+        raise AppointError("appointments file is empty")
+    if not text.endswith("\n"):
+        raise AppointError("appointments file is missing trailing newline")
+
+    lines = text[:-1].split("\n")
+    if lines[0] != HEADER_LINE:
+        raise AppointError("appointments file header does not match expected columns")
+
+    rows: list[AppointmentRow] = []
+    for line_no, line in enumerate(lines[1:], start=2):
+        if not line:
+            raise AppointError(f"line {line_no}: empty line in appointments file")
+        cols = line.split("\t")
+        if len(cols) != len(HEADER_FIELDS):
+            raise AppointError(
+                f"line {line_no}: expected {len(HEADER_FIELDS)} tab-separated fields, got {len(cols)}"
+            )
+        try:
+            row = build_and_validate_row(
+                gen_raw=cols[0],
+                role_raw=cols[1],
+                agent_raw=cols[2],
+                appointed_raw=cols[3],
+                ended_raw=cols[4],
+                status_raw=cols[5],
+                seed_commit_raw=cols[6],
+                seed_sha256_raw=cols[7],
+                review_raw=cols[8],
+            )
+        except AppointError as exc:
+            raise AppointError(f"line {line_no}: {exc}") from exc
+        rows.append(row)
+
+    validate_table_rows(rows)
+    return rows
+
+
+def serialize_table(rows: Sequence[AppointmentRow]) -> bytes:
+    validate_table_rows(rows)
+    lines = [HEADER_LINE] + [r.to_tsv_line() for r in rows]
+    encoded = ("\n".join(lines) + "\n").encode("utf-8")
+    if len(encoded) > MAX_FILE_BYTES:
+        raise AppointError(f"proposed appointments file exceeds {MAX_FILE_BYTES} bytes")
+    return encoded
+
+
+def _verify_path_layout() -> tuple[str, str]:
+    if os.path.dirname(APPOINTMENTS_PATH) != BASE_DIR:
+        raise AppointError("APPOINTMENTS_PATH must reside directly in BASE_DIR")
+    if os.path.dirname(LOCK_PATH) != BASE_DIR:
+        raise AppointError("LOCK_PATH must reside directly in BASE_DIR")
+    appt_name = os.path.basename(APPOINTMENTS_PATH)
+    lock_name = os.path.basename(LOCK_PATH)
+    if not appt_name or appt_name in (".", "..") or "/" in appt_name:
+        raise AppointError("invalid APPOINTMENTS_PATH basename")
+    if not lock_name or lock_name in (".", "..") or "/" in lock_name:
+        raise AppointError("invalid LOCK_PATH basename")
+    return appt_name, lock_name
+
+
+def _open_verified_dir(path: str, expected_mode: int = 0o755) -> int:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise AppointError(f"cannot open directory {path}: {exc.strerror}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISDIR(st.st_mode):
+            raise AppointError(f"{path} is not a directory")
+        if st.st_uid != EXPECTED_UID or st.st_gid != EXPECTED_GID:
+            raise AppointError(
+                f"{path} owner is {st.st_uid}:{st.st_gid}, expected {EXPECTED_UID}:{EXPECTED_GID}"
+            )
+        mode = stat.S_IMODE(st.st_mode)
+        if mode != expected_mode:
+            raise AppointError(f"{path} mode is {mode:04o}, expected {expected_mode:04o}")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _read_bounded_regular_file(
+    dir_fd: int,
+    name: str,
+    display_path: str,
+    expected_mode: int = 0o644,
+) -> bytes:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        fd = os.open(name, flags, dir_fd=dir_fd)
+    except FileNotFoundError:
+        raise
+    except OSError as exc:
+        raise AppointError(f"cannot open {display_path}: {exc.strerror}") from exc
+
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise AppointError(f"{display_path} is not a regular file")
+        if st.st_uid != EXPECTED_UID or st.st_gid != EXPECTED_GID:
+            raise AppointError(
+                f"{display_path} owner is {st.st_uid}:{st.st_gid}, expected {EXPECTED_UID}:{EXPECTED_GID}"
+            )
+        mode = stat.S_IMODE(st.st_mode)
+        if mode != expected_mode:
+            raise AppointError(f"{display_path} mode is {mode:04o}, expected {expected_mode:04o}")
+        if st.st_size > MAX_FILE_BYTES:
+            raise AppointError(f"{display_path} exceeds {MAX_FILE_BYTES} bytes")
+
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(fd, min(16384, MAX_FILE_BYTES + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+            if total > MAX_FILE_BYTES:
+                raise AppointError(f"{display_path} exceeds {MAX_FILE_BYTES} bytes")
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    written = 0
+    while written < len(data):
+        n = os.write(fd, view[written:])
+        if n <= 0:
+            raise AppointError("short write")
+        written += n
+
+
+def _apply_selinux_label(path: str) -> None:
+    if not RESTORECON_PATH or not os.path.exists(SELINUX_ENFORCE_PATH):
+        return
+    try:
+        proc = subprocess.run(
+            [RESTORECON_PATH, "-F", "--", path],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=RESTORECON_TIMEOUT_S,
+            check=False,
+            close_fds=True,
+            env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"},
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise AppointError(f"restorecon failed on {path}: {exc}") from exc
+    if proc.returncode != 0:
+        raise AppointError(f"restorecon exited {proc.returncode} on {path}")
+
+
+def _utc_timestamp() -> str:
+    return datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+
+
+def _acquire_lock(base_dir_fd: int, lock_name: str) -> int:
+    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        fd = os.open(lock_name, flags, 0o600, dir_fd=base_dir_fd)
+    except OSError as exc:
+        raise AppointError(f"cannot open lockfile {LOCK_PATH}: {exc.strerror}") from exc
+
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise AppointError(f"lockfile {LOCK_PATH} is not a regular file")
+        if st.st_uid != EXPECTED_UID or st.st_gid != EXPECTED_GID:
+            raise AppointError(
+                f"lockfile {LOCK_PATH} owner is {st.st_uid}:{st.st_gid}, "
+                f"expected {EXPECTED_UID}:{EXPECTED_GID}"
+            )
+        os.fchmod(fd, 0o600)
+        _apply_selinux_label(LOCK_PATH)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+                raise AppointError(
+                    f"another gs-appoint writer holds {LOCK_PATH}"
+                ) from exc
+            raise AppointError(f"flock failed on {LOCK_PATH}: {exc.strerror}") from exc
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _confirm_on_tty() -> bool:
+    flags = os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        tty_fd = os.open(TTY_PATH, flags)
+    except OSError as exc:
+        raise AppointError(f"cannot open controlling terminal {TTY_PATH}: {exc.strerror}") from exc
+
+    try:
+        st = os.fstat(tty_fd)
+        if not stat.S_ISCHR(st.st_mode) or not os.isatty(tty_fd):
+            raise AppointError(f"{TTY_PATH} is not a character terminal device")
+
+        _write_all(tty_fd, b"Type 'yes' to apply: ")
+        buf = bytearray()
+        while len(buf) < MAX_TTY_LINE_BYTES:
+            chunk = os.read(tty_fd, 1)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if chunk == b"\n":
+                break
+        if len(buf) >= MAX_TTY_LINE_BYTES and not buf.endswith(b"\n"):
+            return False
+        return bytes(buf) == b"yes\n"
+    except OSError as exc:
+        raise AppointError(f"error reading confirmation from {TTY_PATH}: {exc.strerror}") from exc
+    finally:
+        os.close(tty_fd)
+
+
+def _create_history_snapshot(hist_dir_fd: int, old_bytes: bytes) -> tuple[str, str]:
+    snap_name = _utc_timestamp()
+    if not SNAPSHOT_NAME_RE.fullmatch(snap_name) or ".." in snap_name:
+        raise AppointError(f"invalid snapshot timestamp name: {snap_name!r}")
+    sha_name = f"{snap_name}.sha256"
+    digest = hashlib.sha256(old_bytes).hexdigest()
+    sha_bytes = f"{digest}  {snap_name}\n".encode("ascii")
+
+    create_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    snap_created = False
+    sha_created = False
+    snap_fd = -1
+    sha_fd = -1
+    try:
+        try:
+            snap_fd = os.open(snap_name, create_flags, 0o400, dir_fd=hist_dir_fd)
+        except FileExistsError as exc:
+            raise AppointError(
+                f"snapshot {os.path.join(HISTORY_DIR, snap_name)} already exists; refusing overwrite"
+            ) from exc
+        except OSError as exc:
+            raise AppointError(f"cannot create snapshot {snap_name}: {exc.strerror}") from exc
+        snap_created = True
+
+        _write_all(snap_fd, old_bytes)
+        os.fchown(snap_fd, EXPECTED_UID, EXPECTED_GID)
+        os.fchmod(snap_fd, 0o444)
+        _apply_selinux_label(os.path.join(HISTORY_DIR, snap_name))
+        os.fsync(snap_fd)
+        os.close(snap_fd)
+        snap_fd = -1
+
+        try:
+            sha_fd = os.open(sha_name, create_flags, 0o400, dir_fd=hist_dir_fd)
+        except FileExistsError as exc:
+            raise AppointError(
+                f"snapshot checksum {os.path.join(HISTORY_DIR, sha_name)} already exists; refusing overwrite"
+            ) from exc
+        except OSError as exc:
+            raise AppointError(f"cannot create snapshot checksum {sha_name}: {exc.strerror}") from exc
+        sha_created = True
+
+        _write_all(sha_fd, sha_bytes)
+        os.fchown(sha_fd, EXPECTED_UID, EXPECTED_GID)
+        os.fchmod(sha_fd, 0o444)
+        _apply_selinux_label(os.path.join(HISTORY_DIR, sha_name))
+        os.fsync(sha_fd)
+        os.close(sha_fd)
+        sha_fd = -1
+
+        os.fsync(hist_dir_fd)
+        return snap_name, sha_name
+    except BaseException:
+        if snap_fd >= 0:
+            os.close(snap_fd)
+        if sha_fd >= 0:
+            os.close(sha_fd)
+        if sha_created:
+            try:
+                os.unlink(sha_name, dir_fd=hist_dir_fd)
+            except OSError:
+                pass
+        if snap_created:
+            try:
+                os.unlink(snap_name, dir_fd=hist_dir_fd)
+            except OSError:
+                pass
+        raise
+
+
+def _atomic_write_appointments(
+    base_dir_fd: int,
+    appt_name: str,
+    new_bytes: bytes,
+    committed: list[bool],
+) -> None:
+    tmp_name = f".appointments.tmp.{secrets.token_hex(16)}"
+    create_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    tmp_fd = -1
+    tmp_created = False
+    try:
+        try:
+            tmp_fd = os.open(tmp_name, create_flags, 0o600, dir_fd=base_dir_fd)
+        except OSError as exc:
+            raise AppointError(f"cannot create temporary file in {BASE_DIR}: {exc.strerror}") from exc
+        tmp_created = True
+
+        _write_all(tmp_fd, new_bytes)
+        os.fchown(tmp_fd, EXPECTED_UID, EXPECTED_GID)
+        os.fchmod(tmp_fd, 0o644)
+        _apply_selinux_label(os.path.join(BASE_DIR, tmp_name))
+        os.fsync(tmp_fd)
+        os.close(tmp_fd)
+        tmp_fd = -1
+
+        os.replace(tmp_name, appt_name, src_dir_fd=base_dir_fd, dst_dir_fd=base_dir_fd)
+        tmp_created = False
+        committed[0] = True
+        os.fsync(base_dir_fd)
+    except BaseException:
+        if tmp_fd >= 0:
+            try:
+                os.close(tmp_fd)
+            except OSError:
+                pass
+        if tmp_created:
+            try:
+                os.unlink(tmp_name, dir_fd=base_dir_fd)
+            except OSError:
+                pass
+        raise
+
+
+def _render_preview_and_diff(old_bytes: bytes | None, new_bytes: bytes) -> str:
+    old_text = "" if old_bytes is None else old_bytes.decode("utf-8")
+    new_text = new_bytes.decode("utf-8")
+
+    parts: list[str] = []
+    if old_bytes is None:
+        parts.append(f"--- Current {APPOINTMENTS_PATH} (does not exist yet) ---\n")
+    else:
+        parts.append(f"--- Current {APPOINTMENTS_PATH} ---\n{old_text}")
+    parts.append(f"--- Proposed {APPOINTMENTS_PATH} ---\n{new_text}")
+
+    old_lines = old_text.splitlines(keepends=True)
+    new_lines = new_text.splitlines(keepends=True)
+    fromfile = "/dev/null" if old_bytes is None else f"a{APPOINTMENTS_PATH}"
+    tofile = f"b{APPOINTMENTS_PATH}"
+    diff_lines = list(difflib.unified_diff(old_lines, new_lines, fromfile=fromfile, tofile=tofile))
+    parts.append("--- Difference ---\n" + "".join(diff_lines))
+    return "".join(parts)
+
+
+def _compute_add_gen(existing: Sequence[AppointmentRow], args: argparse.Namespace) -> list[AppointmentRow]:
+    status_raw = args.status if args.status is not None else "active"
+    if args.ended is not None and args.status != "ended":
+        raise AppointError("--ended on --add-gen requires --status ended")
+    ended_raw = args.ended if args.ended is not None else "-"
+    role_raw = args.role if args.role is not None else "royalty"
+
+    new_row = build_and_validate_row(
+        gen_raw=args.add_gen,
+        role_raw=role_raw,
+        agent_raw=args.agent,
+        appointed_raw=args.appointed,
+        ended_raw=ended_raw,
+        status_raw=status_raw,
+        seed_commit_raw=args.seed_commit,
+        seed_sha256_raw=args.seed_sha256,
+        review_raw=args.review,
+    )
+
+    if any(r.role == new_row.role and r.status == "active" for r in existing):
+        raise AppointError(
+            f"cannot add generation {new_row.gen}: role {new_row.role!r} already has an active line"
+        )
+
+    highest_gen = existing[-1].gen if existing else 0
+    expected_gen = highest_gen + 1
+    if new_row.gen != expected_gen:
+        raise AppointError(
+            f"cannot add generation {new_row.gen}: expected {expected_gen} (one more than highest gen {highest_gen})"
+        )
+
+    proposed = list(existing) + [new_row]
+    validate_table_rows(proposed)
+    return proposed
+
+
+def _compute_end_gen(existing: Sequence[AppointmentRow], args: argparse.Namespace) -> list[AppointmentRow]:
+    target_gen = validate_gen(args.end_gen)
+    ended_date = parse_calendar_date("ended", args.ended)
+
+    found_idx: int | None = None
+    for idx, row in enumerate(existing):
+        if row.gen == target_gen:
+            found_idx = idx
+            break
+
+    if found_idx is None:
+        raise AppointError(f"cannot end generation {target_gen}: generation not found")
+
+    target_row = existing[found_idx]
+    if target_row.status != "active":
+        raise AppointError(f"cannot end generation {target_gen}: already ended")
+
+    appointed_date = parse_calendar_date("appointed", target_row.appointed)
+    if ended_date < appointed_date:
+        raise AppointError(
+            f"invalid ended {args.ended!r}: must be on or after appointed {target_row.appointed!r}"
+        )
+
+    updated_row = dataclasses.replace(target_row, ended=args.ended, status="ended")
+    proposed = list(existing)
+    proposed[found_idx] = updated_row
+    validate_table_rows(proposed)
+    return proposed
+
+
+def run_check() -> int:
+    appt_name, _ = _verify_path_layout()
+    base_dir_fd = _open_verified_dir(BASE_DIR, expected_mode=0o755)
+    try:
+        # If appointments.d exists, verify its ownership and mode as well.
+        try:
+            hist_fd = _open_verified_dir(HISTORY_DIR, expected_mode=0o755)
+        except AppointError as exc:
+            if not (isinstance(exc.__cause__, FileNotFoundError)):
+                raise
+        else:
+            os.close(hist_fd)
+
+        try:
+            raw = _read_bounded_regular_file(
+                base_dir_fd, appt_name, APPOINTMENTS_PATH, expected_mode=0o644
+            )
+        except FileNotFoundError as exc:
+            raise AppointError(f"{APPOINTMENTS_PATH} does not exist") from exc
+    finally:
+        os.close(base_dir_fd)
+
+    rows = parse_table_bytes(raw)
+    active_rows = [r for r in rows if r.status == "active"]
+    if not active_rows:
+        sys.stdout.write("no active appointment\n")
+        sys.stdout.flush()
+        return 3
+
+    for row in active_rows:
+        sys.stdout.write(row.to_tsv_line() + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+def run_writer(args: argparse.Namespace) -> int:
+    if os.geteuid() != EXPECTED_UID or os.getegid() != EXPECTED_GID:
+        raise AppointError("writer modes must run as root")
+
+    appt_name, lock_name = _verify_path_layout()
+    base_dir_fd = _open_verified_dir(BASE_DIR, expected_mode=0o755)
+    hist_dir_fd = -1
+    lock_fd = -1
+    try:
+        hist_dir_fd = _open_verified_dir(HISTORY_DIR, expected_mode=0o755)
+        lock_fd = _acquire_lock(base_dir_fd, lock_name)
+
+        try:
+            old_bytes: bytes | None = _read_bounded_regular_file(
+                base_dir_fd, appt_name, APPOINTMENTS_PATH, expected_mode=0o644
+            )
+        except FileNotFoundError:
+            old_bytes = None
+
+        existing_rows = [] if old_bytes is None else parse_table_bytes(old_bytes)
+
+        if args.add_gen is not None:
+            proposed_rows = _compute_add_gen(existing_rows, args)
+        else:
+            proposed_rows = _compute_end_gen(existing_rows, args)
+
+        new_bytes = serialize_table(proposed_rows)
+
+        sys.stdout.write(_render_preview_and_diff(old_bytes, new_bytes))
+        sys.stdout.flush()
+
+        if not _confirm_on_tty():
+            sys.stderr.write("gs-appoint: aborted; no change written\n")
+            sys.stderr.flush()
+            return 1
+
+        snapshot_pair: tuple[str, str] | None = None
+        if old_bytes is not None:
+            snapshot_pair = _create_history_snapshot(hist_dir_fd, old_bytes)
+
+        committed = [False]
+        try:
+            _atomic_write_appointments(base_dir_fd, appt_name, new_bytes, committed)
+        except BaseException:
+            if snapshot_pair is not None and not committed[0]:
+                snap_name, sha_name = snapshot_pair
+                for fname in (sha_name, snap_name):
+                    try:
+                        os.unlink(fname, dir_fd=hist_dir_fd)
+                    except OSError:
+                        pass
+                try:
+                    os.fsync(hist_dir_fd)
+                except OSError:
+                    pass
+            raise
+
+        return 0
+    finally:
+        if lock_fd >= 0:
+            os.close(lock_fd)
+        if hist_dir_fd >= 0:
+            os.close(hist_dir_fd)
+        os.close(base_dir_fd)
+
+
+class _StoreOnceAction(argparse.Action):
+    """Reject duplicate command-line flags rather than silently overwriting."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        seen: set[str] = getattr(namespace, "_seen_opts", set())
+        if self.dest in seen:
+            parser.error(f"duplicate option {option_string or self.dest}")
+        seen.add(self.dest)
+        setattr(namespace, "_seen_opts", seen)
+        setattr(namespace, self.dest, values)
+
+
+class _CheckOnceAction(argparse.Action):
+    def __init__(self, option_strings: Sequence[str], dest: str, **kwargs: object) -> None:
+        super().__init__(option_strings, dest, nargs=0, **kwargs)
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        seen: set[str] = getattr(namespace, "_seen_opts", set())
+        if self.dest in seen:
+            parser.error(f"duplicate option {option_string or self.dest}")
+        seen.add(self.dest)
+        setattr(namespace, "_seen_opts", seen)
+        setattr(namespace, self.dest, True)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="gs-appoint",
+        description="Record or verify gstories royal appointments (/etc/gstories/appointments).",
+        allow_abbrev=False,
+    )
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--add-gen", action=_StoreOnceAction, metavar="N", help="Add generation N")
+    mode.add_argument("--end-gen", action=_StoreOnceAction, metavar="N", help="End active generation N")
+    mode.add_argument("--check", action=_CheckOnceAction, default=False, help="Validate appointments file")
+
+    parser.add_argument("--agent", action=_StoreOnceAction, metavar="ID")
+    parser.add_argument("--appointed", action=_StoreOnceAction, metavar="YYYY-MM-DD")
+    parser.add_argument("--ended", action=_StoreOnceAction, metavar="YYYY-MM-DD")
+    parser.add_argument("--status", action=_StoreOnceAction, metavar="STATUS")
+    parser.add_argument("--role", action=_StoreOnceAction, metavar="ROLE")
+    parser.add_argument("--seed-commit", action=_StoreOnceAction, metavar="HEX40")
+    parser.add_argument("--seed-sha256", action=_StoreOnceAction, metavar="HEX64")
+    parser.add_argument("--review", action=_StoreOnceAction, metavar="PATH:HEX64")
+    return parser
+
+
+def parse_and_check_cli(argv: Sequence[str]) -> argparse.Namespace:
+    parser = build_parser()
+    args = parser.parse_args(list(argv))
+
+    if args.check:
+        forbidden = (
+            ("agent", "--agent"),
+            ("appointed", "--appointed"),
+            ("ended", "--ended"),
+            ("status", "--status"),
+            ("role", "--role"),
+            ("seed_commit", "--seed-commit"),
+            ("seed_sha256", "--seed-sha256"),
+            ("review", "--review"),
+        )
+        for attr, flag in forbidden:
+            if getattr(args, attr) is not None:
+                parser.error(f"{flag} cannot be used with --check")
+    elif args.end_gen is not None:
+        if args.ended is None:
+            parser.error("--end-gen requires --ended YYYY-MM-DD")
+        forbidden = (
+            ("agent", "--agent"),
+            ("appointed", "--appointed"),
+            ("status", "--status"),
+            ("role", "--role"),
+            ("seed_commit", "--seed-commit"),
+            ("seed_sha256", "--seed-sha256"),
+            ("review", "--review"),
+        )
+        for attr, flag in forbidden:
+            if getattr(args, attr) is not None:
+                parser.error(f"{flag} cannot be used with --end-gen")
+    elif args.add_gen is not None:
+        required = (
+            ("agent", "--agent"),
+            ("appointed", "--appointed"),
+            ("seed_commit", "--seed-commit"),
+            ("seed_sha256", "--seed-sha256"),
+            ("review", "--review"),
+        )
+        missing = [flag for attr, flag in required if getattr(args, attr) is None]
+        if missing:
+            parser.error(f"--add-gen requires {', '.join(missing)}")
+        if args.status is not None and args.status not in ALLOWED_STATUSES:
+            parser.error("--status must be 'active' or 'ended'")
+        if args.status == "ended" and args.ended is None:
+            parser.error("--status ended requires --ended YYYY-MM-DD")
+        if args.ended is not None and args.status != "ended":
+            parser.error("--ended on --add-gen requires --status ended")
+
+    return args
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    raw_argv = sys.argv[1:] if argv is None else list(argv)
+    try:
+        args = parse_and_check_cli(raw_argv)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 2
+        return code
+
+    try:
+        if args.check:
+            return run_check()
+        return run_writer(args)
+    except (AppointError, OSError) as exc:
+        msg = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
+        sys.stderr.write(f"gs-appoint: error: {msg}\n")
+        sys.stderr.flush()
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
