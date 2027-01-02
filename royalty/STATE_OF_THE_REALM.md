@@ -8,7 +8,7 @@ chat that reads it next. This file is a record, not authority: rules live in the
 whenever something goes live, rolls back, or changes hands. One commit per update, dated in the heading
 below. Sections keep their order, so a diff shows what changed.
 
-_Last updated: 2027-01-01 (hand-over to Generation 2)._
+_Last updated: 2027-01-01 (Generation 2 session 1 pause: Plan 19 S1.1 runbook 0.5 LGTM + P0 rehearsed; Plan E rev 0.5/0.6 fold LGTM + committed)._
 
 ---
 
@@ -87,8 +87,8 @@ _Last updated: 2027-01-01 (hand-over to Generation 2)._
 | Cell | Where | State | Waiting on |
 |---|---|---|---|
 | Watcher | `nobility/watcher/` | W1 live on AMDServer; W2 (W2.1) live on aiserver; WA spec v0.15 merged (spec only) | owner: WA's three decisions (spec section 8); then W3 (phone alerts) |
-| Steward | `nobility/steward/` | S1 live; S1.1 built, reviewed, merged; not installed | S1.1's Proving Ground rehearsal, then S1's network-check window with S1.1 (Generation 2's first window) |
-| Proving Ground | `nobility/proving_ground/` | castle = stack + S1 + W1.4.1; W2.1 runs 1–3 done | the `gs-appoint` rehearsal (asked 2027-01-01); v0.6.2 on the next stack rebuild |
+| Steward | `nobility/steward/` | S1 live; S1.1 built, reviewed, merged; window runbook `19_plan_E8_S1_1_window.md` 0.5 reviewed (Claude R5 clean LGTM) and P0 rehearsed; not installed yet | S1.1 + S1's network-check window (checks 3, 7–11) on AMDServer, in an owner Titan window |
+| Proving Ground | `nobility/proving_ground/` | castle = stack + S1 + W1.4.1; W2.1 runs 1–3, `gs-appoint`, and S1.1 + Plan 19 (0.5) P0 rehearsals all passed (`9d2b2799` merged) | idle; next: mirror S1.1 onto `castle` after the AMDServer S1.1 window; v0.6.2 on the next stack rebuild |
 | Royal succession | `royalty/succession/` (branch `royal_succession`) | increment A1 (`gs-appoint`) merged, rehearsed, installed | parked after the hand-over; later: B1 manifest pieces, when the owner decides |
 | SPM | `castle/spm/` | v0.6.2 released locally (live tests); AMDServer on v0.6.0 | owner: the 12-19 DRY commit in `dev`; the sanitising pass |
 | Frontend study | `castle/frontend_study/` | study + Appendix B (Kotatsu: not a base for C) merged | owner: frontend decisions 2–4 |
@@ -98,15 +98,14 @@ _Last updated: 2027-01-01 (hand-over to Generation 2)._
 
 ## 5. The queue (next first)
 
-1. **S1.1:** brief the Proving Ground to rehearse it, then S1's network-check window (checks 3, 7–11) with S1.1
-   installed, in a Titan window. Needs its own runbook (plan 16 covered W1+S1; reuse its shape).
-2. **Fold plan E revision 0.5 into the seed and E8** (queued by the owner for Generation 2, 2027-01-01): one
-   reviewed pass, so the notices at the top of both can go.
-3. **WA:** the owner's three decisions (alert thresholds, the DB-IP country database, the tester notice),
+1. **S1.1 + S1 network-checks window:** run `docs/plans/drafts/19_plan_E8_S1_1_window.md` 0.5 (Claude R5 clean LGTM, P0 rehearsed and merged at `a42d65f1`) in a quiet owner Titan window, then mirror S1.1 onto Proving Ground's `castle`.
+2. **WA:** the owner's three decisions (alert thresholds, the DB-IP country database, the tester notice),
    then WA.1's build brief for the watcher.
-4. **W3:** ntfy phone alerts (needs the owner's OK for the port and the phone's tailnet grant).
-5. AMDBox hardening (owner at its keyboard): LM Studio answers on the LAN without a key. Until then it's
+3. **W3:** ntfy phone alerts (needs the owner's OK for the port and the phone's tailnet grant).
+4. **AMDBox hardening** (owner at its keyboard): LM Studio answers on the LAN without a key. Until then it's
    off the test plan. Steps: `~/Desktop/Playbooks/home_network_hardening_plan.md` 0.3.
+
+*(Done in Generation 2 session 1: Seed 0.10 Generation 2 row added; Plan E rev 0.5/0.6 folded into Plan E rev 4, E8 rev 0.16, Seed 0.10, and `nobility/README.md`, Claude R3 clean LGTM, committed at `957c6660`.)*
 
 ## 6. Open owner decisions
 
